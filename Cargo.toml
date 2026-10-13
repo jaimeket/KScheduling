@@ -24,6 +24,8 @@ ksched-screen-board = { path = "crates/ksched-screen-board" }
 ksched-screen-calendar = { path = "crates/ksched-screen-calendar" }
 ksched-screen-dood = { path = "crates/ksched-screen-dood" }
 ksched-screen-reports = { path = "crates/ksched-screen-reports" }
+ksched-screen-flags = { path = "crates/ksched-screen-flags" }
+ksched-screen-find = { path = "crates/ksched-screen-find" }
 ksched-screen-elements = { path = "crates/ksched-screen-elements" }
 
 # foundation

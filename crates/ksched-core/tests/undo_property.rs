@@ -38,6 +38,12 @@ enum Op {
     RemoveEvent(usize, usize, usize),
     SetRule(usize, usize, usize, bool),
     SetMoveDays(Vec<i8>),
+    AddFlag(usize, i8, i8, usize),
+    RemoveFlag(usize),
+    RemoveFlagType(usize),
+    AddLink(usize, usize, bool),
+    RemoveLink(usize, usize),
+    AttachLinked(usize, usize),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -73,6 +79,12 @@ fn op() -> impl Strategy<Value = Op> {
         (0..3usize, 0..4usize, 0..50usize, any::<bool>())
             .prop_map(|(b, s, e, on)| Op::SetRule(b, s, e, on)),
         prop::collection::vec(0..60i8, 0..4).prop_map(Op::SetMoveDays),
+        (0..50usize, 0..60i8, 0..5i8, 0..4usize).prop_map(|(e, d, l, k)| Op::AddFlag(e, d, l, k)),
+        (0..30usize).prop_map(Op::RemoveFlag),
+        (0..5usize).prop_map(Op::RemoveFlagType),
+        (0..50usize, 0..50usize, any::<bool>()).prop_map(|(a, b, r)| Op::AddLink(a, b, r)),
+        (0..50usize, 0..50usize).prop_map(|(a, b)| Op::RemoveLink(a, b)),
+        (0..50usize, 0..50usize).prop_map(|(s, e)| Op::AttachLinked(s, e)),
     ]
 }
 
@@ -337,6 +349,45 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
                 })
                 .collect();
             Command::Board(BoardCommand::SetMoveDays(set))
+        }
+        Op::AddFlag(e, d, len, k) => {
+            use jiff::ToSpan;
+            let element = pick(&els, *e)?;
+            let kinds: Vec<_> = h.schedule().red_flag_types().iter().map(|t| t.id).collect();
+            let from = jiff::civil::date(2026, 1, 1)
+                .checked_add(i64::from(*d).days())
+                .ok()?;
+            let to = from.checked_add(i64::from(*len).days()).ok()?;
+            ops::add_red_flags(
+                h.schedule_mut_for_ids(),
+                element,
+                pick(&kinds, *k)?,
+                from,
+                to,
+                "n",
+            )
+            .ok()?
+        }
+        Op::RemoveFlag(i) => {
+            let ids: Vec<_> = h.schedule().red_flags().map(|f| f.id).collect();
+            Command::Board(BoardCommand::RemoveRedFlag(pick(&ids, *i)?))
+        }
+        Op::RemoveFlagType(i) => {
+            let ids: Vec<_> = h.schedule().red_flag_types().iter().map(|t| t.id).collect();
+            ops::remove_red_flag_type(h.schedule(), pick(&ids, *i)?).ok()?
+        }
+        Op::AddLink(a, b, retro) => {
+            let link = ksched_core::ElementLink {
+                target: pick(&els, *b)?,
+                scope: Default::default(),
+            };
+            ops::add_link(h.schedule(), pick(&els, *a)?, link, *retro).ok()?
+        }
+        Op::RemoveLink(a, b) => {
+            ops::remove_link(h.schedule(), pick(&els, *a)?, pick(&els, *b)?).ok()?
+        }
+        Op::AttachLinked(sh, e) => {
+            ops::attach_element(h.schedule(), pick(&sheets, *sh)?, pick(&els, *e)?).ok()?
         }
         Op::ToggleLock(i) => {
             let mut e = h.schedule().element(pick(&els, *i)?)?.clone();

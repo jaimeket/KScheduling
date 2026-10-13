@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use crate::board::{Banner, Board, DayBreak, Event, Item, SubBoard};
 use crate::board_cmds::BoardCommand;
 use crate::command::{Command, CommandError};
-use crate::ids::{BoardId, CategoryId, ElementId, SheetId, SubBoardId};
-use crate::model::{Element, Schedule, Sheet};
+use crate::ids::{BoardId, CategoryId, ElementId, RedFlagTypeId, SheetId, SubBoardId};
+use crate::model::{Element, ElementLink, RedFlag, Schedule, Sheet};
 
 /// The next whole-number Board ID for a category: one more than the largest numeric ID in use.
 pub fn next_board_number(s: &Schedule, category: CategoryId) -> u64 {
@@ -281,6 +281,54 @@ pub fn add_sheet(
     ]))
 }
 
+/// Puts `moving` into `sub`, right before `before` (or at the end), whichever Sub-Board of the
+/// Board they come from. Items already in `sub` keep their relative order; items from elsewhere
+/// arrive in the order given. One undo step.
+pub fn place_before(
+    s: &Schedule,
+    board: BoardId,
+    sub: SubBoardId,
+    moving: &[Item],
+    before: Option<Item>,
+) -> Result<Command, CommandError> {
+    let b = s.board(board).ok_or(CommandError::NoBoard)?;
+    let target = b.sub_board(sub).ok_or(CommandError::NoSubBoard)?;
+    let mut commands = Vec::new();
+    let mut current = target.items.clone();
+    for item in moving {
+        if !current.contains(item) {
+            if b.locate(*item).is_none() {
+                return Err(CommandError::NoItem);
+            }
+            commands.push(Command::Board(BoardCommand::MoveItem {
+                board,
+                item: *item,
+                sub,
+                index: usize::MAX,
+            }));
+            current.push(*item);
+        }
+    }
+    let in_order: Vec<Item> = current
+        .iter()
+        .filter(|i| moving.contains(i))
+        .copied()
+        .collect();
+    let mut items: Vec<Item> = current
+        .iter()
+        .filter(|i| !moving.contains(i))
+        .copied()
+        .collect();
+    let at = before
+        .and_then(|x| items.iter().position(|i| *i == x))
+        .unwrap_or(items.len());
+    for (n, item) in in_order.into_iter().enumerate() {
+        items.insert(at + n, item);
+    }
+    commands.push(Command::Board(BoardCommand::SetItems { board, sub, items }));
+    Ok(Command::Compound(commands))
+}
+
 /// The header fields strips can be sorted by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortKey {
@@ -397,6 +445,140 @@ pub fn sort_sub_board(
     items.extend(strips.into_iter().map(|(_, i)| i));
     commands.push(Command::Board(BoardCommand::SetItems { board, sub, items }));
     Ok(Command::Compound(commands))
+}
+
+/// Removes a red flag type together with the flags of that type (one undo step).
+pub fn remove_red_flag_type(s: &Schedule, id: RedFlagTypeId) -> Result<Command, CommandError> {
+    s.red_flag_type(id).ok_or(CommandError::NoItem)?;
+    let mut commands: Vec<Command> = s
+        .red_flags()
+        .filter(|f| f.kind == id)
+        .map(|f| Command::Board(BoardCommand::RemoveRedFlag(f.id)))
+        .collect();
+    commands.push(Command::Board(BoardCommand::RemoveRedFlagType(id)));
+    Ok(Command::Compound(commands))
+}
+
+/// One red flag per day from `from` to `to` (inclusive, at most a year).
+pub fn add_red_flags(
+    s: &mut Schedule,
+    element: ElementId,
+    kind: RedFlagTypeId,
+    from: jiff::civil::Date,
+    to: jiff::civil::Date,
+    note: &str,
+) -> Result<Command, CommandError> {
+    use jiff::ToSpan;
+    if s.element(element).is_none() {
+        return Err(CommandError::NoElement);
+    }
+    if s.red_flag_type(kind).is_none() || to < from || (to - from).get_days() > 366 {
+        return Err(CommandError::NoItem);
+    }
+    let mut commands = Vec::new();
+    let mut date = from;
+    while date <= to {
+        let id = s.new_red_flag_id();
+        commands.push(Command::Board(BoardCommand::InsertRedFlag(RedFlag {
+            id,
+            element,
+            date,
+            kind,
+            note: note.to_string(),
+        })));
+        match date.checked_add(1.day()) {
+            Ok(next) => date = next,
+            Err(_) => break,
+        }
+    }
+    Ok(Command::Compound(commands))
+}
+
+/// Every element that adding `element` to a sheet of `episode` also adds: its links, and their
+/// links in turn.
+pub fn linked_closure(s: &Schedule, element: ElementId, episode: &str) -> Vec<ElementId> {
+    let mut out: Vec<ElementId> = Vec::new();
+    let mut queue = vec![element];
+    while let Some(id) = queue.pop() {
+        let Some(e) = s.element(id) else { continue };
+        for link in &e.links {
+            if link.scope.covers(episode)
+                && link.target != element
+                && !out.contains(&link.target)
+                && s.element(link.target).is_some()
+            {
+                out.push(link.target);
+                queue.push(link.target);
+            }
+        }
+    }
+    out
+}
+
+/// Adds `element` to a sheet, with the elements linked to it (those not already there).
+pub fn attach_element(
+    s: &Schedule,
+    sheet: SheetId,
+    element: ElementId,
+) -> Result<Command, CommandError> {
+    let sh = s.sheet(sheet).ok_or(CommandError::NoSheet)?;
+    s.element(element).ok_or(CommandError::NoElement)?;
+    let mut commands = Vec::new();
+    for id in std::iter::once(element).chain(linked_closure(s, element, &sh.episode)) {
+        if !sh.elements.contains(&id) {
+            commands.push(Command::AttachElement {
+                sheet,
+                element: id,
+                index: usize::MAX,
+            });
+        }
+    }
+    Ok(Command::Compound(commands))
+}
+
+/// Links `link.target` to `from`. With `retroactive`, sheets that already have `from` get the
+/// target too (for the episodes the link covers).
+pub fn add_link(
+    s: &Schedule,
+    from: ElementId,
+    link: ElementLink,
+    retroactive: bool,
+) -> Result<Command, CommandError> {
+    let e = s.element(from).ok_or(CommandError::NoElement)?;
+    s.element(link.target).ok_or(CommandError::NoElement)?;
+    if link.target == from || e.links.iter().any(|l| l.target == link.target) {
+        return Err(CommandError::Duplicate);
+    }
+    let mut updated = e.clone();
+    updated.links.push(link.clone());
+    let mut commands = vec![Command::UpdateElement(updated)];
+    if retroactive {
+        let mut with_link = s.clone();
+        if let Some(slot) = with_link.elements.get_mut(&from) {
+            slot.links.push(link);
+        }
+        for sheet in s.sheets().filter(|sh| sh.elements.contains(&from)) {
+            if let Ok(Command::Compound(more)) = attach_element(&with_link, sheet.id, from) {
+                commands.extend(more);
+            }
+        }
+    }
+    Ok(Command::Compound(commands))
+}
+
+/// Deletes the link to `target`. Elements already added stay on their sheets.
+pub fn remove_link(
+    s: &Schedule,
+    from: ElementId,
+    target: ElementId,
+) -> Result<Command, CommandError> {
+    let e = s.element(from).ok_or(CommandError::NoElement)?;
+    if !e.links.iter().any(|l| l.target == target) {
+        return Err(CommandError::NoItem);
+    }
+    let mut updated = e.clone();
+    updated.links.retain(|l| l.target != target);
+    Ok(Command::UpdateElement(updated))
 }
 
 #[cfg(test)]
@@ -711,6 +893,83 @@ mod tests {
     }
 
     #[test]
+    fn place_before_brings_items_from_another_sub_board_to_the_right_spot() {
+        let (mut h, _) = setup();
+        let (board, main, yard) = board_ids(&h);
+        let ids: Vec<_> = (0..4)
+            .map(|_| {
+                let id = h.schedule_mut_for_ids().new_sheet_id();
+                h.execute(Command::InsertSheet(Sheet {
+                    id,
+                    ..Default::default()
+                }))
+                .unwrap();
+                Item::Strip(id)
+            })
+            .collect();
+        // Strips 0 and 1 live in the main Sub-Board; 2 and 3 stay in the Boneyard.
+        for item in &ids[..2] {
+            h.execute(Command::Board(BoardCommand::MoveItem {
+                board,
+                item: *item,
+                sub: main,
+                index: 99,
+            }))
+            .unwrap();
+        }
+        let before = h.schedule().clone();
+        h.execute(
+            place_before(h.schedule(), board, main, &[ids[3], ids[2]], Some(ids[1])).unwrap(),
+        )
+        .unwrap();
+        let items = h
+            .schedule()
+            .board(board)
+            .unwrap()
+            .sub_board(main)
+            .unwrap()
+            .items
+            .clone();
+        // Items from another Sub-Board arrive in the order the caller gave (3 then 2).
+        assert_eq!(items, [ids[0], ids[3], ids[2], ids[1]]);
+        assert!(
+            h.schedule()
+                .board(board)
+                .unwrap()
+                .sub_board(yard)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        h.schedule().check_invariants().unwrap();
+        h.undo();
+        assert_eq!(h.schedule(), &before);
+        // No target means the end; unknown items are refused.
+        h.execute(place_before(h.schedule(), board, main, &[ids[2]], None).unwrap())
+            .unwrap();
+        assert_eq!(
+            h.schedule()
+                .board(board)
+                .unwrap()
+                .sub_board(main)
+                .unwrap()
+                .items
+                .last(),
+            Some(&ids[2])
+        );
+        assert!(
+            place_before(
+                h.schedule(),
+                board,
+                main,
+                &[Item::Strip(crate::SheetId(9999))],
+                None
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn sort_orders_strips_keeps_banners_on_top_and_drops_day_breaks() {
         let (mut h, _) = setup();
         let (board, main, _) = board_ids(&h);
@@ -818,6 +1077,238 @@ mod tests {
         assert_eq!(copy.sub_boards[0].items.len(), 2);
         assert_eq!(copy.banners.len(), 1);
         assert!(!copy.banners.contains_key(&banner));
+    }
+
+    fn day(n: i64) -> jiff::civil::Date {
+        use jiff::ToSpan;
+        jiff::civil::date(2026, 10, 1)
+            .checked_add(n.days())
+            .unwrap()
+    }
+
+    #[test]
+    fn red_flags_span_dates_and_go_with_their_element_and_type() {
+        let (mut h, cast) = setup();
+        let ana = add(&mut h, cast, "ANA");
+        let kind = h.schedule().red_flag_types()[1].id;
+        let cmd = add_red_flags(
+            h.schedule_mut_for_ids(),
+            ana,
+            kind,
+            day(3),
+            day(5),
+            "wedding",
+        )
+        .unwrap();
+        h.execute(cmd).unwrap();
+        assert_eq!(h.schedule().red_flags().count(), 3);
+        // Several flags on the same day are allowed.
+        let hold = h.schedule().red_flag_types()[2].id;
+        let cmd = add_red_flags(h.schedule_mut_for_ids(), ana, hold, day(3), day(3), "").unwrap();
+        h.execute(cmd).unwrap();
+        assert_eq!(
+            h.schedule()
+                .red_flags()
+                .filter(|f| f.date == day(3))
+                .count(),
+            2
+        );
+
+        let before = h.schedule().clone();
+        h.execute(Command::RemoveElement(ana)).unwrap();
+        assert_eq!(
+            h.schedule().red_flags().count(),
+            0,
+            "flags leave with the element"
+        );
+        h.undo();
+        assert_eq!(h.schedule(), &before);
+
+        // A type cannot go while flags use it; the helper removes both in one step.
+        assert!(
+            h.execute(Command::Board(BoardCommand::RemoveRedFlagType(kind)))
+                .is_err()
+        );
+        h.execute(remove_red_flag_type(h.schedule(), kind).unwrap())
+            .unwrap();
+        assert_eq!(h.schedule().red_flags().count(), 1);
+        h.undo();
+        assert_eq!(h.schedule(), &before);
+        let builtin = h.schedule().red_flag_types()[0].id;
+        assert_eq!(
+            h.execute(Command::Board(BoardCommand::RemoveRedFlagType(builtin))),
+            Err(CommandError::Builtin)
+        );
+    }
+
+    #[test]
+    fn linked_elements_are_added_with_the_main_one_for_the_right_episodes() {
+        let (mut h, cast) = setup();
+        let (hero, double, stunt) = (
+            add(&mut h, cast, "HERO"),
+            add(&mut h, cast, "DOUBLE"),
+            add(&mut h, cast, "STUNT"),
+        );
+        // HERO links DOUBLE for all episodes, and DOUBLE links STUNT for EP2 only.
+        h.execute(
+            add_link(
+                h.schedule(),
+                hero,
+                ElementLink {
+                    target: double,
+                    scope: crate::EpisodeScope::All,
+                },
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        h.execute(
+            add_link(
+                h.schedule(),
+                double,
+                ElementLink {
+                    target: stunt,
+                    scope: crate::EpisodeScope::Only(vec!["EP2".into()]),
+                },
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+        let mut sheets = Vec::new();
+        for ep in ["EP1", "EP2"] {
+            let id = h.schedule_mut_for_ids().new_sheet_id();
+            h.execute(Command::InsertSheet(Sheet {
+                id,
+                episode: ep.into(),
+                ..Default::default()
+            }))
+            .unwrap();
+            sheets.push(id);
+        }
+        h.execute(attach_element(h.schedule(), sheets[0], hero).unwrap())
+            .unwrap();
+        h.execute(attach_element(h.schedule(), sheets[1], hero).unwrap())
+            .unwrap();
+        assert_eq!(
+            h.schedule().sheet(sheets[0]).unwrap().elements,
+            [hero, double]
+        );
+        assert_eq!(
+            h.schedule().sheet(sheets[1]).unwrap().elements,
+            [hero, double, stunt]
+        );
+        // One undo step per attach.
+        h.undo();
+        assert!(h.schedule().sheet(sheets[1]).unwrap().elements.is_empty());
+    }
+
+    #[test]
+    fn a_retroactive_link_reaches_existing_sheets_and_cycles_are_harmless() {
+        let (mut h, cast) = setup();
+        let (a, b) = (add(&mut h, cast, "A"), add(&mut h, cast, "B"));
+        let id = h.schedule_mut_for_ids().new_sheet_id();
+        h.execute(Command::InsertSheet(Sheet {
+            id,
+            elements: vec![a],
+            ..Default::default()
+        }))
+        .unwrap();
+        let before = h.schedule().clone();
+        h.execute(
+            add_link(
+                h.schedule(),
+                a,
+                ElementLink {
+                    target: b,
+                    scope: Default::default(),
+                },
+                true,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(h.schedule().sheet(id).unwrap().elements, [a, b]);
+        h.undo();
+        assert_eq!(h.schedule(), &before);
+
+        // Without retroactive the sheet is left alone.
+        h.execute(
+            add_link(
+                h.schedule(),
+                a,
+                ElementLink {
+                    target: b,
+                    scope: Default::default(),
+                },
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(h.schedule().sheet(id).unwrap().elements, [a]);
+        // B links back to A: attaching either adds the other, once.
+        h.execute(
+            add_link(
+                h.schedule(),
+                b,
+                ElementLink {
+                    target: a,
+                    scope: Default::default(),
+                },
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let other = h.schedule_mut_for_ids().new_sheet_id();
+        h.execute(Command::InsertSheet(Sheet {
+            id: other,
+            ..Default::default()
+        }))
+        .unwrap();
+        h.execute(attach_element(h.schedule(), other, b).unwrap())
+            .unwrap();
+        assert_eq!(h.schedule().sheet(other).unwrap().elements, [b, a]);
+
+        assert_eq!(
+            add_link(
+                h.schedule(),
+                a,
+                ElementLink {
+                    target: a,
+                    scope: Default::default()
+                },
+                false
+            ),
+            Err(CommandError::Duplicate)
+        );
+        assert_eq!(
+            add_link(
+                h.schedule(),
+                a,
+                ElementLink {
+                    target: b,
+                    scope: Default::default()
+                },
+                false
+            ),
+            Err(CommandError::Duplicate),
+            "already linked"
+        );
+        h.execute(remove_link(h.schedule(), a, b).unwrap()).unwrap();
+        assert!(h.schedule().element(a).unwrap().links.is_empty());
+    }
+
+    #[test]
+    fn episode_scopes_cover_the_right_sheets() {
+        use crate::EpisodeScope::{All, Only};
+        assert!(All.covers("") && All.covers("EP9"));
+        assert!(Only(vec!["EP1".into(), " ep2 ".into()]).covers("EP2"));
+        assert!(!Only(vec!["EP1".into()]).covers("EP3"));
+        assert!(!Only(vec!["EP1".into()]).covers(""));
     }
 
     #[test]

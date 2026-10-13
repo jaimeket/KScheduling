@@ -2326,6 +2326,7 @@ dependencies = [
  "ksched-core",
  "ksched-engine",
  "ksched-i18n",
+ "ksched-screen-flags",
  "ksched-ui",
 ]
 
@@ -2348,8 +2349,35 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "egui_kittest",
+ "jiff",
  "ksched-core",
  "ksched-i18n",
+ "ksched-screen-flags",
+ "ksched-ui",
+]
+
+[[package]]
+name = "ksched-screen-find"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui_kittest",
+ "ksched-core",
+ "ksched-i18n",
+ "ksched-ui",
+]
+
+[[package]]
+name = "ksched-screen-flags"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui_kittest",
+ "jiff",
+ "ksched-core",
+ "ksched-engine",
+ "ksched-i18n",
+ "ksched-layout",
  "ksched-ui",
 ]
 
@@ -2387,7 +2415,9 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "jiff",
  "ksched-core",
+ "ksched-engine",
  "ksched-i18n",
  "ksched-io",
  "ksched-screen-board",
@@ -2395,6 +2425,8 @@ dependencies = [
  "ksched-screen-calendar",
  "ksched-screen-dood",
  "ksched-screen-elements",
+ "ksched-screen-find",
+ "ksched-screen-flags",
  "ksched-screen-reports",
  "ksched-ui",
  "rfd",

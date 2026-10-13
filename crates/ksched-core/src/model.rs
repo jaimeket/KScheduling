@@ -10,9 +10,60 @@ use serde::{Deserialize, Serialize};
 use crate::board::{Board, Item, SubBoard};
 use crate::design::{ColorRule, StripLayout, default_color_rules, default_layout};
 use crate::ids::{
-    BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, SheetId, SubBoardId,
+    BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId,
+    RedFlagTypeId, SheetId, SubBoardId,
 };
 use crate::values::{ClockTime, PageCount, ScreenTime};
+
+/// A kind of red flag. The built-in "DOOD" kind cannot be renamed or deleted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedFlagType {
+    pub id: RedFlagTypeId,
+    pub name: String,
+    pub color: [u8; 3],
+    #[serde(default)]
+    pub builtin: bool,
+}
+
+/// An element that is unavailable on a date (on hold, travelling, on leave...). Several flags
+/// may share an element and a date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedFlag {
+    pub id: RedFlagId,
+    pub element: ElementId,
+    pub date: Date,
+    pub kind: RedFlagTypeId,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Which episodes a link applies to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EpisodeScope {
+    #[default]
+    All,
+    Only(Vec<String>),
+}
+
+impl EpisodeScope {
+    /// Whether a sheet of `episode` is covered. An empty episode matches only `All`.
+    pub fn covers(&self, episode: &str) -> bool {
+        match self {
+            EpisodeScope::All => true,
+            EpisodeScope::Only(list) => list
+                .iter()
+                .any(|e| e.trim().eq_ignore_ascii_case(episode.trim())),
+        }
+    }
+}
+
+/// "Adding this element to a sheet also adds `target`."
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementLink {
+    pub target: ElementId,
+    #[serde(default)]
+    pub scope: EpisodeScope,
+}
 
 /// Production Info: appears in report headers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +168,9 @@ pub struct Element {
     /// Values for the category's `property_schema`, by property name.
     #[serde(default)]
     pub properties: BTreeMap<String, String>,
+    /// Elements added automatically whenever this one is added to a sheet.
+    #[serde(default)]
+    pub links: Vec<ElementLink>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +231,10 @@ pub struct Schedule {
     #[serde(default)]
     pub(crate) production: ProductionInfo,
     #[serde(default)]
+    pub(crate) red_flag_types: Vec<RedFlagType>,
+    #[serde(default)]
+    pub(crate) red_flags: BTreeMap<RedFlagId, RedFlag>,
+    #[serde(default)]
     pub(crate) layouts: Vec<StripLayout>,
     #[serde(default)]
     pub(crate) color_rules: Vec<ColorRule>,
@@ -194,6 +252,8 @@ impl PartialEq for Schedule {
             && self.holidays == other.holidays
             && self.move_days == other.move_days
             && self.production == other.production
+            && self.red_flag_types == other.red_flag_types
+            && self.red_flags == other.red_flags
             && self.layouts == other.layouts
             && self.color_rules == other.color_rules
     }
@@ -239,6 +299,24 @@ impl Schedule {
         let layout = self.new_layout_id();
         self.layouts.push(default_layout(layout, "Default", cast));
         self.color_rules = default_color_rules();
+        for (i, (name, color, builtin)) in [
+            ("DOOD", [0xE8, 0x66, 0x4F], true),
+            ("Unavailable", [0xC0, 0x39, 0x2B], false),
+            ("On hold", [0xF0, 0xA9, 0x3B], false),
+            ("Travel", [0x4F, 0x8F, 0xD6], false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = RedFlagTypeId(self.alloc());
+            let _ = i;
+            self.red_flag_types.push(RedFlagType {
+                id,
+                name: name.into(),
+                color,
+                builtin,
+            });
+        }
         let (board, main, boneyard) = (
             self.new_board_id(),
             self.new_sub_board_id(),
@@ -269,6 +347,7 @@ impl Schedule {
     pub fn into_template(mut self) -> Self {
         self.sheets.clear();
         self.elements.clear();
+        self.red_flags.clear();
         // Boards keep their names and dates but lose their strips, banners and day breaks.
         for board in &mut self.boards {
             board.banners.clear();
@@ -371,6 +450,30 @@ impl Schedule {
 
     pub fn production(&self) -> &ProductionInfo {
         &self.production
+    }
+
+    pub fn red_flag_types(&self) -> &[RedFlagType] {
+        &self.red_flag_types
+    }
+
+    pub fn red_flag_type(&self, id: RedFlagTypeId) -> Option<&RedFlagType> {
+        self.red_flag_types.iter().find(|t| t.id == id)
+    }
+
+    pub fn red_flags(&self) -> impl Iterator<Item = &RedFlag> {
+        self.red_flags.values()
+    }
+
+    pub fn red_flag(&self, id: RedFlagId) -> Option<&RedFlag> {
+        self.red_flags.get(&id)
+    }
+
+    pub fn new_red_flag_id(&mut self) -> RedFlagId {
+        RedFlagId(self.alloc())
+    }
+
+    pub fn new_red_flag_type_id(&mut self) -> RedFlagTypeId {
+        RedFlagTypeId(self.alloc())
     }
 
     pub fn move_days(&self) -> &BTreeSet<Date> {

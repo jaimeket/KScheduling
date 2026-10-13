@@ -69,3 +69,18 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Element List | Board ID, name, scene count and numbers, day count and numbers. Element Detail: date, day, scene and set for each appearance. | unverified |
 | Excel | One sheet per section; integers and decimals are numbers, other text stays text (so `007` and `1A` keep their form). Not offered for the Calendar and Breakdown reports. | by design |
 | Not built yet | Saved report layouts and `.ksreport` files and the Conflict and Red Flag reports (M6/M7), One-line Vertical with the cast ID grid (M7), images in Element Detail (M7), "Header menu" beyond title, date and page numbers, drag-reordering of report pages, per-report category column choices in Excel. | gap |
+
+## M6: Red flags, conflicts, linking, Find & Replace, split screen
+
+| Area | Choice | Status |
+|---|---|---|
+| Conflict | The same element on the same date in two or more Sub-Boards of a Board. Only Sub-Boards with day breaks and dates count; the Boneyard never does. Elements (or categories) marked *Exclude from Board* are left out. Events never cause conflicts. | unverified |
+| Flagged elements | A conflict on an element that has a red flag that date is not listed as a conflict: it appears only in the Red Flag Report, as the manual says. | per manual |
+| Red flag hit | A flagged element that works on the flagged date. | per manual |
+| Red flag types | Seeded with DOOD (cannot be renamed or deleted, colour only), Unavailable, On hold, Travel. The built-in DOOD type is not used by any automatic rule yet; what MMS does with it is not in the manual. Deleting a type deletes its flags (one undo step). | partly unverified |
+| Red flags in views | *Standard*: a flag shows on the Calendar only when the element is scheduled that day. *List*: every flagged date, hollow when not scheduled. Several flags per element per day are allowed. | per manual |
+| Linking | Materialised: adding A to a sheet also adds B (and B's own links) for the episodes the link covers. *Retroactive* adds B to sheets that already have A. Deleting a link leaves B where it is. Episode scope is a list of episode names matched case-insensitively. Only the Breakdown's Quick Add and its suggestions add links; the script import does not. | unverified |
+| Find & Replace | Rules join with AND or OR. For a replace, each chosen rule only changes the sheets it matched itself. *Equals / not equals* replace the whole field, *starts with / contains* replace the found text. For categories the matching elements are swapped for the element named in the replacement (created if missing, case-insensitive). A blank replacement blanks a text field entirely, or unlinks the found elements, and asks first. | unverified |
+| Split screen | The View menu puts a second pane on the right: Board, Breakdown, Calendar, or Advanced Find & Replace. Matching sheets are marked in red on the Board. Dragging strips between two Board panes of the same Board moves them (a Board's strips cannot move between Boards); dropping a strip on a shoot day in the Calendar moves it into that day. Images panes come with M7. | partial |
+| Icons | Conflict (amber triangle) and red flag (circle in the flag's colour) on strips, with a per-layout switch in the Strip Designer; on Calendar days; as corner marks on DOOD cells. The flyout button in the menu bar counts conflicts plus red flag hits and jumps to the strip. | by design |
+| Not built yet | A "DOOD red flag" that is created from the Day-Out-of-Days automatically, drag between Board panes of *different* Boards (impossible by the data model), conflict resolution (alert only, as in the manual). | gap |

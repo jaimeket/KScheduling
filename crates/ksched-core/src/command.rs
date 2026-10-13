@@ -157,6 +157,17 @@ impl Command {
             RemoveElement(id) => {
                 let element = s.elements.remove(&id).ok_or(CommandError::NoElement)?;
                 let mut undo = vec![InsertElement(element)];
+                // Its red flags go with it (undo brings them back).
+                let flags: Vec<_> = s
+                    .red_flags
+                    .values()
+                    .filter(|f| f.element == id)
+                    .cloned()
+                    .collect();
+                for flag in flags {
+                    s.red_flags.remove(&flag.id);
+                    undo.push(Board(BoardCommand::InsertRedFlag(flag)));
+                }
                 for sheet in s.sheets.values_mut() {
                     if let Some(index) = sheet.elements.iter().position(|e| *e == id) {
                         sheet.elements.remove(index);

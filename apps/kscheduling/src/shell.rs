@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Key, Modifiers, RichText, vec2};
-use ksched_core::{BoardId, History, Schedule, SubBoardId};
+use ksched_core::{BoardId, History, Schedule, SheetId, SubBoardId};
 use ksched_i18n::t;
 use ksched_io::{SCHEDULE_EXT, fdx};
 use ksched_screen_board::{BoardEvent, BoardScreen};
@@ -11,6 +11,8 @@ use ksched_screen_breakdown::Breakdown;
 use ksched_screen_calendar::CalendarScreen;
 use ksched_screen_dood::DoodScreen;
 use ksched_screen_elements::Elements;
+use ksched_screen_find::{FindEvent, FindScreen};
+use ksched_screen_flags::{FlyoutEvent, flyout};
 use ksched_screen_reports::ReportsScreen;
 use ksched_ui::{BrandTextures, Tab, Tokens, fonts, shell};
 
@@ -27,7 +29,25 @@ enum Action {
     Quit,
 }
 
+/// What the second pane of the split screen shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Split {
+    #[default]
+    Off,
+    Board,
+    Breakdown,
+    Calendar,
+    FindReplace,
+}
+
 pub struct Shell {
+    split: Split,
+    board2: BoardScreen,
+    breakdown2: Breakdown,
+    calendar2: CalendarScreen,
+    find: FindScreen,
+    flyout_open: bool,
+    flag_counts: Option<(u64, usize)>,
     tokens: Tokens,
     brand: BrandTextures,
     active: Tab,
@@ -55,6 +75,13 @@ impl Shell {
         tokens.apply(ctx);
         fonts::install(ctx);
         Shell {
+            split: Split::Off,
+            board2: BoardScreen::default(),
+            breakdown2: Breakdown::default(),
+            calendar2: CalendarScreen::default(),
+            find: FindScreen::default(),
+            flyout_open: false,
+            flag_counts: None,
             brand: BrandTextures::load(ctx, tokens.accent),
             tokens,
             active: Tab::default(),
@@ -147,6 +174,90 @@ impl Shell {
         }
     }
 
+    /// Shows a sheet on the Board (and in the Breakdown), whichever Sub-Board it is in.
+    fn reveal_sheet(&mut self, id: SheetId) {
+        self.board.set_current(self.selection);
+        self.board.reveal(self.history.schedule(), id);
+        self.selection = self.board.current().or(self.selection);
+        self.breakdown.select(Some(id));
+        self.active = Tab::Board;
+    }
+
+    /// The second pane of the split screen.
+    fn secondary(&mut self, ui: &mut egui::Ui, t: &Tokens) {
+        match self.split {
+            Split::Off => {}
+            Split::Board => match self.board2.ui(ui, t, &mut self.history) {
+                Some(BoardEvent::OpenSheet(id)) => {
+                    self.breakdown.select(Some(id));
+                    self.active = Tab::Breakdown;
+                }
+                Some(BoardEvent::PrintReport(only)) => {
+                    if let Some(current) = self.board2.current() {
+                        self.reports.open_one_line(current, only);
+                        self.active = Tab::Reports;
+                    }
+                }
+                None => {}
+            },
+            Split::Breakdown => {
+                let placement = self.selection;
+                self.breakdown2.ui(ui, t, &mut self.history, placement);
+            }
+            Split::Calendar => {
+                self.calendar2.set_current(self.selection);
+                self.calendar2.ui(ui, t, &mut self.history);
+                self.selection = self.calendar2.current().or(self.selection);
+            }
+            Split::FindReplace => {
+                if let Some(FindEvent::Reveal(id)) = self.find.ui(ui, t, &mut self.history) {
+                    self.reveal_sheet(id);
+                }
+            }
+        }
+    }
+
+    pub fn split(&self) -> Split {
+        self.split
+    }
+
+    pub fn flyout_open(&self) -> bool {
+        self.flyout_open
+    }
+
+    #[doc(hidden)]
+    pub fn set_split_for_test(&mut self, split: Split) {
+        self.set_split(split);
+    }
+
+    fn set_split(&mut self, split: Split) {
+        if split == Split::Board && self.split != Split::Board {
+            self.board2 = BoardScreen::default();
+            self.board2.set_current(self.selection);
+        }
+        self.split = split;
+    }
+
+    /// Conflicts plus red flag hits, for the flyout button (recomputed when the document changes).
+    fn flag_count(&mut self) -> usize {
+        let rev = self.history.revision();
+        if let Some((r, n)) = self.flag_counts
+            && r == rev
+        {
+            return n;
+        }
+        let n = self
+            .selection
+            .map(|(board, sub)| {
+                let s = self.history.schedule();
+                ksched_engine::conflicts::conflicts(s, board).len()
+                    + ksched_engine::conflicts::red_flag_hits(s, board, sub).len()
+            })
+            .unwrap_or(0);
+        self.flag_counts = Some((rev, n));
+        n
+    }
+
     pub fn selection(&self) -> Option<(BoardId, SubBoardId)> {
         self.selection
     }
@@ -236,6 +347,10 @@ impl Shell {
                 self.dood = DoodScreen::default();
                 self.reports = ReportsScreen::default();
                 self.selection = None;
+                self.board2 = BoardScreen::default();
+                self.breakdown2 = Breakdown::default();
+                self.calendar2 = CalendarScreen::default();
+                self.find = FindScreen::default();
             }
             Action::Open => {
                 let picked = rfd::FileDialog::new()
@@ -295,8 +410,11 @@ impl Shell {
         })
     }
 
-    fn menus(&self, ui: &mut egui::Ui) -> Option<Action> {
+    fn menus(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let mut picked = None;
+        let count = self.flag_count();
+        let mut split = self.split;
+        let mut toggle_flyout = false;
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(t!("menu.file"), |ui| {
                 for (label, action) in [
@@ -328,9 +446,44 @@ impl Shell {
                     ui.close();
                 }
             });
+            ui.menu_button(t!("menu.view"), |ui| {
+                for (label, mode) in [
+                    (t!("menu.single_screen_mode"), Split::Off),
+                    (t!("menu_split.split_board"), Split::Board),
+                    (t!("menu_split.split_breakdown"), Split::Breakdown),
+                    (t!("menu_split.split_calendar"), Split::Calendar),
+                    (t!("menu_split.find_replace"), Split::FindReplace),
+                ] {
+                    if ui.selectable_label(split == mode, label).clicked() {
+                        split = mode;
+                        ui.close();
+                    }
+                }
+            });
             ui.add_space(16.0);
             ui.label(RichText::new(&self.status).color(self.tokens.text_dim));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let color = if count > 0 {
+                    self.tokens.warning
+                } else {
+                    self.tokens.text_dim
+                };
+                let button = egui::Button::new(RichText::new(format!("⚠ {count}")).color(color));
+                if ui
+                    .add(button)
+                    .on_hover_text(t!("menu_split.flyout_tooltip"))
+                    .clicked()
+                {
+                    toggle_flyout = true;
+                }
+            });
         });
+        if split != self.split {
+            self.set_split(split);
+        }
+        if toggle_flyout {
+            self.flyout_open = !self.flyout_open;
+        }
         picked
     }
 
@@ -420,6 +573,20 @@ impl eframe::App for Shell {
                     self.active = tab;
                 }
             });
+        if self.split != Split::Off {
+            egui::Panel::right(ui.id().with("split-pane"))
+                .resizable(true)
+                .default_size((ui.available_width() * 0.5).max(420.0))
+                .frame(egui::Frame::NONE.fill(t.panel_bg))
+                .show(ui, |ui| self.secondary(ui, &t));
+        }
+        // Sheets that Find & Replace matched are marked in red on the Board.
+        let matched = if self.split == Split::FindReplace {
+            self.find.highlighted().to_vec()
+        } else {
+            Vec::new()
+        };
+        self.board.set_highlight(&matched);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(t.panel_bg))
             .show(ui, |ui| match self.active {
@@ -460,6 +627,17 @@ impl eframe::App for Shell {
                 Tab::Elements => self.elements.ui(ui, &t, &mut self.history),
             });
         self.about(ui.ctx());
+        if self.flyout_open
+            && let Some((board, sub)) = self.selection
+        {
+            let mut open = true;
+            let event = flyout(ui.ctx(), &t, self.history.schedule(), board, sub, &mut open);
+            self.flyout_open = open;
+            if let Some(FlyoutEvent::Reveal { sub, sheet }) = event {
+                self.selection = Some((board, sub));
+                self.reveal_sheet(sheet);
+            }
+        }
         let close_requested = ui.input(|i| i.viewport().close_requested());
         if close_requested && !self.close_now && self.history.is_dirty() {
             ui.ctx()

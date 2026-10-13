@@ -7,8 +7,11 @@ use std::collections::HashMap;
 
 use egui::{Frame, Id, RichText, TextEdit, vec2};
 use ksched_core::command::Command;
-use ksched_core::{Category, CategoryId, Element, ElementId, History, ops};
+use ksched_core::{
+    Category, CategoryId, Element, ElementId, ElementLink, EpisodeScope, History, ops,
+};
 use ksched_i18n::{t, tr};
+use ksched_screen_flags::FlagsUi;
 use ksched_ui::{Tokens, fonts};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,6 +30,10 @@ pub struct Elements {
     new_category: String,
     new_property: String,
     buffers: HashMap<Id, String>,
+    flags_ui: FlagsUi,
+    link_target: Option<ElementId>,
+    link_scope: String,
+    link_retroactive: bool,
 }
 
 impl Default for Elements {
@@ -40,6 +47,10 @@ impl Default for Elements {
             new_category: String::new(),
             new_property: String::new(),
             buffers: HashMap::new(),
+            flags_ui: FlagsUi::default(),
+            link_target: None,
+            link_scope: String::new(),
+            link_retroactive: true,
         }
     }
 }
@@ -99,6 +110,7 @@ impl Elements {
                     }
                 });
             });
+        self.flags_ui.show(ui.ctx(), history);
         match commands.len() {
             0 => {}
             1 => {
@@ -200,6 +212,9 @@ impl Elements {
         }
 
         ui.add_space(8.0);
+        if ui.button(t!("flags_ui.types_button")).clicked() {
+            self.flags_ui.open_types();
+        }
         ui.checkbox(
             &mut updated.auto_board_id,
             t!("elements.automatic_board_id"),
@@ -420,7 +435,7 @@ impl Elements {
             .cloned()
             && e.category == cat.id
         {
-            self.element_editor(ui, tokens, cat, &e, commands);
+            self.element_editor(ui, tokens, history, cat, &e, commands);
         }
     }
 
@@ -429,6 +444,7 @@ impl Elements {
         &mut self,
         ui: &mut egui::Ui,
         tokens: &Tokens,
+        history: &mut History,
         cat: &Category,
         e: &Element,
         commands: &mut Vec<Command>,
@@ -471,6 +487,99 @@ impl Elements {
         if &updated != e {
             commands.push(Command::UpdateElement(updated));
         }
+        self.links_section(ui, tokens, history, e, commands);
+        ui.add_space(8.0);
+        if ksched_screen_flags::element_flags(ui, tokens, history, e.id) {
+            self.flags_ui.open_add(Some(e.id), None);
+        }
+    }
+
+    /// Elements added automatically with this one (Element Linking).
+    fn links_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        tokens: &Tokens,
+        history: &History,
+        e: &Element,
+        commands: &mut Vec<Command>,
+    ) {
+        let s = history.schedule();
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(t!("elements_links.links"))
+                .family(fonts::semibold())
+                .color(tokens.accent),
+        );
+        for link in &e.links {
+            let name = s
+                .element(link.target)
+                .map(|t| t.name.clone())
+                .unwrap_or_default();
+            let scope = match &link.scope {
+                EpisodeScope::All => t!("elements_links.link_all"),
+                EpisodeScope::Only(list) => list.join(", "),
+            };
+            ui.horizontal(|ui| {
+                ui.label(format!("{name}  ({scope})"));
+                if ui.small_button("✕").clicked()
+                    && let Ok(cmd) = ops::remove_link(s, e.id, link.target)
+                {
+                    commands.push(cmd);
+                }
+            });
+        }
+        ui.horizontal(|ui| {
+            let current = self
+                .link_target
+                .and_then(|t| s.element(t))
+                .map_or_else(|| t!("elements_links.link_pick"), |t| t.name.clone());
+            egui::ComboBox::from_id_salt(("link-target", e.id.0))
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    for other in s
+                        .elements()
+                        .filter(|o| o.id != e.id && !e.links.iter().any(|l| l.target == o.id))
+                        .take(300)
+                    {
+                        ui.selectable_value(&mut self.link_target, Some(other.id), &other.name);
+                    }
+                });
+            ui.add(
+                egui::TextEdit::singleline(&mut self.link_scope)
+                    .hint_text(t!("elements_links.link_episodes_hint"))
+                    .desired_width(150.0),
+            );
+            ui.checkbox(&mut self.link_retroactive, t!("elements.retroactive"));
+            if ui
+                .add_enabled(
+                    self.link_target.is_some(),
+                    egui::Button::new(t!("elements_links.link_add")),
+                )
+                .clicked()
+                && let Some(target) = self.link_target.take()
+            {
+                let episodes: Vec<String> = self
+                    .link_scope
+                    .split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                let scope = if episodes.is_empty() {
+                    EpisodeScope::All
+                } else {
+                    EpisodeScope::Only(episodes)
+                };
+                if let Ok(cmd) = ops::add_link(
+                    s,
+                    e.id,
+                    ElementLink { target, scope },
+                    self.link_retroactive,
+                ) {
+                    commands.push(cmd);
+                }
+                self.link_scope.clear();
+            }
+        });
     }
 
     /// A text box over a buffer. Returns the text when it was edited and the box lost focus.
@@ -583,6 +692,75 @@ mod tests {
         h.get_by_label("Delete Category").click();
         h.run();
         assert_eq!(h.state().1.schedule().categories().count(), 24);
+    }
+
+    #[test]
+    fn linking_an_element_adds_it_to_the_sheets_that_have_the_main_one() {
+        let mut history = with_cast(&["HERO", "DOUBLE"]);
+        let ids: Vec<ElementId> = history.schedule().elements().map(|e| e.id).collect();
+        let sheet = history.schedule_mut_for_ids().new_sheet_id();
+        history
+            .execute(Command::InsertSheet(ksched_core::Sheet {
+                id: sheet,
+                elements: vec![ids[0]],
+                ..Default::default()
+            }))
+            .unwrap();
+        let mut h = harness(history);
+        h.state_mut().0.element = Some(ids[0]);
+        h.state_mut().0.link_target = Some(ids[1]);
+        h.run_steps(3);
+        h.get_by_label("Add link").click();
+        h.run_steps(3);
+        assert_eq!(
+            h.state().1.schedule().element(ids[0]).unwrap().links.len(),
+            1
+        );
+        assert_eq!(
+            h.state().1.schedule().sheet(sheet).unwrap().elements,
+            [ids[0], ids[1]]
+        );
+        h.get_by_label("DOUBLE  (all episodes)");
+        assert!(h.state_mut().1.undo(), "one step");
+        assert!(
+            h.state()
+                .1
+                .schedule()
+                .element(ids[0])
+                .unwrap()
+                .links
+                .is_empty()
+        );
+        assert_eq!(
+            h.state().1.schedule().sheet(sheet).unwrap().elements,
+            [ids[0]]
+        );
+    }
+
+    #[test]
+    fn the_element_editor_lists_red_flags() {
+        let mut history = with_cast(&["ANA"]);
+        let ana = history.schedule().elements().next().unwrap().id;
+        let kind = history.schedule().red_flag_types()[1].id;
+        let id = history.schedule_mut_for_ids().new_red_flag_id();
+        history
+            .execute(Command::Board(ksched_core::BoardCommand::InsertRedFlag(
+                ksched_core::RedFlag {
+                    id,
+                    element: ana,
+                    date: jiff::civil::date(2026, 11, 2),
+                    kind,
+                    note: "wedding".into(),
+                },
+            )))
+            .unwrap();
+        let mut h = harness(history);
+        h.state_mut().0.element = Some(ana);
+        h.run_steps(3);
+        h.get_by_label("2026-11-02");
+        h.get_by_label("Add red flag...").click();
+        h.run_steps(3);
+        assert!(h.state().0.flags_ui.is_open());
     }
 
     #[test]

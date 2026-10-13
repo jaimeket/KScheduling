@@ -148,3 +148,128 @@ fn reports_tab_previews_and_board_print_selected_opens_the_one_line_report() {
     h.run_steps(4);
     assert_eq!(h.state().active_tab(), Tab::Reports);
 }
+
+/// Two units shoot on the same Monday and share ANA: the deliberate double booking.
+fn two_units_with_a_double_booked_actor(
+    h: &mut Harness<'_, Shell>,
+) -> (
+    ksched_core::BoardId,
+    ksched_core::SubBoardId,
+    ksched_core::SubBoardId,
+) {
+    use ksched_core::command::Command;
+    use ksched_core::{BoardCommand, DayBreak, Sheet, SubBoard, SubBoardSettings, ops};
+    let history = h.state_mut().history_mut_for_test();
+    let (board, unit1) = {
+        let b = &history.schedule().boards()[0];
+        (b.id, b.sub_boards[0].id)
+    };
+    let unit2 = history.schedule_mut_for_ids().new_sub_board_id();
+    history
+        .execute(Command::Board(BoardCommand::InsertSubBoard {
+            board,
+            index: 1,
+            sub: SubBoard {
+                id: unit2,
+                name: "Unit 2".into(),
+                ..Default::default()
+            },
+        }))
+        .unwrap();
+    let cast = history.schedule().categories().next().unwrap().id;
+    let e = ops::new_element(history.schedule_mut_for_ids(), cast, "ANA", None).unwrap();
+    let ana = e.id;
+    history.execute(Command::InsertElement(e)).unwrap();
+    for (sub, scene) in [(unit1, "1"), (unit2, "9")] {
+        history
+            .execute(Command::Board(BoardCommand::SetSubBoardSettings {
+                board,
+                id: sub,
+                settings: SubBoardSettings {
+                    start_date: Some(jiff::civil::date(2026, 10, 19)),
+                    ..Default::default()
+                },
+            }))
+            .unwrap();
+        let id = history.schedule_mut_for_ids().new_sheet_id();
+        let sheet = Sheet {
+            id,
+            scene_number: scene.into(),
+            elements: vec![ana],
+            ..Default::default()
+        };
+        let cmd = ops::add_sheet(history.schedule(), sheet, board, sub, None).unwrap();
+        history.execute(cmd).unwrap();
+        let brk = history.schedule_mut_for_ids().new_day_break_id();
+        let at = history
+            .schedule()
+            .board(board)
+            .unwrap()
+            .sub_board(sub)
+            .unwrap()
+            .items
+            .len();
+        history
+            .execute(Command::Board(BoardCommand::InsertDayBreak {
+                board,
+                sub,
+                index: at,
+                day_break: DayBreak {
+                    id: brk,
+                    label: String::new(),
+                },
+            }))
+            .unwrap();
+    }
+    (board, unit1, unit2)
+}
+
+#[test]
+fn a_double_booked_actor_is_flagged_in_the_flyout_and_it_jumps_to_the_strip() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    let (_, unit1, unit2) = two_units_with_a_double_booked_actor(&mut h);
+    h.run_steps(3);
+    // One conflict: the button counts it.
+    h.get_by_label("⚠ 1").click();
+    h.run_steps(3);
+    assert!(h.state().flyout_open());
+    h.get_by_label("Conflicts (1)");
+    h.get_by_label("ANA on Mon Oct 19");
+    // Clicking Unit 2's booking opens the Board on Unit 2.
+    h.get_by_label("Unit 2: Day 1, scene(s) 9").click();
+    h.run_steps(4);
+    assert_eq!(h.state().active_tab(), Tab::Board);
+    assert_eq!(h.state().selection().map(|s| s.1), Some(unit2));
+    assert_ne!(Some(unit1), h.state().selection().map(|s| s.1));
+}
+
+#[test]
+fn the_view_menu_splits_the_screen_and_each_mode_draws_without_clashes() {
+    use kscheduling::shell::Split;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    h.state_mut().import_fdx_xml(FDX);
+    h.get_by_label("Board").click();
+    h.run_steps(3);
+    assert_eq!(h.state().split(), Split::Off);
+    h.get_all_by_label("View").next().unwrap().click();
+    h.run_steps(3);
+    h.get_by_label("Split with Board").click();
+    h.run_steps(4);
+    assert_eq!(h.state().split(), Split::Board);
+    for mode in [
+        Split::Breakdown,
+        Split::Calendar,
+        Split::FindReplace,
+        Split::Off,
+    ] {
+        h.state_mut().set_split_for_test(mode);
+        h.run_steps(4);
+        assert_eq!(h.state().split(), mode);
+    }
+}

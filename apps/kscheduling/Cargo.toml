@@ -17,6 +17,9 @@ ksched-screen-board.workspace = true
 ksched-screen-calendar.workspace = true
 ksched-screen-dood.workspace = true
 ksched-screen-reports.workspace = true
+ksched-screen-flags.workspace = true
+ksched-screen-find.workspace = true
+ksched-engine.workspace = true
 ksched-screen-elements.workspace = true
 rfd.workspace = true
 egui.workspace = true
@@ -33,6 +36,7 @@ name = "kscheduling"
 path = "src/main.rs"
 
 [dev-dependencies]
+jiff.workspace = true
 egui_kittest.workspace = true
 
 [lints]

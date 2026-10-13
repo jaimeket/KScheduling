@@ -94,6 +94,16 @@ pub struct StripLayout {
     pub id: LayoutId,
     pub name: String,
     pub rows: Vec<Vec<Cell>>,
+    /// Show the conflict icon on strips drawn with this layout.
+    #[serde(default = "yes")]
+    pub show_conflicts: bool,
+    /// Show the red flag icon on strips drawn with this layout.
+    #[serde(default = "yes")]
+    pub show_red_flags: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub const MAX_ROWS: usize = 4;
@@ -170,6 +180,8 @@ pub fn default_layout(id: LayoutId, name: &str, cast: Option<CategoryId>) -> Str
         id,
         name: name.into(),
         rows: vec![first, second],
+        show_conflicts: true,
+        show_red_flags: true,
     }
 }
 

@@ -8,6 +8,7 @@ use ksched_core::command::Command;
 use ksched_core::{
     BoardCommand, BoardId, CategoryId, DoodRule, ElementId, History, Schedule, SubBoardId,
 };
+use ksched_engine::conflicts::conflicts;
 use ksched_engine::dood::{self, Code, Dood, SortRule};
 use ksched_i18n::{t, tr};
 use ksched_ui::{Tokens, fonts};
@@ -24,7 +25,16 @@ struct RuleDialog {
     rule: DoodRule,
 }
 
+/// Conflicts and red flags to mark on the grid, by element and date.
+#[derive(Default)]
+struct Marks {
+    key: Option<(u64, BoardId)>,
+    conflicts: std::collections::HashSet<(ElementId, Date)>,
+    flags: std::collections::HashMap<(ElementId, Date), [u8; 3]>,
+}
+
 pub struct DoodScreen {
+    marks: Marks,
     board: Option<BoardId>,
     sub: Option<SubBoardId>,
     category: Option<CategoryId>,
@@ -45,6 +55,7 @@ enum Scroll {
 impl Default for DoodScreen {
     fn default() -> Self {
         DoodScreen {
+            marks: Marks::default(),
             board: None,
             sub: None,
             category: None,
@@ -117,6 +128,37 @@ impl DoodScreen {
         self.last.as_ref()
     }
 
+    /// Whether the grid marks a conflict for this element on this date (for tests).
+    pub fn has_conflict_mark(&self, element: ElementId, date: Date) -> bool {
+        self.marks.conflicts.contains(&(element, date))
+    }
+
+    pub fn has_flag_mark(&self, element: ElementId, date: Date) -> bool {
+        self.marks.flags.contains_key(&(element, date))
+    }
+
+    fn refresh_marks(&mut self, history: &History, board: BoardId) {
+        let key = (history.revision(), board);
+        if self.marks.key == Some(key) {
+            return;
+        }
+        let s = history.schedule();
+        let mut marks = Marks {
+            key: Some(key),
+            ..Default::default()
+        };
+        for c in conflicts(s, board) {
+            marks.conflicts.insert((c.element, c.date));
+        }
+        for f in s.red_flags() {
+            let color = s
+                .red_flag_type(f.kind)
+                .map_or([0xC0, 0x39, 0x2B], |k| k.color);
+            marks.flags.insert((f.element, f.date), color);
+        }
+        self.marks = marks;
+    }
+
     pub fn is_horizontal(&self) -> bool {
         self.horizontal
     }
@@ -156,7 +198,7 @@ impl DoodScreen {
             return;
         };
 
-        egui::Panel::top("dood-bar")
+        egui::Panel::top(ui.id().with("dood-bar"))
             .frame(
                 Frame::NONE
                     .fill(tokens.panel_bg)
@@ -164,6 +206,7 @@ impl DoodScreen {
             )
             .show(ui, |ui| self.bar(ui, s));
 
+        self.refresh_marks(history, board);
         let mut grid = dood::compute(s, board, sub, category, self.week_start).unwrap_or_default();
         let rules: Vec<SortRule> = self.sort.iter().flatten().copied().collect();
         dood::sort_rows(s, &mut grid.rows, &rules);
@@ -405,6 +448,7 @@ impl DoodScreen {
                     matches!(grid.company[c], dood::CompanyDay::Off),
                 );
                 painter.rect_filled(rect.shrink(0.5), 0.0, fill);
+                self.paint_marks(painter, rect, row.element, grid.dates[c]);
                 let text = code.text();
                 let size = if text.len() > 2 { 9.0 } else { 11.0 };
                 if !text.is_empty() {
@@ -532,6 +576,7 @@ impl DoodScreen {
                     matches!(grid.company[r], dood::CompanyDay::Off),
                 );
                 painter.rect_filled(rect.shrink(0.5), 0.0, fill);
+                self.paint_marks(painter, rect, row.element, grid.dates[r]);
                 let text = code.text();
                 let size = if text.len() > 2 { 9.0 } else { 11.0 };
                 if !text.is_empty() {
@@ -593,6 +638,27 @@ impl DoodScreen {
             tokens.text_dim,
         );
         clicked
+    }
+
+    /// A red triangle (in the flag's colour) in a corner for a red flag, an amber one for a
+    /// conflict.
+    fn paint_marks(&self, painter: &egui::Painter, rect: Rect, element: ElementId, date: Date) {
+        if let Some(c) = self.marks.flags.get(&(element, date)) {
+            let o = rect.left_top();
+            painter.add(egui::Shape::convex_polygon(
+                vec![o, o + vec2(9.0, 0.0), o + vec2(0.0, 9.0)],
+                Color32::from_rgb(c[0], c[1], c[2]),
+                Stroke::NONE,
+            ));
+        }
+        if self.marks.conflicts.contains(&(element, date)) {
+            let o = rect.right_top();
+            painter.add(egui::Shape::convex_polygon(
+                vec![o, o - vec2(9.0, 0.0), o + vec2(0.0, 9.0)],
+                Color32::from_rgb(0xF0, 0xA9, 0x3B),
+                Stroke::NONE,
+            ));
+        }
     }
 
     fn rules_dialog(
@@ -898,6 +964,34 @@ mod tests {
                 .dood_rules
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn red_flags_are_marked_on_the_grid() {
+        let mut history = schedule(Some(date(2026, 10, 16)));
+        let ana = history
+            .schedule()
+            .elements()
+            .find(|e| e.name == "ANA")
+            .unwrap()
+            .id;
+        let kind = history.schedule().red_flag_types()[1].id;
+        let id = history.schedule_mut_for_ids().new_red_flag_id();
+        history
+            .execute(Command::Board(BoardCommand::InsertRedFlag(
+                ksched_core::RedFlag {
+                    id,
+                    element: ana,
+                    date: date(2026, 10, 16),
+                    kind,
+                    note: String::new(),
+                },
+            )))
+            .unwrap();
+        let h = harness(history);
+        assert!(h.state().0.has_flag_mark(ana, date(2026, 10, 16)));
+        assert!(!h.state().0.has_flag_mark(ana, date(2026, 10, 17)));
+        assert!(!h.state().0.has_conflict_mark(ana, date(2026, 10, 16)));
     }
 
     #[test]

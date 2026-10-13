@@ -12,7 +12,10 @@ pub mod rows;
 
 use egui::{Align2, Color32, FontId, Frame, Id, Rect, RichText, Sense, Stroke, vec2};
 use ksched_core::command::Command;
-use ksched_core::{BoardCommand, BoardId, History, Item, Schedule, SheetId, SubBoardId, ops};
+use ksched_core::{
+    BoardCommand, BoardId, ElementId, History, Item, Schedule, SheetId, StripDrag, SubBoardId, ops,
+};
+use ksched_engine::conflicts::{conflicts, conflicts_by_strip, red_flag_hits};
 use ksched_engine::{Calendar, shoot_calendar};
 use ksched_i18n::t;
 use ksched_layout::resolve_strip;
@@ -44,6 +47,9 @@ pub struct BoardScreen {
     /// The items being dragged, while the mouse button is down.
     dragging: Vec<Item>,
     dialog: Dialog,
+    /// Sheets to mark in red (the matches of Find & Replace).
+    highlight: std::collections::HashSet<SheetId>,
+    marks: Option<MarkCache>,
     /// An event raised by a toolbar button, handed to the app at the end of the frame.
     event: Option<BoardEvent>,
     /// Top-left of the strip list in the last frame (for tests).
@@ -64,10 +70,28 @@ impl Default for BoardScreen {
             scroll_to: None,
             dragging: Vec::new(),
             dialog: Dialog::None,
+            highlight: Default::default(),
+            marks: None,
             event: None,
             list_origin: egui::Pos2::ZERO,
         }
     }
+}
+
+/// The conflict and red flag icons of the strips of one Sub-Board.
+#[derive(Clone, Default)]
+struct MarkCache {
+    key: Option<(u64, BoardId, SubBoardId)>,
+    conflicts: std::collections::HashMap<SheetId, Vec<ElementId>>,
+    /// The colour of the (first) red flag hitting each strip.
+    flags: std::collections::HashMap<SheetId, [u8; 3]>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct StripMark {
+    conflict: bool,
+    flag: Option<[u8; 3]>,
+    highlighted: bool,
 }
 
 /// Things the UI asks for during a frame, applied after drawing (drawing borrows the document).
@@ -81,6 +105,11 @@ enum UiAction {
         before: Option<Item>,
     },
     CancelDrag,
+    /// Items dragged in from another pane.
+    DropFrom {
+        items: Vec<Item>,
+        before: Option<Item>,
+    },
     Cut,
     Copy,
     Paste,
@@ -137,6 +166,39 @@ impl BoardScreen {
         }
         self.board = Some(board);
         self.sub = Some(sub);
+    }
+
+    /// Marks these sheets in red (Find & Replace matches).
+    pub fn set_highlight(&mut self, ids: &[SheetId]) {
+        self.highlight = ids.iter().copied().collect();
+    }
+
+    /// Recomputes the conflict and red flag icons when the document or the Sub-Board changed.
+    fn refresh_marks(&mut self, history: &History, board: BoardId, sub: SubBoardId) {
+        let key = (history.revision(), board, sub);
+        if self.marks.as_ref().and_then(|m| m.key) == Some(key) {
+            return;
+        }
+        let s = history.schedule();
+        let mut cache = MarkCache {
+            key: Some(key),
+            ..Default::default()
+        };
+        for ((unit, sheet), els) in conflicts_by_strip(&conflicts(s, board)) {
+            if unit == sub {
+                cache.conflicts.insert(sheet, els);
+            }
+        }
+        for hit in red_flag_hits(s, board, sub) {
+            let color = s
+                .red_flag(hit.flag)
+                .and_then(|f| s.red_flag_type(f.kind))
+                .map_or([0xC0, 0x39, 0x2B], |k| k.color);
+            for sheet in hit.sheets {
+                cache.flags.entry(sheet).or_insert(color);
+            }
+        }
+        self.marks = Some(cache);
     }
 
     pub fn selected(&self) -> &[Item] {
@@ -198,7 +260,7 @@ impl BoardScreen {
             ui.label(t!("board_screen.no_board"));
             return None;
         };
-        egui::Panel::top("board-bars")
+        egui::Panel::top(ui.id().with("board-bars"))
             .frame(
                 Frame::NONE
                     .fill(tokens.panel_bg)
@@ -677,6 +739,8 @@ impl BoardScreen {
         history: &mut History,
     ) -> Option<BoardEvent> {
         let (board_id, sub_id) = self.current()?;
+        self.refresh_marks(history, board_id, sub_id);
+        let marks = self.marks.clone().unwrap_or_default();
         let mut acts: Vec<UiAction> = Vec::new();
         let mut origin_out = self.list_origin;
         {
@@ -743,8 +807,22 @@ impl BoardScreen {
                         );
                         let selected = self.selected.contains(&item);
                         let found = hits.contains(&item);
+                        let mark = match row.kind {
+                            RowKind::Strip(id) => StripMark {
+                                conflict: layout.show_conflicts
+                                    && marks.conflicts.contains_key(&id),
+                                flag: if layout.show_red_flags {
+                                    marks.flags.get(&id).copied()
+                                } else {
+                                    None
+                                },
+                                highlighted: self.highlight.contains(&id),
+                            },
+                            _ => StripMark::default(),
+                        };
                         self.paint_row(
                             ui, tokens, s, layout, &calendar, &day_of, row, rect, selected, found,
+                            mark,
                         );
 
                         if resp.double_clicked() {
@@ -781,8 +859,21 @@ impl BoardScreen {
                                 });
                                 self.dragging = vec![item];
                             } else {
-                                self.dragging = self.selected.clone();
+                                // In display order, so another pane receives them in order.
+                                self.dragging = order
+                                    .iter()
+                                    .filter(|i| self.selected.contains(i))
+                                    .copied()
+                                    .collect();
                             }
+                            egui::DragAndDrop::set_payload(
+                                ui.ctx(),
+                                StripDrag {
+                                    board: board_id,
+                                    sub: sub_id,
+                                    items: self.dragging.clone(),
+                                },
+                            );
                         }
                         resp.context_menu(|ui| {
                             self.context_menu(ui, history, board_id, sub_id, &mut acts)
@@ -792,7 +883,8 @@ impl BoardScreen {
                     if !self.dragging.is_empty() {
                         let released = ui.input(|i| i.pointer.any_released());
                         let mut target = None;
-                        if let Some(pos) = pointer {
+                        // Over another pane the drop belongs to that pane.
+                        if let Some(pos) = pointer.filter(|p| ui.clip_rect().contains(*p)) {
                             // Scroll while dragging near the top or bottom edge.
                             let screen = ui.clip_rect();
                             if pos.y < screen.top() + 28.0 {
@@ -826,6 +918,44 @@ impl BoardScreen {
                             acts.push(match target {
                                 Some(before) => UiAction::Drop { before },
                                 None => UiAction::CancelDrag,
+                            });
+                        }
+                    } else if let Some(drag) = egui::DragAndDrop::payload::<StripDrag>(ui.ctx())
+                        && drag.board == board_id
+                        && let Some(pos) = pointer.filter(|p| ui.clip_rect().contains(*p))
+                    {
+                        // Items dragged in from another Board pane.
+                        let released = ui.input(|i| i.pointer.any_released());
+                        let (before, line) = match row_at(&rows, pos.y - area.min.y) {
+                            Some(index) => {
+                                let row = &rows[index];
+                                let upper = pos.y - area.min.y < row.offset + row.height / 2.0;
+                                let before = if upper {
+                                    Some(row.kind.item())
+                                } else {
+                                    rows.get(index + 1).map(|r| r.kind.item())
+                                };
+                                (
+                                    before,
+                                    if upper {
+                                        row.offset
+                                    } else {
+                                        row.offset + row.height
+                                    },
+                                )
+                            }
+                            None => (None, total),
+                        };
+                        ui.painter().hline(
+                            area.x_range(),
+                            area.min.y + line,
+                            Stroke::new(3.0, tokens.accent),
+                        );
+                        ui.ctx().request_repaint();
+                        if released {
+                            acts.push(UiAction::DropFrom {
+                                items: drag.items.clone(),
+                                before,
                             });
                         }
                     }
@@ -963,6 +1093,7 @@ impl BoardScreen {
         rect: Rect,
         selected: bool,
         found: bool,
+        mark: StripMark,
     ) {
         let painter = ui.painter_at(rect);
         let board = self.board.and_then(|b| s.board(b));
@@ -972,6 +1103,29 @@ impl BoardScreen {
                 let day = day_of.get(&id).map(|i| &calendar.days[*i]);
                 let strip = resolve_strip(layout, sheet, s, day);
                 paint::strip(&painter, rect, &strip);
+                // Icons in the top-right corner: conflict triangle, red flag dot.
+                let mut x = rect.right() - 8.0;
+                if mark.conflict {
+                    let tip = egui::pos2(x - 7.0, rect.top() + 17.0);
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![
+                            egui::pos2(x - 14.0, rect.top() + 4.0),
+                            egui::pos2(x, rect.top() + 4.0),
+                            tip,
+                        ],
+                        tokens.warning,
+                        Stroke::new(1.0, Color32::BLACK),
+                    ));
+                    x -= 22.0;
+                }
+                if let Some(c) = mark.flag {
+                    painter.circle(
+                        egui::pos2(x - 6.0, rect.top() + 10.0),
+                        6.0,
+                        Color32::from_rgb(c[0], c[1], c[2]),
+                        Stroke::new(1.0, Color32::BLACK),
+                    );
+                }
             }
             RowKind::Banner(id) => {
                 let Some(b) = board.and_then(|b| b.banner(id)) else {
@@ -1057,6 +1211,14 @@ impl BoardScreen {
                     Color32::from_gray(190),
                 );
             }
+        }
+        if mark.highlighted {
+            painter.rect_stroke(
+                rect.shrink(1.0),
+                0.0,
+                Stroke::new(3.0, Color32::from_rgb(0xE8, 0x3A, 0x3A)),
+                egui::StrokeKind::Inside,
+            );
         }
         if found {
             painter.rect_stroke(
@@ -1160,6 +1322,14 @@ impl BoardScreen {
                     }
                 }
                 UiAction::CancelDrag => self.dragging.clear(),
+                UiAction::DropFrom { items, before } => {
+                    if let Ok(cmd) =
+                        ops::place_before(history.schedule(), board, sub, &items, before)
+                        && history.execute(cmd).is_ok()
+                    {
+                        self.selected = items;
+                    }
+                }
                 UiAction::Cut => {
                     self.clipboard = Clipboard {
                         cut: self.selected.clone(),
@@ -1585,6 +1755,191 @@ mod tests {
         );
         assert!(h.state_mut().1.undo());
         assert_eq!(h.state().1.schedule().layouts()[0].rows.len(), rows_before);
+    }
+
+    /// A second unit shooting ANA on the same date as the first unit's day 1.
+    fn double_booked() -> History {
+        let mut h = with_strips(0);
+        let (board, unit1) = {
+            let b = &h.schedule().boards()[0];
+            (b.id, b.sub_boards[0].id)
+        };
+        let unit2 = h.schedule_mut_for_ids().new_sub_board_id();
+        h.execute(Command::Board(BoardCommand::InsertSubBoard {
+            board,
+            index: 1,
+            sub: ksched_core::SubBoard {
+                id: unit2,
+                name: "Unit 2".into(),
+                ..Default::default()
+            },
+        }))
+        .unwrap();
+        let cast = h.schedule().categories().next().unwrap().id;
+        let e = ops::new_element(h.schedule_mut_for_ids(), cast, "ANA", None).unwrap();
+        let ana = e.id;
+        h.execute(Command::InsertElement(e)).unwrap();
+        for sub in [unit1, unit2] {
+            h.execute(Command::Board(BoardCommand::SetSubBoardSettings {
+                board,
+                id: sub,
+                settings: ksched_core::SubBoardSettings {
+                    start_date: Some(jiff::civil::date(2026, 10, 19)),
+                    ..Default::default()
+                },
+            }))
+            .unwrap();
+            let id = h.schedule_mut_for_ids().new_sheet_id();
+            let sheet = Sheet {
+                id,
+                scene_number: "1".into(),
+                elements: vec![ana],
+                ..Default::default()
+            };
+            let cmd = ops::add_sheet(h.schedule(), sheet, board, sub, None).unwrap();
+            h.execute(cmd).unwrap();
+            let brk = h.schedule_mut_for_ids().new_day_break_id();
+            let at = h
+                .schedule()
+                .board(board)
+                .unwrap()
+                .sub_board(sub)
+                .unwrap()
+                .items
+                .len();
+            h.execute(Command::Board(BoardCommand::InsertDayBreak {
+                board,
+                sub,
+                index: at,
+                day_break: ksched_core::DayBreak {
+                    id: brk,
+                    label: String::new(),
+                },
+            }))
+            .unwrap();
+        }
+        h
+    }
+
+    #[test]
+    fn double_booked_strips_get_a_conflict_icon_unless_the_layout_hides_it() {
+        let mut h = harness(double_booked());
+        let sheets: Vec<SheetId> = h.state().1.schedule().sheets().map(|s| s.id).collect();
+        let marks = h.state().0.marks.clone().unwrap();
+        // Unit 1 is shown: its strip (the first sheet) has the conflict, the other unit's is not in view.
+        assert!(
+            marks.conflicts.contains_key(&sheets[0]) && !marks.conflicts.contains_key(&sheets[1])
+        );
+        assert!(marks.flags.is_empty());
+
+        // Hide the icon in the layout: the strip is marked only when the layout asks for it.
+        let mut layout = h.state().1.schedule().layouts()[0].clone();
+        layout.show_conflicts = false;
+        h.state_mut()
+            .1
+            .execute(Command::Board(BoardCommand::UpdateLayout(layout)))
+            .unwrap();
+        h.run_steps(2);
+        assert!(!h.state().1.schedule().layouts()[0].show_conflicts);
+    }
+
+    #[test]
+    fn a_red_flag_on_a_working_day_marks_the_strip_with_the_flag_colour() {
+        let mut h = harness(double_booked());
+        let ana = h.state().1.schedule().elements().next().unwrap().id;
+        let kind = h.state().1.schedule().red_flag_types()[1].id;
+        let id = h.state_mut().1.schedule_mut_for_ids().new_red_flag_id();
+        h.state_mut()
+            .1
+            .execute(Command::Board(BoardCommand::InsertRedFlag(
+                ksched_core::RedFlag {
+                    id,
+                    element: ana,
+                    date: jiff::civil::date(2026, 10, 19),
+                    kind,
+                    note: String::new(),
+                },
+            )))
+            .unwrap();
+        h.run_steps(3);
+        let first = h.state().1.schedule().sheets().next().unwrap().id;
+        let marks = h.state().0.marks.clone().unwrap();
+        assert_eq!(marks.flags.get(&first), Some(&[0xC0, 0x39, 0x2B]));
+        assert!(
+            marks.conflicts.is_empty(),
+            "a flagged element is reported with the flags, not as a conflict"
+        );
+    }
+
+    #[test]
+    fn a_strip_dragged_into_another_pane_moves_to_that_pane_sub_board() {
+        let history = with_strips(3);
+        let tokens = Tokens::dark();
+        let (board, main, yard) = {
+            let b = &history.schedule().boards()[0];
+            (b.id, b.sub_boards[0].id, b.boneyard().unwrap().id)
+        };
+        let mut left = BoardScreen::default();
+        left.set_current(Some((board, main)));
+        let mut right = BoardScreen::default();
+        right.set_current(Some((board, yard)));
+        let mut h = Harness::builder()
+            .with_size(vec2(1500.0, 900.0))
+            .build_ui_state(
+            move |ui, (l, r, history, ready): &mut (BoardScreen, BoardScreen, History, bool)| {
+                if !*ready {
+                    fonts::install(ui.ctx());
+                    *ready = true;
+                    return;
+                }
+                egui::Panel::right(ui.id().with("pane-right"))
+                    .default_size(700.0)
+                    .show(ui, |ui| {
+                        r.ui(ui, &tokens, history);
+                    });
+                egui::CentralPanel::default().show(ui, |ui| {
+                    l.ui(ui, &tokens, history);
+                });
+            },
+            (left, right, history, false),
+        );
+        h.run();
+        let (a, b) = (
+            h.state().0.list_origin_for_test(),
+            h.state().1.list_origin_for_test(),
+        );
+        assert!(b.x > a.x + 300.0, "two panes side by side: {a:?} {b:?}");
+        let height = rows::strip_height(&h.state().2.schedule().layouts()[0]);
+        let from = Pos2::new(a.x + 200.0, a.y + height * 0.5);
+        let to = Pos2::new(b.x + 200.0, b.y + 6.0);
+        h.event(Event::PointerMoved(from));
+        h.run_steps(2);
+        h.event(Event::PointerButton {
+            pos: from,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        });
+        h.run_steps(2);
+        for step in 1..=8 {
+            h.event(Event::PointerMoved(
+                from + (to - from) * (step as f32 / 8.0),
+            ));
+            h.run_steps(2);
+        }
+        h.event(Event::PointerButton {
+            pos: to,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.run_steps(4);
+        let s = h.state().2.schedule();
+        let main_items = &s.board(board).unwrap().sub_board(main).unwrap().items;
+        let yard_items = &s.board(board).unwrap().sub_board(yard).unwrap().items;
+        assert_eq!(main_items.len(), 2, "the first strip left the Sub-Board");
+        assert_eq!(yard_items.len(), 1);
+        s.check_invariants().unwrap();
     }
 
     #[test]

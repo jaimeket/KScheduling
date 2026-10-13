@@ -18,10 +18,12 @@ pub enum ReportKind {
     Calendar,
     ElementList,
     ElementDetail,
+    Conflict,
+    RedFlag,
 }
 
 impl ReportKind {
-    pub const ALL: [ReportKind; 9] = [
+    pub const ALL: [ReportKind; 11] = [
         ReportKind::OneLine,
         ReportKind::ShootingSchedule,
         ReportKind::Dood,
@@ -31,6 +33,8 @@ impl ReportKind {
         ReportKind::Calendar,
         ReportKind::ElementList,
         ReportKind::ElementDetail,
+        ReportKind::Conflict,
+        ReportKind::RedFlag,
     ];
 
     /// Reports that make sense as an Excel sheet.

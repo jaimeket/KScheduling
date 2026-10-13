@@ -6,6 +6,8 @@ pub mod board;
 pub mod board_cmds;
 pub mod command;
 pub mod design;
+pub mod drag;
+pub mod find;
 pub mod ids;
 pub mod model;
 pub mod ops;
@@ -17,8 +19,13 @@ pub use board::{
 };
 pub use board_cmds::BoardCommand;
 pub use command::{Command, History};
+pub use drag::StripDrag;
 pub use ids::{
-    BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, SheetId, SubBoardId,
+    BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId,
+    RedFlagTypeId, SheetId, SubBoardId,
 };
-pub use model::{BUILTIN_CATEGORIES, Category, Element, ProductionInfo, Schedule, Sheet};
+pub use model::{
+    BUILTIN_CATEGORIES, Category, Element, ElementLink, EpisodeScope, ProductionInfo, RedFlag,
+    RedFlagType, Schedule, Sheet,
+};
 pub use values::{ClockTime, PageCount, ScreenTime, ValueError};

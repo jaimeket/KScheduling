@@ -38,3 +38,10 @@ id_type!(
     /// A calendar event (travel, fitting, rehearsal...) on a Sub-Board.
     EventId
 );
+
+id_type!(
+    /// A red flag: an element unavailable on a date.
+    RedFlagId,
+    /// A kind of red flag (with a colour).
+    RedFlagTypeId
+);

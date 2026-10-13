@@ -5,6 +5,7 @@ mod calendar;
 mod daily;
 mod dood;
 mod elements;
+mod flags;
 mod oneline;
 
 use jiff::civil::Date;
@@ -157,6 +158,14 @@ pub(crate) fn segments(items: &[Item]) -> Vec<Segment> {
     out
 }
 
+/// Black or white, whichever reads better on `fill`.
+pub(crate) fn text_on(fill: Rgb) -> Rgb {
+    let l =
+        (0.2126 * f32::from(fill[0]) + 0.7152 * f32::from(fill[1]) + 0.0722 * f32::from(fill[2]))
+            / 255.0;
+    if l > 0.5 { [0, 0, 0] } else { [255, 255, 255] }
+}
+
 pub(crate) fn minutes_text(minutes: u32) -> String {
     format!("{}:{:02}", minutes / 60, minutes % 60)
 }
@@ -193,6 +202,8 @@ pub fn kind_title(kind: ReportKind) -> String {
         ReportKind::Calendar => t!("report_kinds.calendar"),
         ReportKind::ElementList => t!("report_kinds.element_list"),
         ReportKind::ElementDetail => t!("report_kinds.element_detail"),
+        ReportKind::Conflict => t!("flags_report.conflict"),
+        ReportKind::RedFlag => t!("flags_report.red_flag"),
     }
 }
 
@@ -209,6 +220,8 @@ pub fn build(s: &Schedule, def: &ReportDef, today: Date) -> Result<Document, Rep
         ReportKind::Calendar => calendar::build(&ctx)?,
         ReportKind::ElementList => elements::list(&ctx)?,
         ReportKind::ElementDetail => elements::detail(&ctx)?,
+        ReportKind::Conflict => flags::conflicts_report(&ctx)?,
+        ReportKind::RedFlag => flags::red_flags(&ctx)?,
     };
     let sections = if sections.iter().all(|sec| sec.rows.is_empty()) {
         vec![ctx.nothing()]
@@ -552,6 +565,134 @@ mod tests {
             assert_eq!(parsed.get_pages().len(), pages.len(), "{kind:?}");
             assert!(!pages[0].ops.is_empty(), "{kind:?}");
         }
+    }
+
+    /// A second unit shooting scene 9 with ANA on the same Friday as unit 1's day 1.
+    fn with_double_booking(f: &mut Fixture) -> ksched_core::SubBoardId {
+        use ksched_core::command::Command;
+        let id = f.history.schedule_mut_for_ids().new_sub_board_id();
+        f.history
+            .execute(Command::Board(BoardCommand::InsertSubBoard {
+                board: f.board,
+                index: 1,
+                sub: ksched_core::SubBoard {
+                    id,
+                    name: "Unit 2".into(),
+                    ..Default::default()
+                },
+            }))
+            .unwrap();
+        f.history
+            .execute(Command::Board(BoardCommand::SetSubBoardSettings {
+                board: f.board,
+                id,
+                settings: ksched_core::SubBoardSettings {
+                    start_date: Some(start()),
+                    ..Default::default()
+                },
+            }))
+            .unwrap();
+        let sheet = ksched_core::Sheet {
+            id: f.history.schedule_mut_for_ids().new_sheet_id(),
+            scene_number: "9".into(),
+            set: "BRIDGE".into(),
+            int_ext: "EXT".into(),
+            elements: vec![f.ana],
+            ..Default::default()
+        };
+        let cmd =
+            ksched_core::ops::add_sheet(f.history.schedule(), sheet, f.board, id, None).unwrap();
+        f.history.execute(cmd).unwrap();
+        let brk = f.history.schedule_mut_for_ids().new_day_break_id();
+        let at = f
+            .history
+            .schedule()
+            .board(f.board)
+            .unwrap()
+            .sub_board(id)
+            .unwrap()
+            .items
+            .len();
+        f.history
+            .execute(Command::Board(BoardCommand::InsertDayBreak {
+                board: f.board,
+                sub: id,
+                index: at,
+                day_break: ksched_core::DayBreak {
+                    id: brk,
+                    label: String::new(),
+                },
+            }))
+            .unwrap();
+        id
+    }
+
+    #[test]
+    fn conflict_report_has_a_row_per_conflicting_strip() {
+        let mut f = production();
+        let empty = doc(&f, &ReportDef::new(ReportKind::Conflict)).dump();
+        assert!(empty.contains("No conflicts."), "{empty}");
+        with_double_booking(&mut f);
+        let text = doc(&f, &ReportDef::new(ReportKind::Conflict)).dump();
+        let rows: Vec<&str> = text.lines().filter(|l| l.contains("ANA")).collect();
+        assert_eq!(rows.len(), 2, "{text}");
+        assert!(
+            rows.iter()
+                .any(|r| r.starts_with("Fri Oct 16\tANA\tSub-Board 1\t1\t1\t")),
+            "{text}"
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r.starts_with("Fri Oct 16\tANA\tUnit 2\t1\t9\tEXT BRIDGE")),
+            "{text}"
+        );
+        // Unit 1's ANA on Monday is not a conflict.
+        assert!(!text.contains("Mon Oct 19"));
+    }
+
+    #[test]
+    fn red_flag_report_shows_flags_and_where_the_element_is_scheduled() {
+        use ksched_core::command::Command;
+        let mut f = production();
+        let kind = f.history.schedule().red_flag_types()[1].id;
+        for (el, d, note) in [
+            (f.carla, date(2026, 10, 19), "family trip"),
+            (f.ben, date(2026, 10, 30), "on leave"),
+        ] {
+            let id = f.history.schedule_mut_for_ids().new_red_flag_id();
+            f.history
+                .execute(Command::Board(BoardCommand::InsertRedFlag(
+                    ksched_core::RedFlag {
+                        id,
+                        element: el,
+                        date: d,
+                        kind,
+                        note: note.into(),
+                    },
+                )))
+                .unwrap();
+        }
+        let d = doc(&f, &ReportDef::new(ReportKind::RedFlag));
+        let text = d.dump();
+        let carla = text.lines().find(|l| l.contains("CARLA")).unwrap();
+        assert!(
+            carla.contains("Unavailable\tfamily trip\tSub-Board 1: Day 2, Scene 3"),
+            "{carla}"
+        );
+        let ben = text.lines().find(|l| l.contains("BEN")).unwrap();
+        assert!(ben.ends_with("Not scheduled"), "{ben}");
+        // The type cell carries the flag colour.
+        let row = d.sections[0]
+            .rows
+            .iter()
+            .find(|r| r.text().contains("CARLA"))
+            .unwrap();
+        assert_eq!(row.lines[0][2].fill, Some([0xC0, 0x39, 0x2B]));
+
+        let mut def = ReportDef::new(ReportKind::RedFlag);
+        def.to = Some(date(2026, 10, 20));
+        let text = doc(&f, &def).dump();
+        assert!(text.contains("CARLA") && !text.contains("BEN"));
     }
 
     #[test]

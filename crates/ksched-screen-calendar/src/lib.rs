@@ -13,10 +13,13 @@ use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
 use ksched_core::command::Command;
 use ksched_core::{
-    BoardCommand, BoardId, EventKind, History, Item, Schedule, SubBoardId, SubBoardSettings,
+    BoardCommand, BoardId, EventKind, History, Item, Schedule, StripDrag, SubBoardId,
+    SubBoardSettings, ops,
 };
+use ksched_engine::conflicts::{conflicts, red_flag_hits};
 use ksched_engine::{Calendar, DayInfo, shoot_calendar};
 use ksched_i18n::t;
+use ksched_screen_flags::FlagsUi;
 use ksched_ui::{Tokens, fonts};
 
 use event_dialog::EventDialog;
@@ -40,6 +43,25 @@ impl Default for ViewOptions {
     }
 }
 
+/// How red flags show on the days.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlagView {
+    /// Only when the flagged element is scheduled that day.
+    #[default]
+    Standard,
+    /// Every flagged date (hollow when the element is not scheduled).
+    List,
+}
+
+/// Red flags and conflicts to draw on the days of the current Sub-Board.
+#[derive(Default)]
+struct DayMarks {
+    key: Option<(u64, BoardId, SubBoardId)>,
+    /// Per date: the colour of each flag and whether its element works that day.
+    flags: std::collections::BTreeMap<Date, Vec<([u8; 3], bool)>>,
+    conflicts: std::collections::BTreeSet<Date>,
+}
+
 pub struct CalendarScreen {
     board: Option<BoardId>,
     sub: Option<SubBoardId>,
@@ -53,6 +75,9 @@ pub struct CalendarScreen {
     goto_text: String,
     dialog: Option<EventDialog>,
     today: Option<Date>,
+    flag_view: FlagView,
+    marks: DayMarks,
+    flags_ui: FlagsUi,
     /// Grid origin and cell size of the last frame (for tests).
     cell_geometry: (egui::Pos2, egui::Vec2),
 }
@@ -71,6 +96,9 @@ impl Default for CalendarScreen {
             goto_text: String::new(),
             dialog: None,
             today: None,
+            flag_view: FlagView::Standard,
+            marks: DayMarks::default(),
+            flags_ui: FlagsUi::default(),
             cell_geometry: (egui::Pos2::ZERO, egui::Vec2::ZERO),
         }
     }
@@ -115,6 +143,51 @@ impl CalendarScreen {
         self.today = Some(today);
     }
 
+    pub fn flag_view(&self) -> FlagView {
+        self.flag_view
+    }
+
+    pub fn set_flag_view(&mut self, view: FlagView) {
+        self.flag_view = view;
+    }
+
+    /// The dates of the current Sub-Board that have a conflict (for tests).
+    pub fn conflict_dates(&self) -> Vec<Date> {
+        self.marks.conflicts.iter().copied().collect()
+    }
+
+    fn refresh_marks(&mut self, history: &History, board: BoardId, sub: SubBoardId) {
+        let key = (history.revision(), board, sub);
+        if self.marks.key == Some(key) {
+            return;
+        }
+        let s = history.schedule();
+        let mut marks = DayMarks {
+            key: Some(key),
+            ..Default::default()
+        };
+        let hit_flags: std::collections::HashSet<_> = red_flag_hits(s, board, sub)
+            .into_iter()
+            .map(|h| h.flag)
+            .collect();
+        for f in s.red_flags() {
+            let color = s
+                .red_flag_type(f.kind)
+                .map_or([0xC0, 0x39, 0x2B], |k| k.color);
+            marks
+                .flags
+                .entry(f.date)
+                .or_default()
+                .push((color, hit_flags.contains(&f.id)));
+        }
+        for c in conflicts(s, board) {
+            if c.bookings.iter().any(|b| b.sub == sub) {
+                marks.conflicts.insert(c.date);
+            }
+        }
+        self.marks = marks;
+    }
+
     pub fn month(&self) -> Option<Date> {
         self.month
     }
@@ -133,7 +206,7 @@ impl CalendarScreen {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, tokens: &Tokens, history: &mut History) {
-        egui::Panel::left("calendar-rail")
+        egui::Panel::left(ui.id().with("calendar-rail"))
             .default_size(190.0)
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(8.0))
             .show(ui, |ui| self.rail(ui, tokens, history.schedule()));
@@ -157,19 +230,20 @@ impl CalendarScreen {
             return;
         }
         let start = sb.settings.start_date;
+        self.refresh_marks(history, board, sub);
         if self.month.is_none() {
             let anchor = start.unwrap_or_else(|| self.today());
             self.month = Some(anchor.first_of_month());
             self.start_text = start.map(|d| d.to_string()).unwrap_or_default();
         }
-        egui::Panel::top("calendar-bar")
+        egui::Panel::top(ui.id().with("calendar-bar"))
             .frame(
                 Frame::NONE
                     .fill(tokens.panel_bg)
                     .inner_margin(egui::Margin::symmetric(10, 6)),
             )
             .show(ui, |ui| self.bar(ui, tokens, history, board, sub));
-        egui::Panel::right("calendar-day")
+        egui::Panel::right(ui.id().with("calendar-day"))
             .default_size(250.0)
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(10.0))
             .show(ui, |ui| self.day_panel(ui, tokens, history, board, sub));
@@ -179,6 +253,7 @@ impl CalendarScreen {
                 self.month_view(ui, tokens, history, board, sub);
             });
         self.event_dialog(ui.ctx(), history, board, sub);
+        self.flags_ui.show(ui.ctx(), history);
     }
 
     fn rail(&mut self, ui: &mut egui::Ui, tokens: &Tokens, s: &Schedule) {
@@ -352,6 +427,22 @@ impl CalendarScreen {
                 );
                 ui.checkbox(&mut self.view.pages, t!("calendar_screen.show_pages"));
                 ui.checkbox(&mut self.view.events, t!("calendar_screen.show_events"));
+                ui.separator();
+                ui.label(RichText::new(t!("flags_ui.flag_view")).color(tokens.text_dim));
+                ui.selectable_value(
+                    &mut self.flag_view,
+                    FlagView::Standard,
+                    t!("flags_ui.view_standard"),
+                );
+                ui.selectable_value(
+                    &mut self.flag_view,
+                    FlagView::List,
+                    t!("flags_ui.view_list"),
+                );
+                if ui.button(t!("flags_ui.types_button")).clicked() {
+                    self.flags_ui.open_types();
+                    ui.close();
+                }
             });
         });
     }
@@ -423,6 +514,24 @@ impl CalendarScreen {
             );
             let resp = ui.interact(cell, Id::new(("calendar-cell", *date)), Sense::click());
             self.paint_cell(ui, tokens, s, sb, &calendar, &by_date, month, *date, cell);
+            // Strips dragged here from a Board pane move into this shoot day.
+            if let Some(drag) = egui::DragAndDrop::payload::<StripDrag>(ui.ctx())
+                && drag.board == board
+                && by_date.contains_key(date)
+                && ui
+                    .input(|i| i.pointer.hover_pos())
+                    .is_some_and(|p| cell.contains(p))
+            {
+                ui.painter().rect_stroke(
+                    cell.shrink(2.0),
+                    0.0,
+                    Stroke::new(3.0, tokens.accent),
+                    egui::StrokeKind::Inside,
+                );
+                if ui.input(|i| i.pointer.any_released()) {
+                    actions.push(CellAction::DropStrips(*date, drag.items.clone()));
+                }
+            }
             if resp.double_clicked() {
                 actions.push(CellAction::AddEvent(*date));
             } else if resp.clicked() {
@@ -460,6 +569,10 @@ impl CalendarScreen {
                 ui.separator();
                 if ui.button(t!("calendar_screen.add_event_here")).clicked() {
                     actions.push(CellAction::AddEvent(*date));
+                    ui.close();
+                }
+                if ui.button(t!("flags_ui.add_flag_here")).clicked() {
+                    actions.push(CellAction::AddFlag(*date));
                     ui.close();
                 }
             });
@@ -605,6 +718,36 @@ impl CalendarScreen {
                 );
             }
         }
+        // Red flags: filled when the element works that day, hollow (List view only) when not.
+        if let Some(flags) = self.marks.flags.get(&date) {
+            let mut x = cell.left() + 8.0;
+            for (color, scheduled) in flags
+                .iter()
+                .filter(|f| f.1 || self.flag_view == FlagView::List)
+                .take(8)
+            {
+                let c = Color32::from_rgb(color[0], color[1], color[2]);
+                let centre = egui::pos2(x, cell.bottom() - 10.0);
+                if *scheduled {
+                    painter.circle_filled(centre, 5.0, c);
+                } else {
+                    painter.circle_stroke(centre, 4.5, Stroke::new(1.5, c));
+                }
+                x += 13.0;
+            }
+        }
+        if self.marks.conflicts.contains(&date) {
+            let tip = egui::pos2(cell.right() - 15.0, cell.bottom() - 6.0);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(cell.right() - 22.0, cell.bottom() - 19.0),
+                    egui::pos2(cell.right() - 8.0, cell.bottom() - 19.0),
+                    tip,
+                ],
+                tokens.warning,
+                Stroke::new(1.0, Color32::BLACK),
+            ));
+        }
         if sb.settings.start_date == Some(date) {
             painter.rect_stroke(
                 cell.shrink(2.0),
@@ -656,6 +799,26 @@ impl CalendarScreen {
                     history.schedule_mut_for_ids().new_event_id(),
                     d,
                 ));
+            }
+            CellAction::AddFlag(d) => {
+                self.selected_day = Some(d);
+                self.flags_ui.open_add(None, Some(d));
+            }
+            CellAction::DropStrips(d, items) => {
+                let day_break = shoot_calendar(history.schedule(), board, sub)
+                    .and_then(|c| c.days.into_iter().find(|x| x.date == Some(d)))
+                    .map(|x| Item::DayBreak(x.day_break));
+                let strips: Vec<Item> = items
+                    .into_iter()
+                    .filter(|i| matches!(i, Item::Strip(_)))
+                    .collect();
+                if let Some(brk) = day_break
+                    && !strips.is_empty()
+                    && let Ok(cmd) =
+                        ops::place_before(history.schedule(), board, sub, &strips, Some(brk))
+                {
+                    let _ = history.execute(cmd);
+                }
             }
             CellAction::SetStart(d) => {
                 let mut new = settings.clone();
@@ -796,6 +959,8 @@ enum CellAction {
     ToggleOff(Date),
     ToggleHoliday(Date),
     ToggleMove(Date),
+    AddFlag(Date),
+    DropStrips(Date, Vec<Item>),
 }
 
 const WEEK_MONDAY_FIRST: [Weekday; 7] = [
@@ -1059,6 +1224,110 @@ mod tests {
                 .events
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn red_flags_show_filled_when_scheduled_and_hollow_in_the_list_view_otherwise() {
+        let mut history = with_days();
+        let cast = history.schedule().categories().next().unwrap().id;
+        let e = ops::new_element(history.schedule_mut_for_ids(), cast, "ANA", None).unwrap();
+        let ana = e.id;
+        history.execute(Command::InsertElement(e)).unwrap();
+        let first = history.schedule().sheets().next().unwrap().id;
+        history
+            .execute(ops::attach_element(history.schedule(), first, ana).unwrap())
+            .unwrap();
+        let kind = history.schedule().red_flag_types()[1].id;
+        for d in [date(2026, 10, 16), date(2026, 10, 17)] {
+            let id = history.schedule_mut_for_ids().new_red_flag_id();
+            history
+                .execute(Command::Board(BoardCommand::InsertRedFlag(
+                    ksched_core::RedFlag {
+                        id,
+                        element: ana,
+                        date: d,
+                        kind,
+                        note: String::new(),
+                    },
+                )))
+                .unwrap();
+        }
+        let mut h = harness(history);
+        let flags = &h.state().0.marks.flags;
+        assert_eq!(
+            flags[&date(2026, 10, 16)],
+            [([0xC0, 0x39, 0x2B], true)],
+            "ANA works on Friday the 16th"
+        );
+        assert_eq!(
+            flags[&date(2026, 10, 17)],
+            [([0xC0, 0x39, 0x2B], false)],
+            "and does not on Saturday"
+        );
+        assert_eq!(h.state().0.flag_view(), FlagView::Standard);
+        h.state_mut().0.set_flag_view(FlagView::List);
+        h.run_steps(2);
+        assert_eq!(h.state().0.flag_view(), FlagView::List);
+    }
+
+    #[test]
+    fn strips_dropped_on_a_shoot_day_move_into_that_day() {
+        let mut h = harness(with_days());
+        let (board, sub) = h.state().0.current().unwrap();
+        let strips: Vec<Item> = h
+            .state()
+            .1
+            .schedule()
+            .board(board)
+            .unwrap()
+            .sub_board(sub)
+            .unwrap()
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Strip(_)))
+            .copied()
+            .collect();
+        // Scene 1 is on day 1 (Fri 16); drop it on Tuesday the 20th (day 3).
+        let settings = h
+            .state()
+            .1
+            .schedule()
+            .board(board)
+            .unwrap()
+            .sub_board(sub)
+            .unwrap()
+            .settings
+            .clone();
+        let (screen, history, _) = h.state_mut();
+        screen.apply(
+            history,
+            board,
+            sub,
+            &settings,
+            &Default::default(),
+            &Default::default(),
+            CellAction::DropStrips(date(2026, 10, 20), vec![strips[0]]),
+        );
+        let cal = shoot_calendar(history.schedule(), board, sub).unwrap();
+        assert_eq!(cal.days[0].strips.len(), 0, "day 1 is empty now");
+        assert_eq!(cal.days[2].strips.len(), 2);
+        assert!(cal.days[2].strips.contains(&match strips[0] {
+            Item::Strip(id) => id,
+            _ => unreachable!(),
+        }));
+        // A date that is not a shoot day does nothing.
+        let before = history.schedule().clone();
+        screen.apply(
+            history,
+            board,
+            sub,
+            &settings,
+            &Default::default(),
+            &Default::default(),
+            CellAction::DropStrips(date(2026, 10, 17), vec![strips[1]]),
+        );
+        assert_eq!(history.schedule(), &before);
+        assert!(history.undo());
     }
 
     #[test]

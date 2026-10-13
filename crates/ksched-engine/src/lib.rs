@@ -3,6 +3,7 @@
 //! - [`shoot_calendar`]: day numbers, dates and totals for a Sub-Board.
 //! - [`auto_day_breaks`]: a proposal of day breaks for a limit.
 
+pub mod conflicts;
 pub mod dood;
 
 use std::collections::HashMap;

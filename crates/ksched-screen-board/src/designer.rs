@@ -218,6 +218,15 @@ fn top(state: &mut DesignerState, ui: &mut egui::Ui, history: &mut History) {
 }
 
 fn layout_tab(state: &mut DesignerState, ui: &mut egui::Ui, s: &Schedule) {
+    ui.checkbox(
+        &mut state.layout.show_conflicts,
+        t!("designer_flags.show_conflicts"),
+    );
+    ui.checkbox(
+        &mut state.layout.show_red_flags,
+        t!("designer_flags.show_red_flags"),
+    );
+    ui.add_space(6.0);
     let fields = available_fields(s);
     let mut remove_row = None;
     for (r, row) in state.layout.rows.iter_mut().enumerate() {

@@ -95,7 +95,7 @@ impl Breakdown {
             self.selected = history.schedule().sheets().next().map(|s| s.id);
         }
         self.sync_panels(history);
-        egui::Panel::left("breakdown-scenes")
+        egui::Panel::left(ui.id().with("breakdown-scenes"))
             .default_size(280.0)
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(8.0))
             .show(ui, |ui| self.scene_list(ui, tokens, history, placement));
@@ -581,11 +581,9 @@ impl Breakdown {
                     .add(egui::Button::new(RichText::new(&name).color(tokens.text)).frame(false))
                     .clicked()
                 {
-                    commands.push(Command::AttachElement {
-                        sheet,
-                        element,
-                        index: usize::MAX,
-                    });
+                    if let Ok(cmd) = ops::attach_element(history.schedule(), sheet, element) {
+                        commands.push(cmd);
+                    }
                     self.quick_add.clear();
                 }
             }
@@ -623,7 +621,15 @@ fn quick_add(
         .find(|e| e.name.to_lowercase() == name.to_lowercase())
         .map(|e| e.id);
     let element = match (existing, category) {
-        (Some(id), _) => id,
+        (Some(id), _) => {
+            // An existing element brings the elements linked to it.
+            if !on_sheet.contains(&id)
+                && let Ok(cmd) = ops::attach_element(history.schedule(), sheet, id)
+            {
+                commands.push(cmd);
+            }
+            return;
+        }
         (None, Some(category)) => {
             let Ok(element) =
                 ops::new_element(history.schedule_mut_for_ids(), category, name, None)
@@ -706,6 +712,44 @@ mod tests {
         quick_add(&mut h, sheet, &on_sheet, cast, "ana", &mut again);
         assert!(again.is_empty(), "already on the sheet: nothing to do");
         assert_eq!(h.schedule().elements().count(), 1);
+    }
+
+    #[test]
+    fn quick_adding_an_element_brings_its_linked_elements() {
+        let mut h = with_sheets(1);
+        let sheet = h.schedule().sheets().next().unwrap().id;
+        let cast = h.schedule().categories().next().map(|c| c.id);
+        let mut first = Vec::new();
+        quick_add(&mut h, sheet, &[], cast, "HERO", &mut first);
+        quick_add(&mut h, sheet, &[], cast, "DOUBLE", &mut first);
+        h.execute(Command::Compound(first)).unwrap();
+        let (hero, double) = {
+            let mut els = h.schedule().elements();
+            (els.next().unwrap().id, els.next().unwrap().id)
+        };
+        h.execute(
+            ops::add_link(
+                h.schedule(),
+                hero,
+                ksched_core::ElementLink {
+                    target: double,
+                    scope: Default::default(),
+                },
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let other = h.schedule_mut_for_ids().new_sheet_id();
+        h.execute(Command::InsertSheet(Sheet {
+            id: other,
+            ..Default::default()
+        }))
+        .unwrap();
+        let mut cmds = Vec::new();
+        quick_add(&mut h, other, &[], cast, "hero", &mut cmds);
+        h.execute(Command::Compound(cmds)).unwrap();
+        assert_eq!(h.schedule().sheet(other).unwrap().elements, [hero, double]);
     }
 
     #[test]

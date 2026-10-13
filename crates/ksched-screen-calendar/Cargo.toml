@@ -12,6 +12,7 @@ ksched-core.workspace = true
 ksched-engine.workspace = true
 ksched-i18n.workspace = true
 ksched-ui.workspace = true
+ksched-screen-flags.workspace = true
 egui.workspace = true
 jiff.workspace = true
 

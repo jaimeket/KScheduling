@@ -8,8 +8,11 @@ use jiff::civil::Date;
 use crate::board::{Banner, Board, DayBreak, DoodRule, Event, Item, SubBoard, SubBoardSettings};
 use crate::command::{Command, CommandError};
 use crate::design::{ColorRule, MAX_ROWS, StripLayout};
-use crate::ids::{BannerId, BoardId, DayBreakId, ElementId, EventId, LayoutId, SubBoardId};
-use crate::model::Schedule;
+use crate::ids::{
+    BannerId, BoardId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId, RedFlagTypeId,
+    SubBoardId,
+};
+use crate::model::{RedFlag, RedFlagType, Schedule};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BoardCommand {
@@ -120,6 +123,22 @@ pub enum BoardCommand {
         element: ElementId,
         rule: Option<DoodRule>,
     },
+    /// A red flag type. The built-in one cannot be renamed, and only its colour can change.
+    InsertRedFlagType {
+        index: usize,
+        kind: RedFlagType,
+    },
+    /// Fails if flags still use it (use `ops::remove_red_flag_type`) or it is built in.
+    RemoveRedFlagType(RedFlagTypeId),
+    UpdateRedFlagType(RedFlagType),
+    MoveRedFlagType {
+        id: RedFlagTypeId,
+        to: usize,
+    },
+    /// The element and the type must exist.
+    InsertRedFlag(RedFlag),
+    RemoveRedFlag(RedFlagId),
+    UpdateRedFlag(RedFlag),
     SetHolidays(BTreeSet<Date>),
     /// Company move days (`M` in the Day-Out-of-Days).
     SetMoveDays(BTreeSet<Date>),
@@ -475,6 +494,92 @@ impl BoardCommand {
                 })
             }
             SetMoveDays(days) => inverse(SetMoveDays(std::mem::replace(&mut s.move_days, days))),
+            InsertRedFlagType { index, kind } => {
+                if s.red_flag_types
+                    .iter()
+                    .any(|t| t.id == kind.id || same_name(&t.name, &kind.name))
+                    || kind.builtin
+                {
+                    return Err(CommandError::Duplicate);
+                }
+                let id = kind.id;
+                s.red_flag_types
+                    .insert(index.min(s.red_flag_types.len()), kind);
+                inverse(RemoveRedFlagType(id))
+            }
+            RemoveRedFlagType(id) => {
+                let index = s
+                    .red_flag_types
+                    .iter()
+                    .position(|t| t.id == id)
+                    .ok_or(CommandError::NoItem)?;
+                if s.red_flag_types[index].builtin {
+                    return Err(CommandError::Builtin);
+                }
+                if s.red_flags.values().any(|f| f.kind == id) {
+                    return Err(CommandError::CategoryNotEmpty);
+                }
+                inverse(InsertRedFlagType {
+                    index,
+                    kind: s.red_flag_types.remove(index),
+                })
+            }
+            UpdateRedFlagType(kind) => {
+                if s.red_flag_types
+                    .iter()
+                    .any(|t| t.id != kind.id && same_name(&t.name, &kind.name))
+                    || kind.name.trim().is_empty()
+                {
+                    return Err(CommandError::Duplicate);
+                }
+                let slot = s
+                    .red_flag_types
+                    .iter_mut()
+                    .find(|t| t.id == kind.id)
+                    .ok_or(CommandError::NoItem)?;
+                if slot.builtin && (!kind.builtin || slot.name != kind.name) {
+                    return Err(CommandError::Builtin);
+                }
+                inverse(UpdateRedFlagType(std::mem::replace(slot, kind)))
+            }
+            MoveRedFlagType { id, to } => {
+                let from = s
+                    .red_flag_types
+                    .iter()
+                    .position(|t| t.id == id)
+                    .ok_or(CommandError::NoItem)?;
+                let kind = s.red_flag_types.remove(from);
+                s.red_flag_types
+                    .insert(to.min(s.red_flag_types.len()), kind);
+                inverse(MoveRedFlagType { id, to: from })
+            }
+            InsertRedFlag(flag) => {
+                if s.red_flags.contains_key(&flag.id) {
+                    return Err(CommandError::Duplicate);
+                }
+                if !s.elements.contains_key(&flag.element) {
+                    return Err(CommandError::NoElement);
+                }
+                if s.red_flag_type(flag.kind).is_none() {
+                    return Err(CommandError::NoItem);
+                }
+                let id = flag.id;
+                s.red_flags.insert(id, flag);
+                inverse(RemoveRedFlag(id))
+            }
+            RemoveRedFlag(id) => inverse(InsertRedFlag(
+                s.red_flags.remove(&id).ok_or(CommandError::NoItem)?,
+            )),
+            UpdateRedFlag(flag) => {
+                if !s.elements.contains_key(&flag.element) {
+                    return Err(CommandError::NoElement);
+                }
+                if s.red_flag_type(flag.kind).is_none() {
+                    return Err(CommandError::NoItem);
+                }
+                let slot = s.red_flags.get_mut(&flag.id).ok_or(CommandError::NoItem)?;
+                inverse(UpdateRedFlag(std::mem::replace(slot, flag)))
+            }
             SetHolidays(days) => inverse(SetHolidays(std::mem::replace(&mut s.holidays, days))),
             InsertLayout { index, layout } => {
                 check_layout(&layout)?;
