@@ -1,0 +1,16 @@
+[package]
+name = "ksched-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "KScheduling app shell pieces: theme tokens, fonts, brand artwork, header and tab bar."
+
+[dependencies]
+ksched-i18n.workspace = true
+egui.workspace = true
+resvg.workspace = true
+
+[lints]
+workspace = true

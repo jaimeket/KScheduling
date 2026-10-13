@@ -1,0 +1,6 @@
+/target
+.DS_Store
+# EP-copyrighted documentation: never commit.
+/utils/mms-docs/
+idea.md
+program.md

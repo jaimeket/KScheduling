@@ -1,0 +1,30 @@
+[package]
+name = "kscheduling"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "KScheduling: open-source film and TV production scheduling."
+
+[dependencies]
+ksched-i18n.workspace = true
+ksched-ui.workspace = true
+egui.workspace = true
+eframe.workspace = true
+anyhow.workspace = true
+tracing-subscriber.workspace = true
+
+[lib]
+name = "kscheduling"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kscheduling"
+path = "src/main.rs"
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true
