@@ -19,6 +19,7 @@ ksched-io = { path = "crates/ksched-io" }
 ksched-engine = { path = "crates/ksched-engine" }
 ksched-layout = { path = "crates/ksched-layout" }
 ksched-report = { path = "crates/ksched-report" }
+ksched-testkit = { path = "crates/ksched-testkit" }
 ksched-screen-breakdown = { path = "crates/ksched-screen-breakdown" }
 ksched-screen-board = { path = "crates/ksched-screen-board" }
 ksched-screen-calendar = { path = "crates/ksched-screen-calendar" }
@@ -26,6 +27,7 @@ ksched-screen-dood = { path = "crates/ksched-screen-dood" }
 ksched-screen-reports = { path = "crates/ksched-screen-reports" }
 ksched-screen-flags = { path = "crates/ksched-screen-flags" }
 ksched-screen-find = { path = "crates/ksched-screen-find" }
+ksched-screen-images = { path = "crates/ksched-screen-images" }
 ksched-screen-elements = { path = "crates/ksched-screen-elements" }
 
 # foundation
@@ -45,6 +47,9 @@ rust_xlsxwriter = "0.99"
 ab_glyph = "0.2"
 lopdf = { version = "0.34", default-features = false, features = ["nom_parser"] }
 calamine = "0.26"
+blake3 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+clap = { version = "4", features = ["derive"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # ui

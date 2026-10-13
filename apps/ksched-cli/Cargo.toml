@@ -1,0 +1,34 @@
+[package]
+name = "ksched-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "KScheduling on the command line: validate files, import scripts, make reports."
+
+[dependencies]
+ksched-core.workspace = true
+ksched-io.workspace = true
+ksched-report.workspace = true
+ksched-i18n.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+jiff.workspace = true
+
+[lib]
+name = "ksched_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ksched-cli"
+path = "src/main.rs"
+
+[dev-dependencies]
+ksched-testkit.workspace = true
+tempfile.workspace = true
+calamine.workspace = true
+lopdf.workspace = true
+
+[lints]
+workspace = true

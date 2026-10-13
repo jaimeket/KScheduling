@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use egui::{Key, Modifiers, RichText, vec2};
 use ksched_core::{BoardId, History, Schedule, SheetId, SubBoardId};
+use ksched_i18n::LocaleInfo;
 use ksched_i18n::t;
+use ksched_io::prefs::{Preferences, locale_dirs, preferences_path};
 use ksched_io::{SCHEDULE_EXT, fdx};
 use ksched_screen_board::{BoardEvent, BoardScreen};
 use ksched_screen_breakdown::Breakdown;
@@ -13,6 +15,7 @@ use ksched_screen_dood::DoodScreen;
 use ksched_screen_elements::Elements;
 use ksched_screen_find::{FindEvent, FindScreen};
 use ksched_screen_flags::{FlyoutEvent, flyout};
+use ksched_screen_images::ImagesUi;
 use ksched_screen_reports::ReportsScreen;
 use ksched_ui::{BrandTextures, Tab, Tokens, fonts, shell};
 
@@ -26,6 +29,8 @@ enum Action {
     ImportScript,
     Undo,
     Redo,
+    Preferences,
+    SwitchTab(Tab),
     Quit,
 }
 
@@ -37,15 +42,22 @@ pub enum Split {
     Board,
     Breakdown,
     Calendar,
+    Images,
     FindReplace,
 }
 
 pub struct Shell {
+    prefs: Preferences,
+    prefs_path: Option<std::path::PathBuf>,
+    prefs_open: bool,
+    locales: Vec<LocaleInfo>,
+    prefs_message: String,
     split: Split,
     board2: BoardScreen,
     breakdown2: Breakdown,
     calendar2: CalendarScreen,
     find: FindScreen,
+    images_pane: ImagesUi,
     flyout_open: bool,
     flag_counts: Option<(u64, usize)>,
     tokens: Tokens,
@@ -75,11 +87,17 @@ impl Shell {
         tokens.apply(ctx);
         fonts::install(ctx);
         Shell {
+            prefs: Preferences::default(),
+            prefs_path: None,
+            prefs_open: false,
+            locales: Vec::new(),
+            prefs_message: String::new(),
             split: Split::Off,
             board2: BoardScreen::default(),
             breakdown2: Breakdown::default(),
             calendar2: CalendarScreen::default(),
             find: FindScreen::default(),
+            images_pane: ImagesUi::default(),
             flyout_open: false,
             flag_counts: None,
             brand: BrandTextures::load(ctx, tokens.accent),
@@ -104,6 +122,142 @@ impl Shell {
         }
     }
 
+    /// Like [`Shell::new`], with the user's saved preferences applied (and saved back on change).
+    pub fn with_saved_preferences(ctx: &egui::Context) -> Self {
+        let mut shell = Shell::new(ctx);
+        shell.prefs_path = preferences_path();
+        if let Some(path) = &shell.prefs_path {
+            shell.prefs = Preferences::load(path);
+        }
+        shell.apply_preferences();
+        shell
+    }
+
+    pub fn preferences(&self) -> &Preferences {
+        &self.prefs
+    }
+
+    /// Changes the preferences, applies them everywhere and saves them.
+    pub fn set_preferences(&mut self, prefs: Preferences) {
+        self.prefs = prefs;
+        self.apply_preferences();
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = self.prefs.save(path)
+        {
+            self.prefs_message = t!("file_actions.error", message = e);
+        }
+    }
+
+    /// Language, date format and week start take effect immediately.
+    fn apply_preferences(&mut self) {
+        self.locales = ksched_i18n::discover(&locale_dirs());
+        match self.locales.iter().find(|l| l.code == self.prefs.language) {
+            Some(locale) => {
+                if let Err(message) = ksched_i18n::use_locale(locale) {
+                    self.prefs_message = t!("prefs.locale_error", message = message);
+                }
+            }
+            None => ksched_i18n::reset_locale(),
+        }
+        ksched_i18n::set_show_keys(self.prefs.show_keys);
+        ksched_layout::set_date_format(self.prefs.date_format);
+        let day = self.prefs.week_start.weekday();
+        self.calendar.set_week_start(day);
+        self.calendar2.set_week_start(day);
+        self.dood.set_week_start(day);
+        self.reports.set_week_start(self.prefs.week_start);
+    }
+
+    fn preferences_dialog(&mut self, ctx: &egui::Context) {
+        if !self.prefs_open {
+            return;
+        }
+        let mut prefs = self.prefs.clone();
+        let mut open = true;
+        let mut reload = false;
+        egui::Window::new(t!("prefs.title"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                egui::Grid::new("prefs-grid")
+                    .num_columns(2)
+                    .spacing([12.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(t!("prefs.language"));
+                        ui.horizontal(|ui| {
+                            let current = self
+                                .locales
+                                .iter()
+                                .find(|l| l.code == prefs.language)
+                                .map_or_else(|| prefs.language.clone(), |l| l.name.clone());
+                            egui::ComboBox::from_id_salt("prefs-language")
+                                .selected_text(current)
+                                .show_ui(ui, |ui| {
+                                    for l in &self.locales {
+                                        ui.selectable_value(
+                                            &mut prefs.language,
+                                            l.code.clone(),
+                                            &l.name,
+                                        );
+                                    }
+                                });
+                            if ui.button(t!("prefs.reload_translations")).clicked() {
+                                reload = true;
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("");
+                        ui.checkbox(&mut prefs.show_keys, t!("prefs.show_keys"));
+                        ui.end_row();
+                        ui.label(t!("prefs.week_start"));
+                        ui.horizontal(|ui| {
+                            for (day, label) in [
+                                (ksched_core::WeekStart::Sunday, t!("prefs.week_sunday")),
+                                (ksched_core::WeekStart::Monday, t!("prefs.week_monday")),
+                                (ksched_core::WeekStart::Saturday, t!("prefs.week_saturday")),
+                            ] {
+                                ui.selectable_value(&mut prefs.week_start, day, label);
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(t!("prefs.date_format"));
+                        let sample = jiff::civil::date(2026, 10, 16);
+                        egui::ComboBox::from_id_salt("prefs-date-format")
+                            .selected_text(prefs.date_format.format(sample))
+                            .show_ui(ui, |ui| {
+                                for f in ksched_core::DateFormat::ALL {
+                                    ui.selectable_value(
+                                        &mut prefs.date_format,
+                                        f,
+                                        f.format(sample),
+                                    );
+                                }
+                            });
+                        ui.end_row();
+                    });
+                if let Some(dir) = locale_dirs().first() {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(t!("prefs.translations_folder", path = dir.display()))
+                            .color(self.tokens.text_dim),
+                    );
+                }
+                if !self.prefs_message.is_empty() {
+                    ui.label(RichText::new(&self.prefs_message).color(self.tokens.warning));
+                }
+            });
+        if prefs != self.prefs || reload {
+            self.prefs_message.clear();
+            self.set_preferences(prefs);
+            if reload {
+                self.prefs_message = t!("prefs.reloaded");
+            }
+        }
+        self.prefs_open = open;
+    }
+
     pub fn active_tab(&self) -> Tab {
         self.active
     }
@@ -123,6 +277,29 @@ impl Shell {
                 self.status = t!("file_actions.error", message = e);
                 None
             }
+        }
+    }
+
+    /// Imports a script file's bytes (`fdx` or `sex`) as one undo step and says what happened.
+    pub fn import_script_bytes(&mut self, extension: &str, bytes: &[u8]) {
+        match ksched_io::script::import_script(extension, bytes, &mut self.history) {
+            Ok(done) => {
+                self.status = t!("files.import_done", count = done.summary.scenes);
+                if done
+                    .notes
+                    .contains(&ksched_io::script::ScriptNote::TagsNotImported)
+                {
+                    self.status = t!(
+                        "script_import.imported_with_note",
+                        message = self.status.clone(),
+                        note = t!("script_import.tags_not_imported")
+                    );
+                }
+            }
+            Err(ksched_io::script::ScriptError::Unrecognized(what)) => {
+                self.status = t!("script_import.unrecognized", extension = what);
+            }
+            Err(e) => self.status = t!("file_actions.error", message = e),
         }
     }
 
@@ -183,6 +360,23 @@ impl Shell {
         self.active = Tab::Board;
     }
 
+    /// The sheet the user is working on: the selected strip on the Board, else the Breakdown's.
+    fn focused_sheet(&self) -> Option<SheetId> {
+        if self.active == Tab::Board {
+            let strip = self.board.selected().iter().rev().find_map(|i| {
+                if let ksched_core::Item::Strip(id) = i {
+                    Some(*id)
+                } else {
+                    None
+                }
+            });
+            if strip.is_some() {
+                return strip;
+            }
+        }
+        self.breakdown.selected()
+    }
+
     /// The second pane of the split screen.
     fn secondary(&mut self, ui: &mut egui::Ui, t: &Tokens) {
         match self.split {
@@ -209,12 +403,23 @@ impl Shell {
                 self.calendar2.ui(ui, t, &mut self.history);
                 self.selection = self.calendar2.current().or(self.selection);
             }
+            Split::Images => {
+                let sheet = self.focused_sheet();
+                self.images_pane.pane(ui, t, &mut self.history, sheet);
+            }
             Split::FindReplace => {
                 if let Some(FindEvent::Reveal(id)) = self.find.ui(ui, t, &mut self.history) {
                     self.reveal_sheet(id);
                 }
             }
         }
+    }
+
+    /// Replaces the open schedule (tests and the command line use this).
+    #[doc(hidden)]
+    pub fn load_schedule_for_test(&mut self, schedule: Schedule) {
+        self.history = History::new(schedule);
+        self.selection = None;
     }
 
     pub fn split(&self) -> Split {
@@ -337,6 +542,8 @@ impl Shell {
     fn perform(&mut self, action: Action) {
         match action {
             Action::Quit => self.close_now = true,
+            Action::Preferences => self.prefs_open = true,
+            Action::SwitchTab(tab) => self.active = tab,
             Action::New => {
                 let name = t!("file_actions.new_name");
                 self.history = History::new(Schedule::with_builtin_categories(name));
@@ -372,12 +579,16 @@ impl Shell {
             }
             Action::ImportScript => {
                 let picked = rfd::FileDialog::new()
-                    .add_filter(t!("file_actions.import_script_filter"), &["fdx"])
+                    .add_filter(t!("script_import.filter"), &ksched_io::script::EXTENSIONS)
                     .pick_file();
                 if let Some(path) = picked {
-                    let xml = std::fs::read_to_string(&path);
-                    if let Some(xml) = self.report(xml) {
-                        self.import_fdx_xml(&xml);
+                    let read = std::fs::read(&path);
+                    if let Some(bytes) = self.report(read) {
+                        let extension = path
+                            .extension()
+                            .map(|e| e.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        self.import_script_bytes(&extension, &bytes);
                     }
                 }
             }
@@ -402,6 +613,12 @@ impl Shell {
                 (cmd, Key::S, Action::Save),
                 (cmd | Modifiers::SHIFT, Key::Z, Action::Redo),
                 (cmd, Key::Z, Action::Undo),
+                (cmd, Key::Num1, Action::SwitchTab(Tab::Breakdown)),
+                (cmd, Key::Num2, Action::SwitchTab(Tab::Board)),
+                (cmd, Key::Num3, Action::SwitchTab(Tab::Calendar)),
+                (cmd, Key::Num4, Action::SwitchTab(Tab::Dood)),
+                (cmd, Key::Num5, Action::SwitchTab(Tab::Elements)),
+                (cmd, Key::Num6, Action::SwitchTab(Tab::Reports)),
             ];
             table.into_iter().find_map(|(m, k, a)| {
                 let text_owned = typing && matches!(a, Action::Undo | Action::Redo);
@@ -423,6 +640,7 @@ impl Shell {
                     (t!("menu.save"), Action::Save),
                     (t!("menu.save_as"), Action::SaveAs),
                     (t!("menu.import_script"), Action::ImportScript),
+                    (t!("menu.preferences"), Action::Preferences),
                 ] {
                     if ui.button(label).clicked() {
                         picked = Some(action);
@@ -452,6 +670,7 @@ impl Shell {
                     (t!("menu_split.split_board"), Split::Board),
                     (t!("menu_split.split_breakdown"), Split::Breakdown),
                     (t!("menu_split.split_calendar"), Split::Calendar),
+                    (t!("menu_split.split_images"), Split::Images),
                     (t!("menu_split.find_replace"), Split::FindReplace),
                 ] {
                     if ui.selectable_label(split == mode, label).clicked() {
@@ -627,6 +846,7 @@ impl eframe::App for Shell {
                 Tab::Elements => self.elements.ui(ui, &t, &mut self.history),
             });
         self.about(ui.ctx());
+        self.preferences_dialog(ui.ctx());
         if self.flyout_open
             && let Some((board, sub)) = self.selection
         {

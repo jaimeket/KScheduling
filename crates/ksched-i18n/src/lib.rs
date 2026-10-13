@@ -93,6 +93,71 @@ pub fn set_locale(code: &str, source: &str) -> Result<(), toml::de::Error> {
     Ok(())
 }
 
+/// A language the app can show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocaleInfo {
+    pub code: String,
+    pub name: String,
+    /// `None` for the embedded English.
+    pub path: Option<std::path::PathBuf>,
+}
+
+/// English plus every `*.toml` in `dirs` that declares `[meta] language_code` and
+/// `language_name`. The first directory that has a code wins. Broken files are skipped.
+pub fn discover(dirs: &[std::path::PathBuf]) -> Vec<LocaleInfo> {
+    let mut found = vec![LocaleInfo {
+        code: "en".into(),
+        name: "English".into(),
+        path: None,
+    }];
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        let mut files: Vec<_> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .collect();
+        files.sort();
+        for path in files {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(strings) = parse(&text) else { continue };
+            let (Some(code), Some(name)) = (
+                strings.get("meta.language_code"),
+                strings.get("meta.language_name"),
+            ) else {
+                continue;
+            };
+            if !found.iter().any(|l| &l.code == code) {
+                found.push(LocaleInfo {
+                    code: code.clone(),
+                    name: name.clone(),
+                    path: Some(path),
+                });
+            }
+        }
+    }
+    found
+}
+
+/// Makes `locale` the active language (reading its file again, so edits show up).
+pub fn use_locale(locale: &LocaleInfo) -> Result<(), String> {
+    match &locale.path {
+        None => {
+            reset_locale();
+            Ok(())
+        }
+        Some(path) => {
+            let text =
+                std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            set_locale(&locale.code, &text).map_err(|e| format!("{}: {e}", path.display()))
+        }
+    }
+}
+
 /// Back to plain English.
 pub fn reset_locale() {
     if let Ok(mut c) = CATALOG.write() {
@@ -179,8 +244,12 @@ macro_rules! t {
 mod tests {
     use super::*;
 
+    /// The active language is process-wide: tests that read or change it take turns.
+    static LOCALE: Mutex<()> = Mutex::new(());
+
     #[test]
     fn english_is_valid_and_has_the_tabs() {
+        let _turn = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
         let en = parse(EN_TOML).unwrap();
         assert_eq!(en["tabs.board"], "Board");
         assert_eq!(en["app.name"], "KScheduling");
@@ -188,12 +257,40 @@ mod tests {
 
     #[test]
     fn placeholders_are_listed() {
+        let _turn = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(placeholders("{b} of {a} and {a}"), ["a", "b"]);
         assert!(placeholders("none").is_empty());
     }
 
     #[test]
+    fn languages_are_found_in_folders_and_loaded_with_english_behind_them() {
+        let _turn = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("ksched-i18n-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("es.toml"), "[meta]\nlanguage_code = \"es\"\nlanguage_name = \"Español\"\n[tabs]\nboard = \"Tablero\"\n").unwrap();
+        std::fs::write(dir.join("broken.toml"), "this is not [toml").unwrap();
+        std::fs::write(dir.join("nameless.toml"), "[tabs]\nboard = \"X\"\n").unwrap();
+        let found = discover(std::slice::from_ref(&dir));
+        let codes: Vec<&str> = found.iter().map(|l| l.code.as_str()).collect();
+        assert_eq!(codes, ["en", "es"]);
+        use_locale(&found[1]).unwrap();
+        assert_eq!(tr("tabs.board"), "Tablero");
+        assert_eq!(
+            tr("tabs.dood"),
+            "Day-Out-of-Days",
+            "untranslated keys fall back to English"
+        );
+        std::fs::write(dir.join("es.toml"), "[meta]\nlanguage_code = \"es\"\nlanguage_name = \"Español\"\n[tabs]\nboard = \"Pizarra\"\n").unwrap();
+        use_locale(&found[1]).unwrap();
+        assert_eq!(tr("tabs.board"), "Pizarra", "reloading shows edits");
+        use_locale(&found[0]).unwrap();
+        assert_eq!(tr("tabs.board"), "Board");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn lookup_falls_back_and_fills_placeholders() {
+        let _turn = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(t!("tabs.dood"), "Day-Out-of-Days");
         assert_eq!(tr("no.such.key"), "no.such.key");
     }

@@ -235,3 +235,62 @@ mod tests {
         assert!("1:60".parse::<ScreenTime>().is_err());
     }
 }
+
+/// The first day of the week (a preference; it changes how calendars and the Day-Out-of-Days
+/// are laid out).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WeekStart {
+    #[default]
+    Sunday,
+    Monday,
+    Saturday,
+}
+
+impl WeekStart {
+    pub const ALL: [WeekStart; 3] = [WeekStart::Sunday, WeekStart::Monday, WeekStart::Saturday];
+
+    pub fn weekday(self) -> jiff::civil::Weekday {
+        match self {
+            WeekStart::Sunday => jiff::civil::Weekday::Sunday,
+            WeekStart::Monday => jiff::civil::Weekday::Monday,
+            WeekStart::Saturday => jiff::civil::Weekday::Saturday,
+        }
+    }
+}
+
+/// How dates are written on screen and in reports (a preference).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DateFormat {
+    /// `Fri Oct 16`
+    #[default]
+    WeekdayMonthDay,
+    /// `2026-10-16`
+    Iso,
+    /// `10/16/2026`
+    MonthDayYear,
+    /// `16/10/2026`
+    DayMonthYear,
+    /// `16 Oct 2026`
+    DayMonthNameYear,
+}
+
+impl DateFormat {
+    pub const ALL: [DateFormat; 5] = [
+        DateFormat::WeekdayMonthDay,
+        DateFormat::Iso,
+        DateFormat::MonthDayYear,
+        DateFormat::DayMonthYear,
+        DateFormat::DayMonthNameYear,
+    ];
+
+    pub fn format(self, date: jiff::civil::Date) -> String {
+        let pattern = match self {
+            DateFormat::WeekdayMonthDay => "%a %b %d",
+            DateFormat::Iso => "%Y-%m-%d",
+            DateFormat::MonthDayYear => "%m/%d/%Y",
+            DateFormat::DayMonthYear => "%d/%m/%Y",
+            DateFormat::DayMonthNameYear => "%d %b %Y",
+        };
+        date.strftime(pattern).to_string()
+    }
+}

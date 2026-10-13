@@ -92,6 +92,9 @@ sort = "Sort"
 clear = "Clear"
 close = "Close"
 search = "Search"
+move_up = "Move up"
+move_down = "Move down"
+remove = "Remove"
 
 # ---------------------------------------------------------------- breakdown
 [breakdown]
@@ -576,6 +579,7 @@ sort_held = "Held days"
 # ---------------------------------------------------------------- reports (M5)
 [report_kinds]
 one_line = "One-line Schedule"
+one_line_vertical = "One-line Vertical"
 shooting = "Shooting Schedule"
 dood = "DOOD Report"
 dood_summary = "DOOD Summary"
@@ -756,5 +760,61 @@ link_add = "Add link"
 split_board = "Split with Board"
 split_breakdown = "Split with Breakdown"
 split_calendar = "Split with Calendar"
+split_images = "Split with Images"
 find_replace = "Advanced Find & Replace"
 flyout_tooltip = "Conflicts & Red Flags"
+
+# ---------------------------------------------------------------- preferences (M7)
+[prefs]
+title = "Preferences"
+language = "Language"
+reload_translations = "Reload translations"
+reloaded = "Translations reloaded."
+show_keys = "Show translation keys (for translators)"
+week_start = "Week starts on"
+week_sunday = "Sunday"
+week_monday = "Monday"
+week_saturday = "Saturday"
+date_format = "Date format"
+locale_error = "Could not load the language: {message}"
+translations_folder = "Translation files: {path}"
+
+# ---------------------------------------------------------------- layout and settings files (M7)
+[files_ui]
+export_layout = "Export layout..."
+import_layout = "Import layout..."
+layout_filter = "KScheduling strip layout"
+layout_exported = "Saved {name}"
+layout_imported = "Imported layout {name}"
+save_settings = "Save settings..."
+load_settings = "Load settings..."
+settings_filter = "KScheduling report settings"
+settings_saved = "Saved {name}"
+settings_loaded = "Loaded {name}"
+missing_categories = "These categories are missing from this schedule: {names}. Their fields were left empty."
+
+[vertical]
+cover_title = "Cast ID grid"
+page_short = "Pg"
+too_many = "Only the first {max} elements are shown in the grid."
+
+# ---------------------------------------------------------------- images (M7)
+[images_ui]
+add = "Add image..."
+images = "Images"
+remove = "Remove image"
+none = "No images."
+filter = "Pictures"
+pane_title = "Images"
+no_sheet = "Select a sheet to see its images."
+scene_images = "Scene {number}"
+missing = "Picture data is missing from the file."
+added = "Added {name}"
+not_added = "Could not add the picture: {message}"
+
+# ---------------------------------------------------------------- script import (M7)
+[script_import]
+filter = "Scripts (Final Draft)"
+unrecognized = "This file is not a script KScheduling can read ({extension})."
+tags_not_imported = "Tagged elements were found in the file but are not imported yet: scenes and cast were."
+imported_with_note = "{message} {note}"

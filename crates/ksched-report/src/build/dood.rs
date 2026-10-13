@@ -58,8 +58,13 @@ fn grids(ctx: &Ctx) -> Result<Vec<(ksched_core::CategoryId, dood::Dood)>, Report
     let mut out = Vec::new();
     let mut needs_start = false;
     for cat in ctx.categories() {
-        let Some(mut grid) = dood::compute(ctx.s, ctx.board.id, sub.id, cat, Weekday::Sunday)
-        else {
+        let Some(mut grid) = dood::compute(
+            ctx.s,
+            ctx.board.id,
+            sub.id,
+            cat,
+            ctx.def.week_start.weekday(),
+        ) else {
             continue;
         };
         needs_start |= grid.needs_start_date;

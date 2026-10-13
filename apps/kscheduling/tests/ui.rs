@@ -273,3 +273,104 @@ fn the_view_menu_splits_the_screen_and_each_mode_draws_without_clashes() {
         assert_eq!(h.state().split(), mode);
     }
 }
+
+#[test]
+fn preferences_change_the_week_start_and_the_date_format_everywhere() {
+    use ksched_core::{DateFormat, WeekStart};
+    use ksched_io::prefs::Preferences;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    assert_eq!(h.state().preferences(), &Preferences::default());
+    // Dates in the Board's day totals and in reports follow the chosen format.
+    let d = jiff::civil::date(2026, 10, 16);
+    assert_eq!(ksched_layout::format_date(d), "Fri Oct 16");
+    h.state_mut().set_preferences(Preferences {
+        week_start: WeekStart::Monday,
+        date_format: DateFormat::Iso,
+        ..Default::default()
+    });
+    assert_eq!(ksched_layout::format_date(d), "2026-10-16");
+    assert_eq!(h.state().preferences().week_start, WeekStart::Monday);
+    h.run_steps(2);
+    // The dialog opens from the File menu and shows the choices.
+    h.get_by_label("File").click();
+    h.run_steps(3);
+    h.get_by_label("Preferences").click();
+    h.run_steps(3);
+    h.get_by_label("Week starts on");
+    h.get_by_label("Monday");
+    h.get_by_label("Reload translations");
+    h.state_mut().set_preferences(Preferences::default());
+    assert_eq!(ksched_layout::format_date(d), "Fri Oct 16");
+}
+
+#[test]
+fn the_images_pane_shows_the_selected_sheet_and_the_breakdown_offers_pictures() {
+    use kscheduling::shell::Split;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    h.state_mut().import_fdx_xml(FDX);
+    h.run_steps(3);
+    // The Breakdown has an Add image button for the scene.
+    h.get_by_label("Add image...");
+    h.state_mut().set_split_for_test(Split::Images);
+    h.run_steps(4);
+    // "Images" heads both the Breakdown section and the pane.
+    assert_eq!(h.get_all_by_label("Images").count(), 2);
+    h.get_by_label("Scene 1");
+}
+
+#[test]
+fn a_sex_file_imports_scenes_and_the_status_says_tags_were_not_read() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    let tagged = FDX.replace("</FinalDraft>", "<TagData/></FinalDraft>");
+    h.state_mut().import_script_bytes("sex", tagged.as_bytes());
+    assert_eq!(h.state().history().schedule().sheets().count(), 1);
+    assert!(
+        h.state().status().starts_with("Imported 1 scene."),
+        "{}",
+        h.state().status()
+    );
+    assert!(
+        h.state().status().contains("Tagged elements were found"),
+        "{}",
+        h.state().status()
+    );
+    // A file that is not a script leaves everything alone and says why.
+    h.state_mut().import_script_bytes("sex", b"\x00\x01\x02");
+    assert!(
+        h.state()
+            .status()
+            .contains("not a script KScheduling can read"),
+        "{}",
+        h.state().status()
+    );
+    assert_eq!(h.state().history().schedule().sheets().count(), 1);
+}
+
+#[test]
+fn cmd_number_keys_switch_tabs() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    for (key, tab) in [
+        (egui::Key::Num2, Tab::Board),
+        (egui::Key::Num3, Tab::Calendar),
+        (egui::Key::Num4, Tab::Dood),
+        (egui::Key::Num5, Tab::Elements),
+        (egui::Key::Num6, Tab::Reports),
+        (egui::Key::Num1, Tab::Breakdown),
+    ] {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, key);
+        h.run_steps(2);
+        assert_eq!(h.state().active_tab(), tab);
+    }
+}

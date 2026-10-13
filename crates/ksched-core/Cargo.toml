@@ -10,10 +10,12 @@ description = "KScheduling document model, value types, commands and undo/redo. 
 [dependencies]
 serde.workspace = true
 jiff.workspace = true
+blake3.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 jiff.workspace = true
+blake3.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 

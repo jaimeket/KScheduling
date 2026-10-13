@@ -65,6 +65,32 @@ pub struct ElementLink {
     pub scope: EpisodeScope,
 }
 
+/// A picture stored once in the schedule and referred to by its content hash.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Image {
+    /// blake3 of the bytes, in hex.
+    pub hash: String,
+    /// The file name it came from.
+    pub name: String,
+    /// `png` or `jpg`.
+    pub ext: String,
+    /// The file's bytes. They live in the `.ksched` ZIP as `images/<hash>.<ext>`, not in the JSON.
+    #[serde(skip)]
+    pub data: std::sync::Arc<Vec<u8>>,
+}
+
+impl Image {
+    /// An image from file bytes; the hash is computed here.
+    pub fn new(name: impl Into<String>, ext: impl Into<String>, data: Vec<u8>) -> Self {
+        Image {
+            hash: blake3::hash(&data).to_hex().to_string(),
+            name: name.into(),
+            ext: ext.into(),
+            data: std::sync::Arc::new(data),
+        }
+    }
+}
+
 /// Production Info: appears in report headers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProductionInfo {
@@ -171,6 +197,9 @@ pub struct Element {
     /// Elements added automatically whenever this one is added to a sheet.
     #[serde(default)]
     pub links: Vec<ElementLink>,
+    /// Hashes of the element's pictures (costume, location photo, headshot).
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,6 +240,9 @@ pub struct Sheet {
     pub comments: String,
     /// Elements in breakdown order.
     pub elements: Vec<ElementId>,
+    /// Hashes of the scene's pictures (storyboard, reference).
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -230,6 +262,8 @@ pub struct Schedule {
     pub(crate) move_days: BTreeSet<Date>,
     #[serde(default)]
     pub(crate) production: ProductionInfo,
+    #[serde(default)]
+    pub(crate) images: BTreeMap<String, Image>,
     #[serde(default)]
     pub(crate) red_flag_types: Vec<RedFlagType>,
     #[serde(default)]
@@ -252,6 +286,7 @@ impl PartialEq for Schedule {
             && self.holidays == other.holidays
             && self.move_days == other.move_days
             && self.production == other.production
+            && self.images == other.images
             && self.red_flag_types == other.red_flag_types
             && self.red_flags == other.red_flags
             && self.layouts == other.layouts
@@ -348,6 +383,7 @@ impl Schedule {
         self.sheets.clear();
         self.elements.clear();
         self.red_flags.clear();
+        self.images.clear();
         // Boards keep their names and dates but lose their strips, banners and day breaks.
         for board in &mut self.boards {
             board.banners.clear();
@@ -452,6 +488,37 @@ impl Schedule {
         &self.production
     }
 
+    /// Gives a loaded picture its bytes (file loading only: not undoable).
+    pub fn restore_image_data(&mut self, hash: &str, data: Vec<u8>) {
+        if let Some(image) = self.images.get_mut(hash) {
+            image.data = std::sync::Arc::new(data);
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn insert_image_for_test(&mut self, image: Image) {
+        self.images.insert(image.hash.clone(), image);
+    }
+
+    pub fn image(&self, hash: &str) -> Option<&Image> {
+        self.images.get(hash)
+    }
+
+    pub fn images(&self) -> impl Iterator<Item = &Image> {
+        self.images.values()
+    }
+
+    /// Whether any element or sheet shows the picture.
+    pub fn image_in_use(&self, hash: &str) -> bool {
+        self.elements
+            .values()
+            .any(|e| e.images.iter().any(|h| h == hash))
+            || self
+                .sheets
+                .values()
+                .any(|s| s.images.iter().any(|h| h == hash))
+    }
+
     pub fn red_flag_types(&self) -> &[RedFlagType] {
         &self.red_flag_types
     }
@@ -497,6 +564,16 @@ impl Schedule {
     pub fn check_invariants(&self) -> Result<(), String> {
         for board in &self.boards {
             self.check_board(board)?;
+        }
+        for e in self.elements.values() {
+            if let Some(h) = e.images.iter().find(|h| !self.images.contains_key(*h)) {
+                return Err(format!("element {:?} shows a missing image {h}", e.id));
+            }
+        }
+        for sh in self.sheets.values() {
+            if let Some(h) = sh.images.iter().find(|h| !self.images.contains_key(*h)) {
+                return Err(format!("sheet {:?} shows a missing image {h}", sh.id));
+            }
         }
         let mut names = BTreeSet::new();
         for board in &self.boards {

@@ -27,7 +27,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         &t!("app.name"),
         options,
-        Box::new(|cc| Ok(Box::new(Shell::new(&cc.egui_ctx)))),
+        Box::new(|cc| Ok(Box::new(Shell::with_saved_preferences(&cc.egui_ctx)))),
     )
     .map_err(|e| anyhow::anyhow!("failed to start the GUI: {e}"))
 }

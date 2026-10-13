@@ -144,6 +144,9 @@ impl Command {
                 InsertCategory(s.categories.remove(&id).ok_or(CommandError::NoCategory)?)
             }
             InsertElement(e) => {
+                if e.images.iter().any(|h| !s.images.contains_key(h)) {
+                    return Err(CommandError::NoItem);
+                }
                 if s.elements.contains_key(&e.id) {
                     return Err(CommandError::Duplicate);
                 }
@@ -196,6 +199,9 @@ impl Command {
                 UpdateCategory(std::mem::replace(old, new))
             }
             UpdateElement(new) => {
+                if new.images.iter().any(|h| !s.images.contains_key(h)) {
+                    return Err(CommandError::NoItem);
+                }
                 if !s.categories.contains_key(&new.category) {
                     return Err(CommandError::NoCategory);
                 }
@@ -203,6 +209,9 @@ impl Command {
                 UpdateElement(std::mem::replace(old, new))
             }
             UpdateSheet(new) => {
+                if new.images.iter().any(|h| !s.images.contains_key(h)) {
+                    return Err(CommandError::NoItem);
+                }
                 if new.elements.iter().any(|e| !s.elements.contains_key(e)) {
                     return Err(CommandError::NoElement);
                 }
@@ -210,6 +219,9 @@ impl Command {
                 UpdateSheet(std::mem::replace(old, new))
             }
             InsertSheet(sheet) => {
+                if sheet.images.iter().any(|h| !s.images.contains_key(h)) {
+                    return Err(CommandError::NoItem);
+                }
                 if s.sheets.contains_key(&sheet.id) {
                     return Err(CommandError::Duplicate);
                 }

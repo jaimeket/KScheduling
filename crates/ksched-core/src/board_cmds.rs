@@ -12,7 +12,7 @@ use crate::ids::{
     BannerId, BoardId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId, RedFlagTypeId,
     SubBoardId,
 };
-use crate::model::{RedFlag, RedFlagType, Schedule};
+use crate::model::{Image, RedFlag, RedFlagType, Schedule};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BoardCommand {
@@ -139,6 +139,10 @@ pub enum BoardCommand {
     InsertRedFlag(RedFlag),
     RemoveRedFlag(RedFlagId),
     UpdateRedFlag(RedFlag),
+    /// Stores a picture (by hash). Adding the same picture again changes nothing.
+    InsertImage(Image),
+    /// Removes a picture nobody uses any more.
+    RemoveImage(String),
     SetHolidays(BTreeSet<Date>),
     /// Company move days (`M` in the Day-Out-of-Days).
     SetMoveDays(BTreeSet<Date>),
@@ -579,6 +583,22 @@ impl BoardCommand {
                 }
                 let slot = s.red_flags.get_mut(&flag.id).ok_or(CommandError::NoItem)?;
                 inverse(UpdateRedFlag(std::mem::replace(slot, flag)))
+            }
+            InsertImage(image) => {
+                if s.images.contains_key(&image.hash) {
+                    return Err(CommandError::Duplicate);
+                }
+                let hash = image.hash.clone();
+                s.images.insert(hash.clone(), image);
+                inverse(RemoveImage(hash))
+            }
+            RemoveImage(hash) => {
+                if s.image_in_use(&hash) {
+                    return Err(CommandError::CategoryNotEmpty);
+                }
+                inverse(InsertImage(
+                    s.images.remove(&hash).ok_or(CommandError::NoItem)?,
+                ))
             }
             SetHolidays(days) => inverse(SetHolidays(std::mem::replace(&mut s.holidays, days))),
             InsertLayout { index, layout } => {

@@ -7,6 +7,7 @@ mod dood;
 mod elements;
 mod flags;
 mod oneline;
+mod vertical;
 
 use jiff::civil::Date;
 use ksched_core::design::StripLayout;
@@ -194,6 +195,7 @@ fn header(s: &Schedule, def: &ReportDef, today: Date) -> HeaderInfo {
 pub fn kind_title(kind: ReportKind) -> String {
     match kind {
         ReportKind::OneLine => t!("report_kinds.one_line"),
+        ReportKind::OneLineVertical => t!("report_kinds.one_line_vertical"),
         ReportKind::ShootingSchedule => t!("report_kinds.shooting"),
         ReportKind::Dood => t!("report_kinds.dood"),
         ReportKind::DoodSummary => t!("report_kinds.dood_summary"),
@@ -212,6 +214,7 @@ pub fn build(s: &Schedule, def: &ReportDef, today: Date) -> Result<Document, Rep
     let ctx = Ctx::new(s, def)?;
     let sections = match def.kind {
         ReportKind::OneLine => oneline::build(&ctx, false)?,
+        ReportKind::OneLineVertical => vertical::build(&ctx)?,
         ReportKind::ShootingSchedule => oneline::build(&ctx, true)?,
         ReportKind::Dood => dood::report(&ctx)?,
         ReportKind::DoodSummary => dood::summary(&ctx)?,
@@ -371,6 +374,78 @@ mod tests {
     }
 
     #[test]
+    fn one_line_vertical_keeps_each_cast_member_in_the_same_column() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::OneLineVertical));
+        assert_eq!(d.sections.len(), 2, "cover page and schedule");
+        let cover = &d.sections[0];
+        let text: Vec<String> = cover.rows.iter().map(|r| r.text()).collect();
+        assert!(
+            text[0].starts_with("Cast ID grid — Cast Members"),
+            "{text:?}"
+        );
+        assert!(
+            text.contains(&"1\tANA\t3".to_string()),
+            "ANA is in 3 scenes: {text:?}"
+        );
+        assert!(text.contains(&"3\tCARLA\t2".to_string()));
+
+        let schedule = &d.sections[1];
+        assert!(schedule.landscape);
+        let header: Vec<&str> = schedule.rows[0].lines[0]
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(
+            &header[5..],
+            ["1", "2", "3"],
+            "ANA, BEN and CARLA keep columns 1, 2, 3"
+        );
+        let strips: Vec<&Row> = schedule
+            .rows
+            .iter()
+            .filter(|r| r.lines[0].len() == 8)
+            .skip(1)
+            .collect();
+        let ids = |row: &Row| {
+            row.lines[0][5..]
+                .iter()
+                .map(|c| c.text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(strips[0]), ["1", "2", ""], "scene 1: ANA and BEN");
+        assert_eq!(ids(strips[2]), ["1", "", "3"], "scene 3: ANA and CARLA");
+        assert_eq!(strips[0].fill, Some([0xF2, 0xF2, 0xF2]));
+        // Present cells are white boxes, absent ones are grey, so the grid reads at a glance.
+        assert_eq!(strips[0].lines[0][5].fill, Some([0xFF, 0xFF, 0xFF]));
+        assert_eq!(strips[0].lines[0][7].fill, Some([0xEC, 0xEC, 0xEC]));
+        assert!(
+            schedule
+                .rows
+                .iter()
+                .any(|r| r.text().contains("Shoot Day #1"))
+        );
+    }
+
+    #[test]
+    fn one_line_vertical_limits_the_grid_and_says_so() {
+        let f = production();
+        let mut def = ReportDef::new(ReportKind::OneLineVertical);
+        def.categories = vec![f.history.schedule().categories().nth(6).unwrap().id];
+        let d = doc(&f, &def);
+        assert!(d.sections[0].rows[0].text().contains("Props"));
+        let ids: Vec<&str> = d.sections[1].rows[0].lines[0][5..]
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            ["1"],
+            "only the GUN, numbered 1 since props have no Board IDs"
+        );
+    }
+
+    #[test]
     fn shooting_schedule_lists_the_categories_under_each_strip() {
         let f = production();
         let d = doc(&f, &ReportDef::new(ReportKind::ShootingSchedule));
@@ -527,6 +602,34 @@ mod tests {
     }
 
     #[test]
+    fn the_week_can_start_on_monday() {
+        let f = production();
+        let mut def = ReportDef::new(ReportKind::Calendar);
+        def.week_start = ksched_core::WeekStart::Monday;
+        let d = doc(&f, &def);
+        let header: Vec<&str> = d.sections[0].rows[1].lines[0]
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(header, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+        // Oct 1 2026 is a Thursday: three blank cells first, then the 1st.
+        let first_week = &d.sections[0].rows[2].lines[0];
+        assert_eq!(
+            first_week
+                .iter()
+                .filter(|c| c.fill == Some([0xF2, 0xF2, 0xF2]))
+                .count(),
+            3
+        );
+        assert!(first_week[3].text.starts_with('1'));
+        // Day-Out-of-Days grids start the week on Monday as well.
+        let mut def = ReportDef::new(ReportKind::Dood);
+        def.week_start = ksched_core::WeekStart::Monday;
+        let text = doc(&f, &def).dump();
+        assert!(text.contains("Cast Members: Mon Oct 12"), "{text}");
+    }
+
+    #[test]
     fn element_list_and_detail() {
         let f = production();
         let d = doc(&f, &ReportDef::new(ReportKind::ElementList));
@@ -541,6 +644,65 @@ mod tests {
         assert!(text.contains("Fri Oct 16\t1\t1\tINT KITCHEN"));
         assert!(text.contains("Tue Oct 20\t3\t4\tEXT PLATFORM"));
         assert!(!text.contains("BEN"));
+    }
+
+    /// A tiny valid PNG.
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(w, h, image::Rgb([200, 30, 30]))
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn element_detail_shows_the_elements_picture_and_the_pdf_embeds_it() {
+        use ksched_core::ops::{ImageOwner, add_image};
+        let mut f = production();
+        let picture = ksched_core::Image::new("ana.png", "png", png(120, 160));
+        f.history
+            .execute(add_image(f.history.schedule(), ImageOwner::Element(f.ana), picture).unwrap())
+            .unwrap();
+        let mut def = ReportDef::new(ReportKind::ElementDetail);
+        def.element = Some(f.ana);
+        let d = doc(&f, &def);
+        let heading = d.sections[0]
+            .rows
+            .iter()
+            .find(|r| r.kind == RowKind::Heading)
+            .unwrap();
+        let image = heading.lines[0]
+            .last()
+            .unwrap()
+            .image
+            .as_ref()
+            .expect("a picture in the heading");
+        assert_eq!((image.width, image.height), (120, 160));
+        // Drawn at most 80 pt tall, aspect kept.
+        let (w, h) = image.display_size(500.0);
+        assert!(
+            (h - 80.0).abs() < 0.01 && (w - 60.0).abs() < 0.01,
+            "{w} x {h}"
+        );
+        let pages = paginate(&d, &PageStyle::default());
+        let drawn: Vec<_> = pages[0]
+            .ops
+            .iter()
+            .filter(|o| matches!(o, crate::page::Op::Image { .. }))
+            .collect();
+        assert_eq!(drawn.len(), 1);
+        // The heading row made room for it.
+        assert!(crate::page::row_height(heading, 540.0) > 80.0);
+        // A PDF with a picture is valid and bigger than the same report without it.
+        let with = pdf::write(&pages).unwrap();
+        assert!(lopdf::Document::load_mem(&with).is_ok());
+        let plain = doc(&production(), &{
+            let mut d = ReportDef::new(ReportKind::ElementDetail);
+            d.element = Some(production().ana);
+            d
+        });
+        let without = pdf::write(&paginate(&plain, &PageStyle::default())).unwrap();
+        assert!(with.len() > without.len());
     }
 
     #[test]
@@ -716,7 +878,21 @@ mod samples {
         let Ok(dir) = std::env::var("KSCHED_SAMPLE_DIR") else {
             return;
         };
-        let f = production();
+        let mut f = production();
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(90, 120, |x, y| {
+            image::Rgb([(x * 2) as u8, (y * 2) as u8, 160])
+        })
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+        let picture = ksched_core::Image::new("ana.png", "png", out.into_inner());
+        let add = ksched_core::ops::add_image(
+            f.history.schedule(),
+            ksched_core::ops::ImageOwner::Element(f.ana),
+            picture,
+        )
+        .unwrap();
+        f.history.execute(add).unwrap();
         for kind in ReportKind::ALL {
             let doc = build(
                 f.history.schedule(),

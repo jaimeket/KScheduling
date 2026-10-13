@@ -1,0 +1,22 @@
+[package]
+name = "ksched-screen-images"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Element and scene pictures: the gallery widget and the Images pane."
+
+[dependencies]
+ksched-core.workspace = true
+ksched-io.workspace = true
+ksched-i18n.workspace = true
+ksched-ui.workspace = true
+egui.workspace = true
+rfd.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true

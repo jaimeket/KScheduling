@@ -79,9 +79,24 @@ pub fn field_text(
     }
 }
 
-/// `Fri Oct 16`.
+pub use ksched_core::DateFormat;
+
+thread_local! {
+    static DATE_FORMAT: std::cell::Cell<DateFormat> = const { std::cell::Cell::new(DateFormat::WeekdayMonthDay) };
+}
+
+/// Sets the date format used by [`format_date`] on this thread (the UI thread).
+pub fn set_date_format(format: DateFormat) {
+    DATE_FORMAT.with(|f| f.set(format));
+}
+
+pub fn date_format() -> DateFormat {
+    DATE_FORMAT.with(std::cell::Cell::get)
+}
+
+/// A date in the chosen format (default `Fri Oct 16`).
 pub fn format_date(date: jiff::civil::Date) -> String {
-    date.strftime("%a %b %d").to_string()
+    date_format().format(date)
 }
 
 /// A sheet laid out for a strip: fill colour and the text of every cell.
@@ -285,6 +300,23 @@ mod tests {
             assert_eq!(text, [0x1A, 0x17, 0x1B], "{:?}", rule.fill);
         }
         assert_eq!(text_color_for([0, 0, 0]), [0xFF, 0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn dates_follow_the_chosen_format_on_this_thread() {
+        let d = jiff::civil::date(2026, 10, 16);
+        let was = date_format();
+        for (format, text) in [
+            (DateFormat::WeekdayMonthDay, "Fri Oct 16"),
+            (DateFormat::Iso, "2026-10-16"),
+            (DateFormat::MonthDayYear, "10/16/2026"),
+            (DateFormat::DayMonthYear, "16/10/2026"),
+            (DateFormat::DayMonthNameYear, "16 Oct 2026"),
+        ] {
+            set_date_format(format);
+            assert_eq!(format_date(d), text);
+        }
+        set_date_format(was);
     }
 
     #[test]

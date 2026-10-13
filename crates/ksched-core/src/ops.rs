@@ -6,7 +6,7 @@ use crate::board::{Banner, Board, DayBreak, Event, Item, SubBoard};
 use crate::board_cmds::BoardCommand;
 use crate::command::{Command, CommandError};
 use crate::ids::{BoardId, CategoryId, ElementId, RedFlagTypeId, SheetId, SubBoardId};
-use crate::model::{Element, ElementLink, RedFlag, Schedule, Sheet};
+use crate::model::{Element, ElementLink, Image, RedFlag, Schedule, Sheet};
 
 /// The next whole-number Board ID for a category: one more than the largest numeric ID in use.
 pub fn next_board_number(s: &Schedule, category: CategoryId) -> u64 {
@@ -579,6 +579,77 @@ pub fn remove_link(
     let mut updated = e.clone();
     updated.links.retain(|l| l.target != target);
     Ok(Command::UpdateElement(updated))
+}
+
+/// Which thing a picture belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageOwner {
+    Element(ElementId),
+    Sheet(SheetId),
+}
+
+/// Adds a picture to an element or a sheet (storing it if the schedule does not have it yet).
+pub fn add_image(s: &Schedule, owner: ImageOwner, image: Image) -> Result<Command, CommandError> {
+    let hash = image.hash.clone();
+    let mut commands = Vec::new();
+    if s.image(&hash).is_none() {
+        commands.push(Command::Board(BoardCommand::InsertImage(image)));
+    }
+    match owner {
+        ImageOwner::Element(id) => {
+            let mut e = s.element(id).ok_or(CommandError::NoElement)?.clone();
+            if e.images.contains(&hash) {
+                return Err(CommandError::Duplicate);
+            }
+            e.images.push(hash);
+            commands.push(Command::UpdateElement(e));
+        }
+        ImageOwner::Sheet(id) => {
+            let mut sh = s.sheet(id).ok_or(CommandError::NoSheet)?.clone();
+            if sh.images.contains(&hash) {
+                return Err(CommandError::Duplicate);
+            }
+            sh.images.push(hash);
+            commands.push(Command::UpdateSheet(sh));
+        }
+    }
+    Ok(Command::Compound(commands))
+}
+
+/// Takes a picture off its owner, and out of the schedule if nobody else shows it.
+pub fn remove_image(s: &Schedule, owner: ImageOwner, hash: &str) -> Result<Command, CommandError> {
+    let mut commands = Vec::new();
+    let others = |is_owner: &dyn Fn(&str) -> bool| {
+        s.elements()
+            .any(|e| e.images.iter().any(|h| h == hash) && !is_owner(&format!("e{}", e.id.0)))
+            || s.sheets().any(|sh| {
+                sh.images.iter().any(|h| h == hash) && !is_owner(&format!("s{}", sh.id.0))
+            })
+    };
+    let still_used = match owner {
+        ImageOwner::Element(id) => {
+            let mut e = s.element(id).ok_or(CommandError::NoElement)?.clone();
+            if !e.images.iter().any(|h| h == hash) {
+                return Err(CommandError::NoItem);
+            }
+            e.images.retain(|h| h != hash);
+            commands.push(Command::UpdateElement(e));
+            others(&|key| key == format!("e{}", id.0))
+        }
+        ImageOwner::Sheet(id) => {
+            let mut sh = s.sheet(id).ok_or(CommandError::NoSheet)?.clone();
+            if !sh.images.iter().any(|h| h == hash) {
+                return Err(CommandError::NoItem);
+            }
+            sh.images.retain(|h| h != hash);
+            commands.push(Command::UpdateSheet(sh));
+            others(&|key| key == format!("s{}", id.0))
+        }
+    };
+    if !still_used {
+        commands.push(Command::Board(BoardCommand::RemoveImage(hash.to_string())));
+    }
+    Ok(Command::Compound(commands))
 }
 
 #[cfg(test)]
@@ -1300,6 +1371,63 @@ mod tests {
         );
         h.execute(remove_link(h.schedule(), a, b).unwrap()).unwrap();
         assert!(h.schedule().element(a).unwrap().links.is_empty());
+    }
+
+    #[test]
+    fn pictures_are_stored_once_shared_and_removed_with_their_last_user() {
+        let (mut h, cast) = setup();
+        let (ana, ben) = (add(&mut h, cast, "ANA"), add(&mut h, cast, "BEN"));
+        let image = Image::new("headshot.png", "png", vec![1, 2, 3, 4]);
+        let hash = image.hash.clone();
+        assert_eq!(hash.len(), 64);
+        h.execute(add_image(h.schedule(), ImageOwner::Element(ana), image.clone()).unwrap())
+            .unwrap();
+        h.execute(add_image(h.schedule(), ImageOwner::Element(ben), image.clone()).unwrap())
+            .unwrap();
+        assert_eq!(
+            h.schedule().images().count(),
+            1,
+            "the same bytes are stored once"
+        );
+        assert_eq!(
+            add_image(h.schedule(), ImageOwner::Element(ana), image),
+            Err(CommandError::Duplicate)
+        );
+        h.schedule().check_invariants().unwrap();
+
+        let before = h.schedule().clone();
+        h.execute(remove_image(h.schedule(), ImageOwner::Element(ana), &hash).unwrap())
+            .unwrap();
+        assert_eq!(h.schedule().images().count(), 1, "BEN still shows it");
+        h.execute(remove_image(h.schedule(), ImageOwner::Element(ben), &hash).unwrap())
+            .unwrap();
+        assert_eq!(
+            h.schedule().images().count(),
+            0,
+            "the last user took it away"
+        );
+        h.undo();
+        h.undo();
+        assert_eq!(h.schedule(), &before);
+        // An image still in use cannot be removed directly, and unknown ones cannot be shown.
+        assert!(
+            h.execute(Command::Board(BoardCommand::RemoveImage(hash)))
+                .is_err()
+        );
+        let mut e = h.schedule().element(ana).unwrap().clone();
+        e.images.push("nope".into());
+        assert!(h.execute(Command::UpdateElement(e)).is_err());
+        // Sheets can show pictures too.
+        let id = h.schedule_mut_for_ids().new_sheet_id();
+        h.execute(Command::InsertSheet(Sheet {
+            id,
+            ..Default::default()
+        }))
+        .unwrap();
+        let board_shot = Image::new("board.jpg", "jpg", vec![9, 9]);
+        h.execute(add_image(h.schedule(), ImageOwner::Sheet(id), board_shot).unwrap())
+            .unwrap();
+        assert_eq!(h.schedule().sheet(id).unwrap().images.len(), 1);
     }
 
     #[test]

@@ -264,7 +264,7 @@ impl FindScreen {
                 );
                 ui.checkbox(&mut row.replace, "")
                     .on_hover_text(t!("find_screen.replace_this"));
-                if ui.small_button("✕").clicked() {
+                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
                     remove = Some(i);
                 }
             });

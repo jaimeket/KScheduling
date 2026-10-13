@@ -6,7 +6,7 @@ use ksched_i18n::t;
 
 use super::{BAND, Ctx, date_text};
 use crate::defs::{PageBreak, ReportError};
-use crate::doc::{Align, Row, RowKind, Section};
+use crate::doc::{Align, Cell, CellImage, Row, RowKind, Section};
 
 /// Elements of a category in Board ID order (numbers first), then by name.
 fn elements_of<'a>(ctx: &Ctx<'a>, cat: CategoryId) -> Vec<&'a Element> {
@@ -140,15 +140,29 @@ pub(super) fn detail(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
         } else {
             format!("{}  {}", e.board_id, e.name)
         };
+        let mut heading = vec![
+            ctx.cell(label, 6.0).bold(),
+            ctx.cell(ctx.category_name(e.category), 4.0)
+                .align(Align::Right),
+        ];
+        // The element's first picture, small, at the right of its heading.
+        let picture = e
+            .images
+            .first()
+            .and_then(|h| ctx.s.image(h))
+            .and_then(|i| CellImage::new(&i.hash, i.data.clone(), 80.0));
+        if picture.is_some() {
+            heading.push(
+                Cell::new("", 2.5, ctx.base)
+                    .align(Align::Right)
+                    .with_image(picture),
+            );
+        }
         rows.push(
-            Row::single(vec![
-                ctx.cell(label, 6.0).bold(),
-                ctx.cell(ctx.category_name(e.category), 4.0)
-                    .align(Align::Right),
-            ])
-            .with_fill(BAND)
-            .kind(RowKind::Heading)
-            .keep_with_next(),
+            Row::single(heading)
+                .with_fill(BAND)
+                .kind(RowKind::Heading)
+                .keep_with_next(),
         );
         rows.push(
             Row::single(vec![

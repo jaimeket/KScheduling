@@ -12,6 +12,7 @@ use ksched_core::{
 };
 use ksched_i18n::{t, tr};
 use ksched_screen_flags::FlagsUi;
+use ksched_screen_images::ImagesUi;
 use ksched_ui::{Tokens, fonts};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,6 +32,7 @@ pub struct Elements {
     new_property: String,
     buffers: HashMap<Id, String>,
     flags_ui: FlagsUi,
+    images: ImagesUi,
     link_target: Option<ElementId>,
     link_scope: String,
     link_retroactive: bool,
@@ -48,6 +50,7 @@ impl Default for Elements {
             new_property: String::new(),
             buffers: HashMap::new(),
             flags_ui: FlagsUi::default(),
+            images: ImagesUi::default(),
             link_target: None,
             link_scope: String::new(),
             link_retroactive: true,
@@ -243,7 +246,7 @@ impl Elements {
             ui.horizontal(|ui| {
                 ui.add_space(16.0);
                 ui.label(name);
-                if ui.small_button("✕").clicked() {
+                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
                     remove = Some(i);
                 }
             });
@@ -487,6 +490,19 @@ impl Elements {
         if &updated != e {
             commands.push(Command::UpdateElement(updated));
         }
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(t!("images_ui.images"))
+                .family(fonts::semibold())
+                .color(tokens.accent),
+        );
+        self.images.gallery(
+            ui,
+            tokens,
+            history,
+            ksched_core::ops::ImageOwner::Element(e.id),
+            72.0,
+        );
         self.links_section(ui, tokens, history, e, commands);
         ui.add_space(8.0);
         if ksched_screen_flags::element_flags(ui, tokens, history, e.id) {
@@ -521,7 +537,7 @@ impl Elements {
             };
             ui.horizontal(|ui| {
                 ui.label(format!("{name}  ({scope})"));
-                if ui.small_button("✕").clicked()
+                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked()
                     && let Ok(cmd) = ops::remove_link(s, e.id, link.target)
                 {
                     commands.push(cmd);

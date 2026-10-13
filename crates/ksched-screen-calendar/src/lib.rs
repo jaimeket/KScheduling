@@ -143,6 +143,10 @@ impl CalendarScreen {
         self.today = Some(today);
     }
 
+    pub fn set_week_start(&mut self, day: Weekday) {
+        self.week_start = day;
+    }
+
     pub fn flag_view(&self) -> FlagView {
         self.flag_view
     }
@@ -337,10 +341,13 @@ impl CalendarScreen {
                 ui.colored_label(tokens.danger, t!("breakdown_nav.invalid_value"));
             }
             ui.separator();
-            if ui
-                .button("◀")
-                .on_hover_text(t!("calendar_screen.previous_month"))
-                .clicked()
+            if ksched_ui::widgets::icon_button_enabled(
+                ui,
+                true,
+                "◀",
+                &t!("calendar_screen.previous_month"),
+            )
+            .clicked()
             {
                 self.shift_month(-1);
             }
@@ -349,10 +356,13 @@ impl CalendarScreen {
                 .map(|m| format!("{} {}", month_name(m), m.year()))
                 .unwrap_or_default();
             ui.label(RichText::new(title).family(fonts::semibold()).size(15.0));
-            if ui
-                .button("▶")
-                .on_hover_text(t!("calendar_screen.next_month"))
-                .clicked()
+            if ksched_ui::widgets::icon_button_enabled(
+                ui,
+                true,
+                "▶",
+                &t!("calendar_screen.next_month"),
+            )
+            .clicked()
             {
                 self.shift_month(1);
             }
@@ -1133,11 +1143,11 @@ mod tests {
     fn opens_on_the_start_month_and_navigates() {
         let mut h = harness(with_days());
         assert_eq!(h.state().0.month(), Some(date(2026, 10, 1)));
-        h.get_by_label("▶").click();
+        h.get_by_label("Next month").click();
         h.run_steps(2);
         assert_eq!(h.state().0.month(), Some(date(2026, 11, 1)));
-        h.get_by_label("◀").click();
-        h.get_by_label("◀").click();
+        h.get_by_label("Previous month").click();
+        h.get_by_label("Previous month").click();
         h.run_steps(2);
         assert_eq!(h.state().0.month(), Some(date(2026, 9, 1)));
         h.get_by_label("Today").click();

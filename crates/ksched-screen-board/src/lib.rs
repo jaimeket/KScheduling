@@ -47,6 +47,8 @@ pub struct BoardScreen {
     /// The items being dragged, while the mouse button is down.
     dragging: Vec<Item>,
     dialog: Dialog,
+    /// Selectable items in display order (for keyboard navigation).
+    order: Vec<Item>,
     /// Sheets to mark in red (the matches of Find & Replace).
     highlight: std::collections::HashSet<SheetId>,
     marks: Option<MarkCache>,
@@ -70,6 +72,7 @@ impl Default for BoardScreen {
             scroll_to: None,
             dragging: Vec::new(),
             dialog: Dialog::None,
+            order: Vec::new(),
             highlight: Default::default(),
             marks: None,
             event: None,
@@ -711,17 +714,13 @@ impl BoardScreen {
             .color(tokens.text_dim),
         );
         let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui
-            .button("▲")
-            .on_hover_text(t!("board_screen.previous"))
+        if ksched_ui::widgets::icon_button_enabled(ui, true, "▲", &t!("board_screen.previous"))
             .clicked()
         {
             self.find_at = (self.find_at + hits.len() - 1) % hits.len();
             self.scroll_to = Some(hits[self.find_at]);
         }
-        if ui
-            .button("▼")
-            .on_hover_text(t!("board_screen.next"))
+        if ksched_ui::widgets::icon_button_enabled(ui, true, "▼", &t!("board_screen.next"))
             .clicked()
             || entered
         {
@@ -743,6 +742,7 @@ impl BoardScreen {
         let marks = self.marks.clone().unwrap_or_default();
         let mut acts: Vec<UiAction> = Vec::new();
         let mut origin_out = self.list_origin;
+        let order_out: Vec<Item>;
         {
             let s = history.schedule();
             let board = s.board(board_id)?;
@@ -764,6 +764,7 @@ impl BoardScreen {
                 .filter(|r| !matches!(r.kind, RowKind::ShootDay(_)))
                 .map(|r| r.kind.item())
                 .collect();
+            order_out = order.clone();
             let hits = actions::find_matches(s, board_id, sub_id, &self.find);
             let scroll_to = self.scroll_to.take();
             let mut drop_line: Option<f32> = None;
@@ -962,6 +963,7 @@ impl BoardScreen {
                 });
         }
         self.list_origin = origin_out;
+        self.order = order_out;
         self.keyboard(ui, &mut acts);
         self.apply(history, board_id, sub_id, acts)
     }
@@ -1055,8 +1057,84 @@ impl BoardScreen {
             return;
         }
         use egui::{Key, Modifiers};
+        // Arrow keys, Home and End move the selection; Shift extends it; Enter opens a strip.
+        let step = ui.input_mut(|i| {
+            let shift = Modifiers::SHIFT;
+            let none = Modifiers::NONE;
+            let mut step: Option<(isize, bool)> = None;
+            for (key, delta) in [
+                (Key::ArrowDown, 1),
+                (Key::ArrowUp, -1),
+                (Key::PageDown, 10),
+                (Key::PageUp, -10),
+            ] {
+                if i.consume_key(shift, key) {
+                    step = Some((delta, true));
+                } else if i.consume_key(none, key) {
+                    step = Some((delta, false));
+                }
+            }
+            if i.consume_key(none, Key::Home) {
+                step = Some((isize::MIN, false));
+            }
+            if i.consume_key(none, Key::End) {
+                step = Some((isize::MAX, false));
+            }
+            step
+        });
+        if let Some((delta, extend)) = step
+            && !self.order.is_empty()
+        {
+            let last = self.order.len() as isize - 1;
+            let at = self
+                .selected
+                .last()
+                .and_then(|s| self.order.iter().position(|o| o == s))
+                .map(|p| p as isize);
+            let target = match (at, delta) {
+                (_, isize::MIN) => 0,
+                (_, isize::MAX) => last,
+                (Some(p), d) => (p + d).clamp(0, last),
+                (None, d) => {
+                    if d > 0 {
+                        0
+                    } else {
+                        last
+                    }
+                }
+            };
+            let item = self.order[target as usize];
+            let anchor = if extend {
+                self.anchor.or(Some(item))
+            } else {
+                Some(item)
+            };
+            let items = match (
+                extend,
+                anchor.and_then(|a| self.order.iter().position(|o| *o == a)),
+            ) {
+                (true, Some(a)) => {
+                    let (lo, hi) = (a.min(target as usize), a.max(target as usize));
+                    self.order[lo..=hi].to_vec()
+                }
+                _ => vec![item],
+            };
+            acts.push(UiAction::Select { items, anchor });
+            self.scroll_to = Some(item);
+        }
         ui.input_mut(|i| {
             let cmd = Modifiers::COMMAND;
+            if i.consume_key(Modifiers::NONE, Key::Escape) {
+                acts.push(UiAction::Select {
+                    items: Vec::new(),
+                    anchor: None,
+                });
+            }
+            if i.consume_key(Modifiers::NONE, Key::Enter)
+                && let [Item::Strip(id)] = self.selected.as_slice()
+            {
+                acts.push(UiAction::Open(*id));
+            }
             if i.consume_key(cmd, Key::X) {
                 acts.push(UiAction::Cut);
             }
@@ -1613,6 +1691,42 @@ mod tests {
         h.run_steps(3);
         assert_eq!(h.state().1.schedule().sheets().count(), 2);
         h.state().1.schedule().check_invariants().unwrap();
+    }
+
+    #[test]
+    fn arrow_keys_move_and_extend_the_selection_and_enter_opens_the_strip() {
+        let mut h = harness(with_strips(5));
+        let all = items(&h);
+        click_row(&mut h, 1, Modifiers::NONE);
+        assert_eq!(h.state().0.selected(), [all[1]]);
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(2);
+        assert_eq!(h.state().0.selected(), [all[2]]);
+        h.key_press(egui::Key::ArrowUp);
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(2);
+        assert_eq!(h.state().0.selected(), [all[0]]);
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(2);
+        assert_eq!(h.state().0.selected(), [all[0]], "stays at the top");
+        h.key_press(egui::Key::End);
+        h.run_steps(2);
+        assert_eq!(h.state().0.selected(), [all[4]]);
+        h.key_press(egui::Key::Home);
+        h.run_steps(2);
+        assert_eq!(h.state().0.selected(), [all[0]]);
+        // Shift extends from where the selection started.
+        h.key_press_modifiers(Modifiers::SHIFT, egui::Key::ArrowDown);
+        h.key_press_modifiers(Modifiers::SHIFT, egui::Key::ArrowDown);
+        h.run_steps(2);
+        assert_eq!(h.state().0.selected(), [all[0], all[1], all[2]]);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        assert!(h.state().0.selected().is_empty());
+        // With nothing selected, Down starts at the first strip.
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(2);
+        assert_eq!(h.state().0.selected(), [all[0]]);
     }
 
     #[test]

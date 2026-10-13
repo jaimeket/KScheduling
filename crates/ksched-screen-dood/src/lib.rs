@@ -159,6 +159,10 @@ impl DoodScreen {
         self.marks = marks;
     }
 
+    pub fn set_week_start(&mut self, day: Weekday) {
+        self.week_start = day;
+    }
+
     pub fn is_horizontal(&self) -> bool {
         self.horizontal
     }

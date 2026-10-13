@@ -1,0 +1,21 @@
+[package]
+name = "ksched-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Sample and large productions for tests and performance checks."
+
+[dependencies]
+ksched-core.workspace = true
+jiff.workspace = true
+
+[dev-dependencies]
+ksched-engine.workspace = true
+ksched-layout.workspace = true
+ksched-report.workspace = true
+ksched-io.workspace = true
+
+[lints]
+workspace = true

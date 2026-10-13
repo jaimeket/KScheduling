@@ -78,6 +78,15 @@ pub enum Op {
         italic: bool,
         color: Rgb,
     },
+    /// A PNG or JPEG drawn in the box.
+    Image {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        key: String,
+        data: std::sync::Arc<Vec<u8>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,6 +139,19 @@ fn cell_lines(cell: &Cell, width: f32) -> Vec<String> {
     }
 }
 
+/// The height of a cell's content: its text, then its picture below.
+fn cell_height(cell: &Cell, width: f32) -> f32 {
+    let text = if cell.text.is_empty() && cell.image.is_some() {
+        0.0
+    } else {
+        cell_lines(cell, width).len() as f32 * cell.size * LINE_FACTOR
+    };
+    let picture = cell.image.as_ref().map_or(0.0, |i| {
+        i.display_size((width - 2.0 * PAD_X).max(4.0)).1 + 2.0
+    });
+    text + picture
+}
+
 /// Widths of the cells of a line within `total`.
 fn cell_widths(line: &[Cell], total: f32) -> Vec<f32> {
     let sum: f32 = line.iter().map(|c| c.weight).sum::<f32>().max(0.0001);
@@ -145,7 +167,7 @@ pub fn row_height(row: &Row, total: f32) -> f32 {
             let tallest = line
                 .iter()
                 .zip(&widths)
-                .map(|(c, w)| cell_lines(c, *w).len() as f32 * c.size * LINE_FACTOR)
+                .map(|(c, w)| cell_height(c, *w))
                 .fold(0.0, f32::max);
             tallest.max(8.0) + 2.0 * PAD_Y
         })
@@ -169,7 +191,7 @@ fn draw_row(ops: &mut Vec<Op>, row: &Row, x0: f32, y0: f32, total: f32, style: &
         let line_h = line
             .iter()
             .zip(&widths)
-            .map(|(c, w)| cell_lines(c, *w).len() as f32 * c.size * LINE_FACTOR)
+            .map(|(c, w)| cell_height(c, *w))
             .fold(0.0, f32::max)
             .max(8.0)
             + 2.0 * PAD_Y;
@@ -208,6 +230,27 @@ fn draw_row(ops: &mut Vec<Op>, row: &Row, x0: f32, y0: f32, total: f32, style: &
                     bold: cell.bold,
                     italic: cell.italic,
                     color,
+                });
+            }
+            if let Some(img) = &cell.image {
+                let text_h = if cell.text.is_empty() {
+                    0.0
+                } else {
+                    cell_lines(cell, *w).len() as f32 * cell.size * LINE_FACTOR
+                };
+                let (iw, ih) = img.display_size((w - 2.0 * PAD_X).max(4.0));
+                let ix = match cell.align {
+                    Align::Left => x + PAD_X,
+                    Align::Center => x + (w - iw) / 2.0,
+                    Align::Right => x + w - PAD_X - iw,
+                };
+                ops.push(Op::Image {
+                    x: ix,
+                    y: y + PAD_Y + text_h,
+                    w: iw,
+                    h: ih,
+                    key: img.key.clone(),
+                    data: img.data.clone(),
                 });
             }
             if style.lines == LineMode::Grid {

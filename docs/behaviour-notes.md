@@ -84,3 +84,19 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Split screen | The View menu puts a second pane on the right: Board, Breakdown, Calendar, or Advanced Find & Replace. Matching sheets are marked in red on the Board. Dragging strips between two Board panes of the same Board moves them (a Board's strips cannot move between Boards); dropping a strip on a shoot day in the Calendar moves it into that day. Images panes come with M7. | partial |
 | Icons | Conflict (amber triangle) and red flag (circle in the flag's colour) on strips, with a per-layout switch in the Strip Designer; on Calendar days; as corner marks on DOOD cells. The flyout button in the menu bar counts conflicts plus red flag hits and jumps to the strip. | by design |
 | Not built yet | A "DOOD red flag" that is created from the Day-Out-of-Days automatically, drag between Board panes of *different* Boards (impossible by the data model), conflict resolution (alert only, as in the manual). | gap |
+
+## M7: Interchange, images, preferences, polish
+
+| Area | Choice | Status |
+|---|---|---|
+| `.sex` import | **Scenes and cast only.** A `.sex` file is read as Final Draft XML. Its tags are *not* imported: no Tagger sample was available, so their structure is unknown. When the file has `Tag...` elements the import says so ("tagged elements were found but are not imported yet"). A file that is not UTF-8 XML is refused. | needs a sample |
+| `.fdx` `Length` | Still read as pages in eighths; unchecked against a real export. | unverified |
+| Layout files | `.kslayout` holds a strip layout with categories by built-in key or name. Importing into another schedule matches them again; a missing category leaves its cell empty and is listed. Strip colours are not in the file. | by design |
+| Report settings | `.ksreport` holds the report's look and dates (no Board, Sub-Board or element) and its categories by name. | by design |
+| Images | PNG and JPEG, up to 25 MB, stored once by content hash inside the `.ksched` ZIP (`images/<hash>.<ext>`), shown on elements and sheets. A picture whose bytes are missing or damaged stays listed and shows a placeholder, and the file still opens. Templates drop pictures. | by design |
+| Pictures in reports | Element Detail shows the element's first picture in its heading (at most 80 pt tall). Other reports and Excel have no pictures yet. | partial |
+| One-line Vertical | A cover page lists the cast IDs; the schedule has one column per ID (at most 36), a white box with the ID where the person is in the scene, grey where not. The grid category is the first chosen one (default: Cast Members). IDs are the Board IDs, or the column number when an element has none. | unverified |
+| Preferences | Language, week start (Sunday, Monday, Saturday), date format, show-keys mode and "Reload translations", saved in the user's config folder. Translation files are found in `<config>/KScheduling/locales`, next to the program, or in `./locales`. Not covered: shortcut display style. | partial |
+| Keyboard | Board: arrows, Home, End and Page keys move the selection (Shift extends), Enter opens a strip, Esc clears. Cmd/Ctrl+1 to 6 switch tabs. Icon-only buttons have accessible names. | by design |
+| Performance | Measured on a 600-scene feature and a 10 x 60 series: every screen under 6 ms a frame, a 600-page PDF in 140 ms, in a debug build (`crates/ksched-testkit/tests/perf.rs`, `apps/kscheduling/tests/perf_ui.rs`). | measured |
+| Command line | `ksched-cli validate`, `import` (scripts, optionally from a template) and `report` (PDF or Excel). | by design |

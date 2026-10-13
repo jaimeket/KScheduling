@@ -25,7 +25,12 @@ pub use ids::{
     RedFlagTypeId, SheetId, SubBoardId,
 };
 pub use model::{
-    BUILTIN_CATEGORIES, Category, Element, ElementLink, EpisodeScope, ProductionInfo, RedFlag,
-    RedFlagType, Schedule, Sheet,
+    BUILTIN_CATEGORIES, Category, Element, ElementLink, EpisodeScope, Image, ProductionInfo,
+    RedFlag, RedFlagType, Schedule, Sheet,
 };
-pub use values::{ClockTime, PageCount, ScreenTime, ValueError};
+pub use values::{ClockTime, DateFormat, PageCount, ScreenTime, ValueError, WeekStart};
+
+/// An image for tests and generators.
+pub fn schedule_image(name: &str, ext: &str, data: Vec<u8>) -> Image {
+    Image::new(name, ext, data)
+}

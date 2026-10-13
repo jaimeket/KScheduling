@@ -11,6 +11,10 @@ description = "KScheduling app shell pieces: theme tokens, fonts, brand artwork,
 ksched-i18n.workspace = true
 egui.workspace = true
 resvg.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
 
 [lints]
 workspace = true

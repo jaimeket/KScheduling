@@ -2,7 +2,7 @@
 //! can be saved with the schedule or shared as a `.ksreport` file.
 
 use jiff::civil::Date;
-use ksched_core::{BoardId, CategoryId, ElementId, Item, SubBoardId};
+use ksched_core::{BoardId, CategoryId, ElementId, Item, SubBoardId, WeekStart};
 use serde::{Deserialize, Serialize};
 
 use crate::page::PageStyle;
@@ -10,6 +10,7 @@ use crate::page::PageStyle;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReportKind {
     OneLine,
+    OneLineVertical,
     ShootingSchedule,
     Dood,
     DoodSummary,
@@ -23,8 +24,9 @@ pub enum ReportKind {
 }
 
 impl ReportKind {
-    pub const ALL: [ReportKind; 11] = [
+    pub const ALL: [ReportKind; 12] = [
         ReportKind::OneLine,
+        ReportKind::OneLineVertical,
         ReportKind::ShootingSchedule,
         ReportKind::Dood,
         ReportKind::DoodSummary,
@@ -127,6 +129,9 @@ pub struct ReportDef {
     pub show_banners: bool,
     pub show_shoot_days: bool,
     pub header: HeaderOptions,
+    /// The first day of the week in the Calendar Report and the Day-Out-of-Days.
+    #[serde(default)]
+    pub week_start: WeekStart,
 }
 
 impl ReportDef {
@@ -148,7 +153,61 @@ impl ReportDef {
             show_banners: true,
             show_shoot_days: true,
             header: HeaderOptions::default(),
+            week_start: WeekStart::Sunday,
         }
+    }
+}
+
+/// The settings of a report that mean the same in any schedule (no Board, Sub-Board, element or
+/// category IDs): what a `.ksreport` file holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReportSettings {
+    pub kind: ReportKind,
+    pub from: Option<Date>,
+    pub to: Option<Date>,
+    pub font: ReportFont,
+    pub page: PageStyle,
+    pub page_break: PageBreak,
+    pub group_by: GroupBy,
+    pub quantity: QuantityMode,
+    pub show_banners: bool,
+    pub show_shoot_days: bool,
+    pub header: HeaderOptions,
+    pub week_start: WeekStart,
+}
+
+impl ReportSettings {
+    pub fn of(def: &ReportDef) -> Self {
+        ReportSettings {
+            kind: def.kind,
+            from: def.from,
+            to: def.to,
+            font: def.font,
+            page: def.page,
+            page_break: def.page_break,
+            group_by: def.group_by,
+            quantity: def.quantity,
+            show_banners: def.show_banners,
+            show_shoot_days: def.show_shoot_days,
+            header: def.header,
+            week_start: def.week_start,
+        }
+    }
+
+    /// Puts these settings into `def`, leaving its Board, Sub-Boards and element as they are.
+    pub fn apply(&self, def: &mut ReportDef) {
+        def.kind = self.kind;
+        def.from = self.from;
+        def.to = self.to;
+        def.font = self.font;
+        def.page = self.page;
+        def.page_break = self.page_break;
+        def.group_by = self.group_by;
+        def.quantity = self.quantity;
+        def.show_banners = self.show_banners;
+        def.show_shoot_days = self.show_shoot_days;
+        def.header = self.header;
+        def.week_start = self.week_start;
     }
 }
 
@@ -176,6 +235,32 @@ impl ReportError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_carry_no_ids_and_apply_back() {
+        let mut def = ReportDef::new(ReportKind::Dood);
+        def.board = Some(BoardId(5));
+        def.font = ReportFont::Large;
+        def.week_start = WeekStart::Monday;
+        let settings = ReportSettings::of(&def);
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(
+            !json.contains("board") && !json.contains("subs") && !json.contains("element"),
+            "{json}"
+        );
+        let mut other = ReportDef::new(ReportKind::OneLine);
+        other.board = Some(BoardId(9));
+        settings.apply(&mut other);
+        assert_eq!(
+            (other.kind, other.font, other.week_start, other.board),
+            (
+                ReportKind::Dood,
+                ReportFont::Large,
+                WeekStart::Monday,
+                Some(BoardId(9))
+            )
+        );
+    }
 
     #[test]
     fn a_definition_round_trips_through_json() {

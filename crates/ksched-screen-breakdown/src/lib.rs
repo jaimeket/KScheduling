@@ -14,6 +14,7 @@ use ksched_core::{
     BoardId, Category, CategoryId, ElementId, History, Item, Sheet, SheetId, SubBoardId, ops,
 };
 use ksched_i18n::{t, tr};
+use ksched_screen_images::ImagesUi;
 use ksched_ui::{Tokens, fonts};
 
 pub use fields::{HeaderField, move_item};
@@ -36,6 +37,7 @@ pub struct Breakdown {
     hide_empty: bool,
     header_order: Vec<HeaderField>,
     panel_order: Vec<CategoryId>,
+    images: ImagesUi,
 }
 
 impl Default for Breakdown {
@@ -51,6 +53,7 @@ impl Default for Breakdown {
             hide_empty: false,
             header_order: HeaderField::ALL.to_vec(),
             panel_order: Vec::new(),
+            images: ImagesUi::default(),
         }
     }
 }
@@ -263,6 +266,25 @@ impl Breakdown {
             _ => {
                 let _ = history.execute(Command::Compound(commands));
             }
+        }
+
+        // Pictures of the scene. They are added after the edits above, so a stale copy of the
+        // sheet can never overwrite them.
+        if history.schedule().sheet(id).is_some() {
+            ui.add_space(12.0);
+            ui.separator();
+            ui.label(
+                RichText::new(t!("images_ui.images"))
+                    .family(fonts::semibold())
+                    .color(tokens.accent),
+            );
+            self.images.gallery(
+                ui,
+                tokens,
+                history,
+                ksched_core::ops::ImageOwner::Sheet(id),
+                90.0,
+            );
         }
     }
 

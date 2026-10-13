@@ -2,9 +2,12 @@
 
 pub mod brand;
 pub mod fonts;
+pub mod images;
 pub mod shell;
 pub mod theme;
+pub mod widgets;
 
 pub use brand::BrandTextures;
+pub use images::ImageCache;
 pub use shell::{HeaderAction, Tab};
 pub use theme::Tokens;

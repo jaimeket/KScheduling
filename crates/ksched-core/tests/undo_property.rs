@@ -44,6 +44,8 @@ enum Op {
     AddLink(usize, usize, bool),
     RemoveLink(usize, usize),
     AttachLinked(usize, usize),
+    AddImage(bool, usize, u8),
+    RemoveImage(bool, usize, usize),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -85,6 +87,10 @@ fn op() -> impl Strategy<Value = Op> {
         (0..50usize, 0..50usize, any::<bool>()).prop_map(|(a, b, r)| Op::AddLink(a, b, r)),
         (0..50usize, 0..50usize).prop_map(|(a, b)| Op::RemoveLink(a, b)),
         (0..50usize, 0..50usize).prop_map(|(s, e)| Op::AttachLinked(s, e)),
+        (any::<bool>(), 0..50usize, 0..4u8)
+            .prop_map(|(on_sheet, o, b)| Op::AddImage(on_sheet, o, b)),
+        (any::<bool>(), 0..50usize, 0..4usize)
+            .prop_map(|(on_sheet, o, i)| Op::RemoveImage(on_sheet, o, i)),
     ]
 }
 
@@ -388,6 +394,31 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
         }
         Op::AttachLinked(sh, e) => {
             ops::attach_element(h.schedule(), pick(&sheets, *sh)?, pick(&els, *e)?).ok()?
+        }
+        Op::AddImage(on_sheet, o, b) => {
+            let image = ksched_core::schedule_image("p.png", "png", vec![*b; 3]);
+            let owner = if *on_sheet {
+                ops::ImageOwner::Sheet(pick(&sheets, *o)?)
+            } else {
+                ops::ImageOwner::Element(pick(&els, *o)?)
+            };
+            ops::add_image(h.schedule(), owner, image).ok()?
+        }
+        Op::RemoveImage(on_sheet, o, i) => {
+            let (owner, shown) = if *on_sheet {
+                let id = pick(&sheets, *o)?;
+                (
+                    ops::ImageOwner::Sheet(id),
+                    h.schedule().sheet(id)?.images.clone(),
+                )
+            } else {
+                let id = pick(&els, *o)?;
+                (
+                    ops::ImageOwner::Element(id),
+                    h.schedule().element(id)?.images.clone(),
+                )
+            };
+            ops::remove_image(h.schedule(), owner, &pick(&shown, *i)?).ok()?
         }
         Op::ToggleLock(i) => {
             let mut e = h.schedule().element(pick(&els, *i)?)?.clone();

@@ -50,7 +50,10 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
     let mut sections = Vec::new();
     let mut month = first_month;
     while month <= last_month && sections.len() < 36 {
-        let lead = i64::from(month.weekday().to_sunday_zero_offset());
+        let first_day = ctx.def.week_start.weekday();
+        let lead = i64::from(
+            (month.weekday().to_monday_zero_offset() + 7 - first_day.to_monday_zero_offset()) % 7,
+        );
         let weeks = ((lead + i64::from(month.days_in_month()) + 6) / 7) as usize;
         let grid_start = month.checked_sub(lead.days()).unwrap_or(month);
         let title = format!(
@@ -60,7 +63,9 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
         );
         let mut rows =
             vec![Row::single(vec![ctx.cell(title.clone(), 1.0).bold()]).kind(RowKind::Heading)];
-        let names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+        let monday_first = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+        let shift = first_day.to_monday_zero_offset() as usize;
+        let names: Vec<&str> = (0..7).map(|i| monday_first[(shift + i) % 7]).collect();
         rows.push(
             Row::single(
                 names

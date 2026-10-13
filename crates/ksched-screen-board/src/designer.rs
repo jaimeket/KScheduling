@@ -23,6 +23,8 @@ pub struct DesignerState {
     colors: Vec<ColorRule>,
     saved_colors: Vec<ColorRule>,
     tab: Tab,
+    /// The result of the last import or export, shown under the buttons.
+    message: String,
 }
 
 impl DesignerState {
@@ -39,6 +41,7 @@ impl DesignerState {
             colors: s.color_rules().to_vec(),
             saved_colors: s.color_rules().to_vec(),
             tab: Tab::Layout,
+            message: String::new(),
         }
     }
 
@@ -62,6 +65,78 @@ impl DesignerState {
         if !commands.is_empty() && history.execute(Command::Compound(commands)).is_ok() {
             self.saved = self.layout.clone();
             self.saved_colors = self.colors.clone();
+        }
+    }
+
+    /// Saves the layout being edited as a `.kslayout` file.
+    fn export(&mut self, s: &Schedule) {
+        let picked = rfd::FileDialog::new()
+            .add_filter(
+                t!("files_ui.layout_filter"),
+                &[ksched_io::portable::LAYOUT_EXT],
+            )
+            .set_file_name(format!(
+                "{}.{}",
+                self.layout.name,
+                ksched_io::portable::LAYOUT_EXT
+            ))
+            .save_file();
+        let Some(path) = picked else { return };
+        self.message = match ksched_io::portable::export_layout(s, &self.layout)
+            .map_err(|e| e.to_string())
+            .and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string()))
+        {
+            Ok(()) => t!(
+                "files_ui.layout_exported",
+                name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ),
+            Err(e) => t!("file_actions.error", message = e),
+        };
+    }
+
+    /// Adds the layout of a `.kslayout` file to the schedule and opens it here.
+    fn import(&mut self, history: &mut History) {
+        let picked = rfd::FileDialog::new()
+            .add_filter(
+                t!("files_ui.layout_filter"),
+                &[ksched_io::portable::LAYOUT_EXT],
+            )
+            .pick_file();
+        let Some(path) = picked else { return };
+        self.message = match std::fs::read(&path).map_err(|e| e.to_string()) {
+            Ok(bytes) => self.add_imported(history, &bytes),
+            Err(e) => t!("file_actions.error", message = e),
+        };
+    }
+
+    /// Inserts a layout from file bytes (used by [`Self::import`]; tested without a dialog).
+    fn add_imported(&mut self, history: &mut History, bytes: &[u8]) -> String {
+        let id = history.schedule_mut_for_ids().new_layout_id();
+        match ksched_io::portable::import_layout(history.schedule(), bytes, id) {
+            Ok(imported) => {
+                let name = imported.layout.name.clone();
+                let index = history.schedule().layouts().len();
+                if let Err(e) = history.execute(Command::Board(BoardCommand::InsertLayout {
+                    index,
+                    layout: imported.layout,
+                })) {
+                    return t!("file_actions.error", message = e);
+                }
+                self.load(history.schedule(), id);
+                let mut text = t!("files_ui.layout_imported", name = name);
+                if !imported.missing.is_empty() {
+                    text.push(' ');
+                    text.push_str(&t!(
+                        "files_ui.missing_categories",
+                        names = imported.missing.join(", ")
+                    ));
+                }
+                text
+            }
+            Err(e) => t!("file_actions.error", message = e),
         }
     }
 
@@ -117,6 +192,9 @@ pub fn show(
                     Tab::Colors => colors_tab(state, ui, tokens),
                 });
             ui.separator();
+            if !state.message.is_empty() {
+                ui.label(RichText::new(&state.message).color(tokens.text_dim));
+            }
             preview(state, ui, tokens, history.schedule());
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -194,6 +272,12 @@ fn top(state: &mut DesignerState, ui: &mut egui::Ui, history: &mut History) {
             {
                 state.load(history.schedule(), id);
             }
+        }
+        if ui.button(t!("files_ui.export_layout")).clicked() {
+            state.export(history.schedule());
+        }
+        if ui.button(t!("files_ui.import_layout")).clicked() {
+            state.import(history);
         }
         let deletable = layouts.len() > 1
             && !history
@@ -295,19 +379,27 @@ fn layout_tab(state: &mut DesignerState, ui: &mut egui::Ui, s: &Schedule) {
                             ui.selectable_value(&mut cell.size, z, size_name(z));
                         }
                     });
-                if ui
-                    .add_enabled(c > 0, egui::Button::new("◀").small())
-                    .clicked()
+                if ksched_ui::widgets::icon_button_enabled(
+                    ui,
+                    c > 0,
+                    "◀",
+                    &t!("board_screen.move_left"),
+                )
+                .clicked()
                 {
                     left = Some(c);
                 }
-                if ui
-                    .add_enabled(c + 1 < count, egui::Button::new("▶").small())
-                    .clicked()
+                if ksched_ui::widgets::icon_button_enabled(
+                    ui,
+                    c + 1 < count,
+                    "▶",
+                    &t!("board_screen.move_right"),
+                )
+                .clicked()
                 {
                     right = Some(c);
                 }
-                if ui.small_button("✕").clicked() {
+                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
                     remove = Some(c);
                 }
             });
@@ -353,19 +445,22 @@ fn colors_tab(state: &mut DesignerState, ui: &mut egui::Ui, tokens: &Tokens) {
             ui.label(t!("designer.rule_tod"));
             optional_text(ui, &mut rule.time_of_day);
             ui.color_edit_button_srgb(&mut rule.fill);
-            if ui
-                .add_enabled(i > 0, egui::Button::new("▲").small())
+            if ksched_ui::widgets::icon_button_enabled(ui, i > 0, "▲", &t!("common.move_up"))
                 .clicked()
             {
                 up = Some(i);
             }
-            if ui
-                .add_enabled(i + 1 < count, egui::Button::new("▼").small())
-                .clicked()
+            if ksched_ui::widgets::icon_button_enabled(
+                ui,
+                i + 1 < count,
+                "▼",
+                &t!("common.move_down"),
+            )
+            .clicked()
             {
                 down = Some(i);
             }
-            if ui.small_button("✕").clicked() {
+            if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
                 remove = Some(i);
             }
         });
@@ -428,4 +523,44 @@ fn preview(state: &DesignerState, ui: &mut egui::Ui, tokens: &Tokens, s: &Schedu
     let (rect, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
     paint::strip(&ui.painter_at(rect), rect, &resolved);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ksched_core::design::default_layout;
+    use ksched_core::{Category, Schedule};
+
+    #[test]
+    fn importing_a_layout_adds_it_selects_it_and_reports_missing_categories() {
+        // A layout written by a schedule that has a "Drones" category.
+        let mut a = History::new(Schedule::with_builtin_categories("A"));
+        let drones = a.schedule_mut_for_ids().new_category_id();
+        a.execute(Command::InsertCategory(Category {
+            id: drones,
+            name: "Drones".into(),
+            ..Default::default()
+        }))
+        .unwrap();
+        let mut layout = default_layout(LayoutId(1), "Drone strip", None);
+        layout.rows[0].push(Cell::new(FieldKind::Element(drones), 20));
+        let bytes = ksched_io::portable::export_layout(a.schedule(), &layout).unwrap();
+
+        let mut b = History::new(Schedule::with_builtin_categories("B"));
+        let first = b.schedule().layouts()[0].id;
+        let mut state = DesignerState::new(b.schedule(), b.schedule().boards()[0].id, first);
+        let message = state.add_imported(&mut b, &bytes);
+        assert!(
+            message.contains("Imported layout Drone strip") && message.contains("Drones"),
+            "{message}"
+        );
+        assert_eq!(b.schedule().layouts().len(), 2);
+        assert_eq!(state.layout.name, "Drone strip");
+        assert_eq!(state.layout.rows[0].last().unwrap().field, FieldKind::Space);
+        assert!(b.undo(), "one undo step");
+        assert_eq!(b.schedule().layouts().len(), 1);
+
+        let bad = state.add_imported(&mut b, b"junk");
+        assert!(bad.starts_with("Error"), "{bad}");
+    }
 }

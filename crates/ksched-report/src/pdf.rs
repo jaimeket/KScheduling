@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use krilla::Document as PdfDocument;
 use krilla::color::rgb;
-use krilla::geom::{PathBuilder, Point, Rect};
+use krilla::geom::{PathBuilder, Point, Rect, Size, Transform};
+use krilla::image::Image;
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, Stroke, StrokeDash};
@@ -90,6 +91,23 @@ pub fn write(pages: &[Page]) -> Result<Vec<u8>, PdfError> {
                         ..Default::default()
                     }));
                     surface.draw_path(&path);
+                }
+                Op::Image {
+                    x, y, w, h, data, ..
+                } => {
+                    let png = data.starts_with(b"\x89PNG");
+                    let bytes: krilla::Data = data.clone().into();
+                    let picture = if png {
+                        Image::from_png(bytes, true)
+                    } else {
+                        Image::from_jpeg(bytes, true)
+                    };
+                    // A picture that cannot be read leaves a gap rather than failing the report.
+                    if let (Ok(picture), Some(size)) = (picture, Size::from_wh(*w, *h)) {
+                        surface.push_transform(&Transform::from_translate(*x, *y));
+                        surface.draw_image(picture, size);
+                        surface.pop();
+                    }
                 }
                 Op::Text {
                     x,

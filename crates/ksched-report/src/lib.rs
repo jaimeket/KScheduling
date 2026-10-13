@@ -12,7 +12,8 @@ pub mod xlsx;
 
 pub use build::{build as build_report, kind_title};
 pub use defs::{
-    GroupBy, HeaderOptions, PageBreak, QuantityMode, ReportDef, ReportError, ReportFont, ReportKind,
+    GroupBy, HeaderOptions, PageBreak, QuantityMode, ReportDef, ReportError, ReportFont,
+    ReportKind, ReportSettings,
 };
 pub use doc::Document;
 pub use page::{LineMode, Page, PageStyle, Paper, paginate};

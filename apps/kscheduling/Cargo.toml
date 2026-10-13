@@ -8,10 +8,12 @@ publish = false
 description = "KScheduling: open-source film and TV production scheduling."
 
 [dependencies]
+jiff.workspace = true
 ksched-i18n.workspace = true
 ksched-ui.workspace = true
 ksched-core.workspace = true
 ksched-io.workspace = true
+ksched-layout.workspace = true
 ksched-screen-breakdown.workspace = true
 ksched-screen-board.workspace = true
 ksched-screen-calendar.workspace = true
@@ -19,6 +21,7 @@ ksched-screen-dood.workspace = true
 ksched-screen-reports.workspace = true
 ksched-screen-flags.workspace = true
 ksched-screen-find.workspace = true
+ksched-screen-images.workspace = true
 ksched-engine.workspace = true
 ksched-screen-elements.workspace = true
 rfd.workspace = true
@@ -36,6 +39,7 @@ name = "kscheduling"
 path = "src/main.rs"
 
 [dev-dependencies]
+ksched-testkit.workspace = true
 jiff.workspace = true
 egui_kittest.workspace = true
 

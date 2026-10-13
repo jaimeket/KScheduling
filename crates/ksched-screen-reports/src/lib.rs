@@ -8,14 +8,16 @@ use std::path::{Path, PathBuf};
 use egui::{Align2, Color32, FontId, Frame, Rect, RichText, Sense, Stroke, vec2};
 use jiff::civil::Date;
 use ksched_core::command::Command;
-use ksched_core::{BoardId, CategoryId, History, Item, ProductionInfo, Schedule, SubBoardId};
+use ksched_core::{
+    BoardId, CategoryId, History, Item, ProductionInfo, Schedule, SubBoardId, WeekStart,
+};
 use ksched_i18n::{t, tr};
 use ksched_report::page::{LineMode, Op, Page, Paper};
 use ksched_report::{
     Document, GroupBy, PageBreak, QuantityMode, ReportDef, ReportError, ReportFont, ReportKind,
-    build_report, kind_title, paginate, pdf, xlsx,
+    ReportSettings, build_report, kind_title, paginate, pdf, xlsx,
 };
-use ksched_ui::{Tokens, fonts};
+use ksched_ui::{ImageCache, Tokens, fonts};
 
 type Built = Result<(Document, Vec<Page>), ReportError>;
 
@@ -41,6 +43,8 @@ pub struct ReportsScreen {
     status: String,
     dialog: Option<ProductionDialog>,
     today: Option<Date>,
+    week_start: WeekStart,
+    pictures: ImageCache,
 }
 
 impl Default for ReportsScreen {
@@ -57,6 +61,8 @@ impl Default for ReportsScreen {
             status: String::new(),
             dialog: None,
             today: None,
+            week_start: WeekStart::Sunday,
+            pictures: ImageCache::default(),
         }
     }
 }
@@ -89,6 +95,10 @@ impl ReportsScreen {
             self.chosen_subs.clear();
         }
         self.selection = current;
+    }
+
+    pub fn set_week_start(&mut self, week_start: WeekStart) {
+        self.week_start = week_start;
     }
 
     pub fn set_today(&mut self, today: Date) {
@@ -129,6 +139,7 @@ impl ReportsScreen {
     /// The definition with the app-wide Board and Sub-Board filled in.
     fn effective(&self, s: &Schedule) -> ReportDef {
         let mut def = self.def.clone();
+        def.week_start = self.week_start;
         if let Some((board, sub)) = self.selection {
             def.board = Some(board);
             let valid: Vec<SubBoardId> = self
@@ -179,6 +190,65 @@ impl ReportsScreen {
         };
         let bytes = xlsx::write(&doc).map_err(|e| e.to_string())?;
         std::fs::write(path, bytes).map_err(|e| e.to_string())
+    }
+
+    /// Writes this report's settings (no Board or element IDs) to a `.ksreport` file.
+    pub fn save_settings_to(&self, s: &Schedule, path: &Path) -> Result<(), String> {
+        let settings = ReportSettings::of(&self.def);
+        let bytes = ksched_io::portable::export_report_settings(s, &settings, &self.def.categories)
+            .map_err(|e| e.to_string())?;
+        std::fs::write(path, bytes).map_err(|e| e.to_string())
+    }
+
+    /// Loads settings from a `.ksreport` file. Returns the names of categories this schedule lacks.
+    pub fn load_settings_from(&mut self, s: &Schedule, path: &Path) -> Result<Vec<String>, String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let imported = ksched_io::portable::import_report_settings::<ReportSettings>(s, &bytes)
+            .map_err(|e| e.to_string())?;
+        imported.settings.apply(&mut self.def);
+        self.def.categories = imported.categories;
+        self.from_text = self.def.from.map(|d| d.to_string()).unwrap_or_default();
+        self.to_text = self.def.to.map(|d| d.to_string()).unwrap_or_default();
+        self.page = 0;
+        Ok(imported.missing)
+    }
+
+    fn do_save_settings(&mut self, s: &Schedule) {
+        let picked = rfd::FileDialog::new()
+            .add_filter(
+                t!("files_ui.settings_filter"),
+                &[ksched_io::portable::REPORT_EXT],
+            )
+            .set_file_name(format!(
+                "{}.{}",
+                kind_title(self.def.kind),
+                ksched_io::portable::REPORT_EXT
+            ))
+            .save_file();
+        if let Some(path) = picked {
+            self.status = match self.save_settings_to(s, &path) {
+                Ok(()) => t!("files_ui.settings_saved", name = file_name(&path)),
+                Err(e) => t!("file_actions.error", message = e),
+            };
+        }
+    }
+
+    fn do_load_settings(&mut self, s: &Schedule) {
+        let picked = rfd::FileDialog::new()
+            .add_filter(
+                t!("files_ui.settings_filter"),
+                &[ksched_io::portable::REPORT_EXT],
+            )
+            .pick_file();
+        if let Some(path) = picked {
+            self.status = match self.load_settings_from(s, &path) {
+                Ok(missing) if missing.is_empty() => {
+                    t!("files_ui.settings_loaded", name = file_name(&path))
+                }
+                Ok(missing) => t!("files_ui.missing_categories", names = missing.join(", ")),
+                Err(e) => t!("file_actions.error", message = e),
+            };
+        }
     }
 
     fn file_stem(&self, history: &History) -> String {
@@ -281,9 +351,13 @@ impl ReportsScreen {
                 self.do_print(history);
             }
             ui.separator();
-            if ui
-                .add_enabled(self.page > 0, egui::Button::new("◀"))
-                .clicked()
+            if ksched_ui::widgets::icon_button_enabled(
+                ui,
+                self.page > 0,
+                "◀",
+                &t!("board_screen.previous"),
+            )
+            .clicked()
             {
                 self.page -= 1;
             }
@@ -292,9 +366,13 @@ impl ReportsScreen {
                 page = self.page + 1,
                 total = pages.max(1)
             ));
-            if ui
-                .add_enabled(self.page + 1 < pages, egui::Button::new("▶"))
-                .clicked()
+            if ksched_ui::widgets::icon_button_enabled(
+                ui,
+                self.page + 1 < pages,
+                "▶",
+                &t!("board_screen.next"),
+            )
+            .clicked()
             {
                 self.page += 1;
             }
@@ -540,6 +618,14 @@ impl ReportsScreen {
             &mut self.def.header.page_numbers,
             t!("reports_screen.show_page_numbers"),
         );
+        ui.horizontal(|ui| {
+            if ui.button(t!("files_ui.save_settings")).clicked() {
+                self.do_save_settings(s);
+            }
+            if ui.button(t!("files_ui.load_settings")).clicked() {
+                self.do_load_settings(s);
+            }
+        });
         if ui.button(t!("reports_screen.production_info")).clicked() {
             self.dialog = Some(ProductionDialog {
                 info: s.production().clone(),
@@ -551,7 +637,7 @@ impl ReportsScreen {
         let page = self.page;
         let result = self.built(history);
         let pages = match result {
-            Ok((_, pages)) => pages,
+            Ok((_, pages)) => pages.clone(),
             Err(e) => {
                 ui.add_space(24.0);
                 ui.horizontal(|ui| {
@@ -561,7 +647,9 @@ impl ReportsScreen {
                 return;
             }
         };
-        let Some(p) = pages.get(page) else { return };
+        let Some(p) = pages.get(page).cloned() else {
+            return;
+        };
         egui::ScrollArea::both()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -572,7 +660,7 @@ impl ReportsScreen {
                 ui.horizontal(|ui| {
                     ui.add_space(((ui.available_width() - size.x) / 2.0).max(12.0));
                     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                    paint_page(&ui.painter_at(rect), rect, p, scale);
+                    paint_page(&ui.painter_at(rect), rect, &p, scale, &mut self.pictures);
                 });
                 ui.add_space(12.0);
             });
@@ -648,7 +736,13 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn paint_page(painter: &egui::Painter, rect: Rect, page: &Page, scale: f32) {
+fn paint_page(
+    painter: &egui::Painter,
+    rect: Rect,
+    page: &Page,
+    scale: f32,
+    pictures: &mut ImageCache,
+) {
     painter.rect_filled(rect, 0.0, Color32::WHITE);
     painter.rect_stroke(
         rect,
@@ -683,6 +777,30 @@ fn paint_page(painter: &egui::Painter, rect: Rect, page: &Page, scale: f32) {
                     painter.extend(shapes);
                 } else {
                     painter.line_segment([to(*x1, *y1), to(*x2, *y2)], stroke);
+                }
+            }
+            Op::Image {
+                x,
+                y,
+                w,
+                h,
+                key,
+                data,
+            } => {
+                let at = Rect::from_min_size(to(*x, *y), vec2(w * scale, h * scale));
+                match pictures.texture(painter.ctx(), key, data) {
+                    Some(tex) => {
+                        let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                        painter.image(tex.id(), at, whole, Color32::WHITE);
+                    }
+                    None => {
+                        painter.rect_stroke(
+                            at,
+                            0.0,
+                            Stroke::new(1.0, Color32::from_gray(160)),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
             }
             Op::Text {
@@ -896,6 +1014,51 @@ mod tests {
         );
         assert!(history.undo());
         assert_eq!(history.schedule().production().title, "");
+    }
+
+    #[test]
+    fn settings_files_keep_the_look_but_not_the_board_and_report_missing_categories() {
+        let mut h = harness(production());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dood.ksreport");
+        {
+            let (screen, history, _) = h.state_mut();
+            screen.def.kind = ReportKind::Dood;
+            screen.def.font = ReportFont::Large;
+            screen.def.page.paper = Paper::A4;
+            screen.def.from = Some(date(2026, 10, 16));
+            screen.def.categories = vec![history.schedule().categories().next().unwrap().id];
+            screen.save_settings_to(history.schedule(), &path).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains("report-settings") && !text.contains("board"),
+                "{text}"
+            );
+        }
+        // Another schedule, another screen: the settings come back and the Board stays its own.
+        let other = production();
+        let mut screen = ReportsScreen::default();
+        screen.set_current(
+            other
+                .schedule()
+                .boards()
+                .first()
+                .map(|b| (b.id, b.sub_boards[0].id)),
+        );
+        let missing = screen.load_settings_from(other.schedule(), &path).unwrap();
+        assert!(missing.is_empty());
+        assert_eq!(
+            (screen.kind(), screen.def.font, screen.def.page.paper),
+            (ReportKind::Dood, ReportFont::Large, Paper::A4)
+        );
+        assert_eq!(screen.def.from, Some(date(2026, 10, 16)));
+        assert_eq!(screen.from_text, "2026-10-16");
+        assert_eq!(screen.def.categories.len(), 1);
+        assert!(
+            screen
+                .load_settings_from(other.schedule(), &dir.path().join("missing.ksreport"))
+                .is_err()
+        );
     }
 
     #[test]

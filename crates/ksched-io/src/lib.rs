@@ -18,11 +18,20 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 /// The newest format this build reads and the one it writes.
 pub mod fdx;
+pub mod images;
+pub mod portable;
+pub mod prefs;
+pub mod script;
 
 pub const FORMAT_VERSION: u32 = 1;
 
 pub const SCHEDULE_EXT: &str = "ksched";
 pub const TEMPLATE_EXT: &str = "kstemplate";
+
+/// The ZIP entry of a picture.
+fn image_entry(image: &ksched_core::Image) -> String {
+    format!("images/{}.{}", image.hash, image.ext)
+}
 
 const META: &str = "meta.json";
 const SCHEDULE: &str = "schedule.json";
@@ -35,6 +44,8 @@ pub enum IoError {
     Zip(#[from] zip::result::ZipError),
     #[error("corrupt file contents: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("picture: {0}")]
+    Image(String),
     #[error(
         "this file was made by a newer KScheduling (format {found}, this app reads up to {FORMAT_VERSION})"
     )]
@@ -59,6 +70,12 @@ pub fn to_bytes(schedule: &Schedule) -> Result<Vec<u8>, IoError> {
     zip.write_all(&to_pretty_json(&meta)?)?;
     zip.start_file(SCHEDULE, options)?;
     zip.write_all(&to_pretty_json(schedule)?)?;
+    // Pictures go in as they are (they are compressed already), named by content.
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for image in schedule.images() {
+        zip.start_file(image_entry(image), stored)?;
+        zip.write_all(&image.data)?;
+    }
     Ok(zip.finish()?.into_inner())
 }
 
@@ -78,7 +95,18 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Schedule, IoError> {
         });
     }
     // Migrations from older versions go here, keyed on `meta.format_version`.
-    Ok(serde_json::from_slice(&read_entry(&mut zip, SCHEDULE)?)?)
+    let mut schedule: Schedule = serde_json::from_slice(&read_entry(&mut zip, SCHEDULE)?)?;
+    let hashes: Vec<ksched_core::Image> = schedule.images().cloned().collect();
+    for image in hashes {
+        // A picture whose bytes are missing or damaged stays listed, with no data: the schedule
+        // still opens and the screens show a placeholder.
+        if let Ok(data) = read_entry(&mut zip, &image_entry(&image))
+            && blake3::hash(&data).to_hex().as_str() == image.hash
+        {
+            schedule.restore_image_data(&image.hash, data);
+        }
+    }
+    Ok(schedule)
 }
 
 fn read_entry<R: Read + std::io::Seek>(
@@ -157,6 +185,8 @@ pub fn backup(file: &Path, backup_dir: &Path, stamp: u64, keep: usize) -> Result
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
     use ksched_core::command::Command;
     use ksched_core::{Element, History, PageCount, Sheet};
@@ -196,6 +226,69 @@ mod tests {
         save(&b, &loaded).unwrap();
         assert_eq!(fs::read(&a).unwrap(), fs::read(&b).unwrap());
         assert!(!dir.path().join("a.ksched.tmp").exists());
+    }
+
+    #[test]
+    fn pictures_travel_inside_the_file_and_survive_a_round_trip() {
+        use ksched_core::ops::{ImageOwner, add_image};
+        let mut h = History::new(Schedule::with_builtin_categories("P"));
+        let cast = h.schedule().categories().next().unwrap().id;
+        let e = ksched_core::ops::new_element(h.schedule_mut_for_ids(), cast, "ANA", None).unwrap();
+        let ana = e.id;
+        h.execute(Command::InsertElement(e)).unwrap();
+        let png = images::from_bytes("ana.png", images::test_png(5, 5, [1, 2, 3])).unwrap();
+        let jpg = images::from_bytes("ana.jpg", images::test_jpeg(5, 5, [3, 2, 1])).unwrap();
+        for img in [png.clone(), jpg.clone()] {
+            h.execute(add_image(h.schedule(), ImageOwner::Element(ana), img).unwrap())
+                .unwrap();
+        }
+        let bytes = to_bytes(h.schedule()).unwrap();
+        // The JSON holds only names and hashes: the bytes are separate entries.
+        let zip = ZipArchive::new(Cursor::new(&bytes[..])).unwrap();
+        let names: Vec<String> = zip.file_names().flatten().map(|n| n.to_string()).collect();
+        assert!(
+            names.contains(&format!("images/{}.png", png.hash))
+                && names.contains(&format!("images/{}.jpg", jpg.hash)),
+            "{names:?}"
+        );
+        let back = from_bytes(&bytes).unwrap();
+        assert_eq!(&back, h.schedule());
+        assert_eq!(*back.image(&png.hash).unwrap().data, *png.data);
+        assert_eq!(
+            to_bytes(&back).unwrap(),
+            bytes,
+            "saving again gives identical bytes"
+        );
+        back.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn a_missing_or_damaged_picture_leaves_the_schedule_openable() {
+        let mut s = Schedule::with_builtin_categories("P");
+        let img = images::from_bytes("x.png", images::test_png(3, 3, [5, 5, 5])).unwrap();
+        s.insert_image_for_test(img.clone());
+        let mut bytes = to_bytes(&s).unwrap();
+        // Rebuild the file with the picture's bytes corrupted.
+        let mut zip = ZipArchive::new(Cursor::new(&bytes[..])).unwrap();
+        let mut out = ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = SimpleFileOptions::default();
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i).unwrap();
+            let name = f.name().unwrap().to_string();
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).unwrap();
+            if name.starts_with("images/") {
+                data[0] ^= 0xFF;
+            }
+            out.start_file(name, opts).unwrap();
+            out.write_all(&data).unwrap();
+        }
+        bytes = out.finish().unwrap().into_inner();
+        let back = from_bytes(&bytes).unwrap();
+        assert!(
+            back.image(&img.hash).unwrap().data.is_empty(),
+            "damaged bytes are not trusted"
+        );
     }
 
     #[test]

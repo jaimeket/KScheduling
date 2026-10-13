@@ -3,6 +3,47 @@
 
 pub type Rgb = [u8; 3];
 
+/// A picture inside a cell (a headshot, a location photo). It sits under the cell's text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellImage {
+    /// The picture's content hash: a stable key for caches.
+    pub key: String,
+    /// The PNG or JPEG bytes.
+    pub data: std::sync::Arc<Vec<u8>>,
+    /// Size in pixels (to keep the aspect ratio).
+    pub width: u32,
+    pub height: u32,
+    /// The tallest it may be drawn, in points.
+    pub max_height: f32,
+}
+
+impl CellImage {
+    /// Reads the size from the bytes. `None` if they are not a picture.
+    pub fn new(key: &str, data: std::sync::Arc<Vec<u8>>, max_height: f32) -> Option<Self> {
+        let (width, height) = image::ImageReader::new(std::io::Cursor::new(&data[..]))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()?;
+        (width > 0 && height > 0).then_some(CellImage {
+            key: key.to_string(),
+            data,
+            width,
+            height,
+            max_height,
+        })
+    }
+
+    /// The size to draw at inside `max_width`: scaled to fit, aspect kept, never enlarged past
+    /// its pixel size in points.
+    pub fn display_size(&self, max_width: f32) -> (f32, f32) {
+        let scale = (max_width / self.width as f32)
+            .min(self.max_height / self.height as f32)
+            .min(1.0);
+        (self.width as f32 * scale, self.height as f32 * scale)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
     #[default]
@@ -25,6 +66,7 @@ pub struct Cell {
     pub fill: Option<Rgb>,
     /// Wrap onto several lines (else the text is cut with an ellipsis).
     pub wrap: bool,
+    pub image: Option<CellImage>,
 }
 
 impl Cell {
@@ -39,7 +81,13 @@ impl Cell {
             color: None,
             fill: None,
             wrap: false,
+            image: None,
         }
+    }
+
+    pub fn with_image(mut self, image: Option<CellImage>) -> Self {
+        self.image = image;
+        self
     }
 
     pub fn bold(mut self) -> Self {

@@ -15,6 +15,7 @@ ksched-i18n.workspace = true
 krilla.workspace = true
 rust_xlsxwriter.workspace = true
 ab_glyph.workspace = true
+image.workspace = true
 jiff.workspace = true
 serde.workspace = true
 thiserror.workspace = true

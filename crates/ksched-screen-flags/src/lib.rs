@@ -125,21 +125,26 @@ impl FlagsUi {
                                     .push(Command::Board(BoardCommand::UpdateRedFlagType(changed)));
                             }
                         }
-                        if ui
-                            .add_enabled(i > 1, egui::Button::new("▲").small())
-                            .clicked()
+                        if ksched_ui::widgets::icon_button_enabled(
+                            ui,
+                            i > 1,
+                            "▲",
+                            &t!("common.move_up"),
+                        )
+                        .clicked()
                         {
                             commands.push(Command::Board(BoardCommand::MoveRedFlagType {
                                 id: kind.id,
                                 to: i - 1,
                             }));
                         }
-                        if ui
-                            .add_enabled(
-                                i > 0 && i + 1 < types.len(),
-                                egui::Button::new("▼").small(),
-                            )
-                            .clicked()
+                        if ksched_ui::widgets::icon_button_enabled(
+                            ui,
+                            i > 0 && i + 1 < types.len(),
+                            "▼",
+                            &t!("common.move_down"),
+                        )
+                        .clicked()
                         {
                             commands.push(Command::Board(BoardCommand::MoveRedFlagType {
                                 id: kind.id,
@@ -358,7 +363,7 @@ pub fn element_flags(
             ui.label(f.date.to_string());
             ui.label(kind.map(|k| k.name.clone()).unwrap_or_default());
             ui.label(RichText::new(&f.note).color(tokens.text_dim));
-            if ui.small_button("✕").clicked() {
+            if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
                 remove = Some(f.id);
             }
         });

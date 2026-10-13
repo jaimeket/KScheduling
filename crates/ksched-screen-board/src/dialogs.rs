@@ -560,7 +560,7 @@ fn sub_settings(
         for (i, d) in off_days.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(d.to_string());
-                if ui.small_button("✕").clicked() {
+                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
                     remove = Some(i);
                 }
             });
