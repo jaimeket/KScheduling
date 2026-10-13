@@ -1,0 +1,22 @@
+[package]
+name = "ksched-screen-calendar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The Calendar screen: month view of a Sub-Board, off days, holidays, events."
+
+[dependencies]
+ksched-core.workspace = true
+ksched-engine.workspace = true
+ksched-i18n.workspace = true
+ksched-ui.workspace = true
+egui.workspace = true
+jiff.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true

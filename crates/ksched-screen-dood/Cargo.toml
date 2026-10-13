@@ -1,0 +1,22 @@
+[package]
+name = "ksched-screen-dood"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The Day-Out-of-Days screen: elements by calendar days, per category."
+
+[dependencies]
+ksched-core.workspace = true
+ksched-engine.workspace = true
+ksched-i18n.workspace = true
+ksched-ui.workspace = true
+egui.workspace = true
+jiff.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true

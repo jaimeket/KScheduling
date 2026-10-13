@@ -1,0 +1,26 @@
+[package]
+name = "ksched-screen-reports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The Reports screen: choose, preview, export and print reports."
+
+[dependencies]
+ksched-core.workspace = true
+ksched-report.workspace = true
+ksched-i18n.workspace = true
+ksched-ui.workspace = true
+egui.workspace = true
+jiff.workspace = true
+rfd.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+tempfile.workspace = true
+lopdf.workspace = true
+calamine.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,507 @@
+//! Commands and undo/redo (plan §3.5).
+//!
+//! [`Command::apply`] changes the schedule and returns its inverse, itself a command. A
+//! [`History`] keeps the inverses, so undo and redo are the same operation in opposite
+//! directions.
+
+use thiserror::Error;
+
+use crate::board_cmds::BoardCommand;
+use crate::ids::{CategoryId, ElementId, SheetId};
+use crate::model::{Category, Element, Schedule, Sheet};
+use crate::values::PageCount;
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum CommandError {
+    #[error("no such category")]
+    NoCategory,
+    #[error("no such element")]
+    NoElement,
+    #[error("no such sheet")]
+    NoSheet,
+    #[error("id already in use")]
+    Duplicate,
+    #[error("built-in categories cannot be renamed or deleted")]
+    Builtin,
+    #[error("the category still has elements")]
+    CategoryNotEmpty,
+    #[error("no such board")]
+    NoBoard,
+    #[error("no such sub-board")]
+    NoSubBoard,
+    #[error("no such layout")]
+    NoLayout,
+    #[error("no such strip, banner or day break")]
+    NoItem,
+    #[error("a schedule needs at least one board")]
+    LastBoard,
+    #[error("a board needs at least one sub-board besides the Boneyard")]
+    LastSubBoard,
+    #[error("the Boneyard cannot be removed or duplicated")]
+    BoneyardFixed,
+    #[error("the layout is in use or is the last one")]
+    LayoutInUse,
+    #[error("the board does not satisfy the board rules")]
+    InvalidBoard,
+}
+
+/// The free-text fields of a sheet header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetField {
+    IntExt,
+    TimeOfDay,
+    Set,
+    Description,
+}
+
+impl Sheet {
+    fn text_mut(&mut self, field: SheetField) -> &mut String {
+        match field {
+            SheetField::IntExt => &mut self.int_ext,
+            SheetField::TimeOfDay => &mut self.time_of_day,
+            SheetField::Set => &mut self.set,
+            SheetField::Description => &mut self.description,
+        }
+    }
+
+    pub fn text(&self, field: SheetField) -> &str {
+        match field {
+            SheetField::IntExt => &self.int_ext,
+            SheetField::TimeOfDay => &self.time_of_day,
+            SheetField::Set => &self.set,
+            SheetField::Description => &self.description,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    InsertCategory(Category),
+    RemoveCategory(CategoryId),
+    InsertElement(Element),
+    /// Also detaches the element from every sheet (the inverse puts it all back).
+    RemoveElement(ElementId),
+    RenameElement {
+        id: ElementId,
+        name: String,
+    },
+    /// Replaces a category's settings. Name and built-in key of built-ins cannot change.
+    UpdateCategory(Category),
+    /// Replaces an element (rename, Board ID, lock, properties, move to another category).
+    UpdateElement(Element),
+    /// Replaces a sheet's header fields and element list.
+    UpdateSheet(Sheet),
+    InsertSheet(Sheet),
+    RemoveSheet(SheetId),
+    SetSheetNumber {
+        id: SheetId,
+        scene_number: String,
+    },
+    SetSheetText {
+        id: SheetId,
+        field: SheetField,
+        value: String,
+    },
+    SetSheetPages {
+        id: SheetId,
+        pages: PageCount,
+    },
+    AttachElement {
+        sheet: SheetId,
+        element: ElementId,
+        index: usize,
+    },
+    DetachElement {
+        sheet: SheetId,
+        element: ElementId,
+    },
+    /// Production Info for report headers.
+    SetProduction(crate::model::ProductionInfo),
+    /// Boards, Sub-Boards, banners, day breaks, layouts.
+    Board(BoardCommand),
+    /// Several commands that undo as one.
+    Compound(Vec<Command>),
+}
+
+impl Command {
+    /// Applies the command and returns the command that undoes it. On error the schedule is
+    /// unchanged.
+    pub fn apply(self, s: &mut Schedule) -> Result<Command, CommandError> {
+        use Command::*;
+        Ok(match self {
+            InsertCategory(c) => {
+                if s.categories.contains_key(&c.id) {
+                    return Err(CommandError::Duplicate);
+                }
+                let id = c.id;
+                s.categories.insert(id, c);
+                RemoveCategory(id)
+            }
+            RemoveCategory(id) => {
+                if s.elements.values().any(|e| e.category == id) {
+                    return Err(CommandError::CategoryNotEmpty);
+                }
+                InsertCategory(s.categories.remove(&id).ok_or(CommandError::NoCategory)?)
+            }
+            InsertElement(e) => {
+                if s.elements.contains_key(&e.id) {
+                    return Err(CommandError::Duplicate);
+                }
+                if !s.categories.contains_key(&e.category) {
+                    return Err(CommandError::NoCategory);
+                }
+                let id = e.id;
+                s.elements.insert(id, e);
+                RemoveElement(id)
+            }
+            RemoveElement(id) => {
+                let element = s.elements.remove(&id).ok_or(CommandError::NoElement)?;
+                let mut undo = vec![InsertElement(element)];
+                for sheet in s.sheets.values_mut() {
+                    if let Some(index) = sheet.elements.iter().position(|e| *e == id) {
+                        sheet.elements.remove(index);
+                        undo.push(AttachElement {
+                            sheet: sheet.id,
+                            element: id,
+                            index,
+                        });
+                    }
+                }
+                Compound(undo)
+            }
+            RenameElement { id, name } => {
+                let e = s.elements.get_mut(&id).ok_or(CommandError::NoElement)?;
+                let old = std::mem::replace(&mut e.name, name);
+                RenameElement { id, name: old }
+            }
+            UpdateCategory(new) => {
+                let old = s
+                    .categories
+                    .get_mut(&new.id)
+                    .ok_or(CommandError::NoCategory)?;
+                if old.builtin != new.builtin || (old.builtin.is_some() && old.name != new.name) {
+                    return Err(CommandError::Builtin);
+                }
+                UpdateCategory(std::mem::replace(old, new))
+            }
+            UpdateElement(new) => {
+                if !s.categories.contains_key(&new.category) {
+                    return Err(CommandError::NoCategory);
+                }
+                let old = s.elements.get_mut(&new.id).ok_or(CommandError::NoElement)?;
+                UpdateElement(std::mem::replace(old, new))
+            }
+            UpdateSheet(new) => {
+                if new.elements.iter().any(|e| !s.elements.contains_key(e)) {
+                    return Err(CommandError::NoElement);
+                }
+                let old = s.sheets.get_mut(&new.id).ok_or(CommandError::NoSheet)?;
+                UpdateSheet(std::mem::replace(old, new))
+            }
+            InsertSheet(sheet) => {
+                if s.sheets.contains_key(&sheet.id) {
+                    return Err(CommandError::Duplicate);
+                }
+                if sheet.elements.iter().any(|e| !s.elements.contains_key(e)) {
+                    return Err(CommandError::NoElement);
+                }
+                if s.boards.iter().any(|b| b.boneyard().is_none()) {
+                    return Err(CommandError::NoSubBoard);
+                }
+                let id = sheet.id;
+                s.sheets.insert(id, sheet);
+                // A new strip goes to the end of the Boneyard of every Board.
+                for board in &mut s.boards {
+                    if let Some(yard) = board.sub_boards.iter_mut().find(|x| x.boneyard) {
+                        yard.items.push(crate::board::Item::Strip(id));
+                    }
+                }
+                RemoveSheet(id)
+            }
+            RemoveSheet(id) => {
+                let sheet = s.sheets.remove(&id).ok_or(CommandError::NoSheet)?;
+                // Undo: insert (Boneyard end of every Board), then move back to each old place.
+                let mut undo = vec![InsertSheet(sheet)];
+                let item = crate::board::Item::Strip(id);
+                for board in &mut s.boards {
+                    if let Some((sub, index)) = board.locate(item) {
+                        if let Some(sb) = board.sub_boards.iter_mut().find(|x| x.id == sub) {
+                            sb.items.remove(index);
+                        }
+                        undo.push(Board(BoardCommand::MoveItem {
+                            board: board.id,
+                            item,
+                            sub,
+                            index,
+                        }));
+                    }
+                }
+                Compound(undo)
+            }
+            SetSheetNumber { id, scene_number } => {
+                let sheet = s.sheets.get_mut(&id).ok_or(CommandError::NoSheet)?;
+                let old = std::mem::replace(&mut sheet.scene_number, scene_number);
+                SetSheetNumber {
+                    id,
+                    scene_number: old,
+                }
+            }
+            SetSheetText { id, field, value } => {
+                let sheet = s.sheets.get_mut(&id).ok_or(CommandError::NoSheet)?;
+                let old = std::mem::replace(sheet.text_mut(field), value);
+                SetSheetText {
+                    id,
+                    field,
+                    value: old,
+                }
+            }
+            SetSheetPages { id, pages } => {
+                let sheet = s.sheets.get_mut(&id).ok_or(CommandError::NoSheet)?;
+                let old = std::mem::replace(&mut sheet.pages, pages);
+                SetSheetPages { id, pages: old }
+            }
+            AttachElement {
+                sheet,
+                element,
+                index,
+            } => {
+                if !s.elements.contains_key(&element) {
+                    return Err(CommandError::NoElement);
+                }
+                let sh = s.sheets.get_mut(&sheet).ok_or(CommandError::NoSheet)?;
+                if sh.elements.contains(&element) {
+                    return Err(CommandError::Duplicate);
+                }
+                sh.elements.insert(index.min(sh.elements.len()), element);
+                DetachElement { sheet, element }
+            }
+            DetachElement { sheet, element } => {
+                let sh = s.sheets.get_mut(&sheet).ok_or(CommandError::NoSheet)?;
+                let index = sh
+                    .elements
+                    .iter()
+                    .position(|e| *e == element)
+                    .ok_or(CommandError::NoElement)?;
+                sh.elements.remove(index);
+                AttachElement {
+                    sheet,
+                    element,
+                    index,
+                }
+            }
+            SetProduction(info) => SetProduction(std::mem::replace(&mut s.production, info)),
+            Board(b) => b.apply(s)?,
+            Compound(commands) => {
+                // Roll back what was done if a later step fails.
+                let mut undo = Vec::with_capacity(commands.len());
+                for c in commands {
+                    match c.apply(s) {
+                        Ok(inverse) => undo.push(inverse),
+                        Err(e) => {
+                            for inverse in undo.into_iter().rev() {
+                                let _ = inverse.apply(s);
+                            }
+                            return Err(e);
+                        }
+                    }
+                }
+                undo.reverse();
+                Compound(undo)
+            }
+        })
+    }
+}
+
+/// The schedule plus its undo/redo stacks. All edits go through [`History::execute`].
+#[derive(Debug)]
+pub struct History {
+    schedule: Schedule,
+    undo: Vec<Command>,
+    redo: Vec<Command>,
+    /// Length of the undo stack when last saved; `None` if that state is no longer reachable.
+    saved_at: Option<usize>,
+    /// Counts every change to the document (execute, undo, redo).
+    revision: u64,
+}
+
+impl History {
+    pub fn new(schedule: Schedule) -> Self {
+        History {
+            schedule,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved_at: Some(0),
+            revision: 0,
+        }
+    }
+
+    pub fn schedule(&self) -> &Schedule {
+        &self.schedule
+    }
+
+    /// Changes whenever the document does. Screens use it to know when to recompute.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Allocates IDs (not undoable: IDs are never reused).
+    pub fn schedule_mut_for_ids(&mut self) -> &mut Schedule {
+        &mut self.schedule
+    }
+
+    pub fn execute(&mut self, command: Command) -> Result<(), CommandError> {
+        let inverse = command.apply(&mut self.schedule)?;
+        self.undo.push(inverse);
+        self.redo.clear();
+        self.revision += 1;
+        if self.saved_at.is_some_and(|n| n >= self.undo.len()) {
+            self.saved_at = None;
+        }
+        Ok(())
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo(&mut self) -> bool {
+        let Some(inverse) = self.undo.pop() else {
+            return false;
+        };
+        match inverse.apply(&mut self.schedule) {
+            Ok(redo) => {
+                self.redo.push(redo);
+                self.revision += 1;
+                true
+            }
+            Err(_) => unreachable_inverse(),
+        }
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(command) = self.redo.pop() else {
+            return false;
+        };
+        match command.apply(&mut self.schedule) {
+            Ok(inverse) => {
+                self.undo.push(inverse);
+                self.revision += 1;
+                true
+            }
+            Err(_) => unreachable_inverse(),
+        }
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.saved_at = Some(self.undo.len());
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.saved_at != Some(self.undo.len())
+    }
+}
+
+/// An inverse that fails means the framework has a bug; the document would be corrupt.
+fn unreachable_inverse() -> ! {
+    panic!("undo/redo inverse failed to apply: command framework bug")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> (History, CategoryId, ElementId, SheetId) {
+        let mut h = History::new(Schedule::new("Test"));
+        let cat = h.schedule_mut_for_ids().new_category_id();
+        let el = h.schedule_mut_for_ids().new_element_id();
+        let sh = h.schedule_mut_for_ids().new_sheet_id();
+        h.execute(Command::InsertCategory(Category {
+            id: cat,
+            name: "Cast Members".into(),
+            builtin: None,
+            ..Default::default()
+        }))
+        .unwrap();
+        h.execute(Command::InsertElement(Element {
+            id: el,
+            category: cat,
+            name: "ANA".into(),
+            ..Default::default()
+        }))
+        .unwrap();
+        h.execute(Command::InsertSheet(Sheet {
+            id: sh,
+            scene_number: "1".into(),
+            set: "KITCHEN".into(),
+            pages: PageCount::new(1, 2),
+            elements: vec![el],
+            ..Default::default()
+        }))
+        .unwrap();
+        (h, cat, el, sh)
+    }
+
+    #[test]
+    fn removing_an_element_detaches_it_and_undo_restores_the_position() {
+        let (mut h, _, el, sh) = sample();
+        let before = h.schedule().clone();
+        h.execute(Command::RemoveElement(el)).unwrap();
+        assert!(h.schedule().sheet(sh).unwrap().elements.is_empty());
+        assert!(h.undo());
+        assert_eq!(h.schedule(), &before);
+        assert!(h.redo());
+        assert!(h.schedule().element(el).is_none());
+    }
+
+    #[test]
+    fn failed_compound_leaves_the_schedule_untouched() {
+        let (mut h, cat, _, _) = sample();
+        let before = h.schedule().clone();
+        let new = h.schedule_mut_for_ids().new_element_id();
+        let r = h.execute(Command::Compound(vec![
+            Command::InsertElement(Element {
+                id: new,
+                category: cat,
+                name: "BEN".into(),
+                ..Default::default()
+            }),
+            Command::RemoveSheet(SheetId(999)),
+        ]));
+        assert_eq!(r, Err(CommandError::NoSheet));
+        assert_eq!(h.schedule().elements().count(), before.elements().count());
+        assert_eq!(h.schedule(), &before);
+    }
+
+    #[test]
+    fn dirty_tracks_the_save_point() {
+        let (mut h, _, el, _) = sample();
+        h.mark_saved();
+        assert!(!h.is_dirty());
+        h.execute(Command::RenameElement {
+            id: el,
+            name: "ANNA".into(),
+        })
+        .unwrap();
+        assert!(h.is_dirty());
+        h.undo();
+        assert!(!h.is_dirty());
+        h.redo();
+        h.mark_saved();
+        h.undo();
+        assert!(h.is_dirty());
+    }
+
+    #[test]
+    fn schedule_round_trips_through_json() {
+        let (h, ..) = sample();
+        let json = serde_json::to_string(h.schedule()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Schedule>(&json).unwrap(),
+            *h.schedule()
+        );
+    }
+}

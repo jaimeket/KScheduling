@@ -1,0 +1,961 @@
+//! Day-Out-of-Days (program.md §3.7).
+//!
+//! [`element_row`] is the rule engine: a pure function from one element's work days, events and
+//! rule, plus what kind of day each calendar date is for the company, to a code per date. The
+//! rest of this module gathers those inputs from a Sub-Board.
+//!
+//! The manual describes the rules in prose. Where it is silent the choice made here is listed
+//! in `docs/behaviour-notes.md` and marked unverified.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use jiff::ToSpan;
+use jiff::civil::{Date, Weekday};
+use ksched_core::{
+    BoardId, CategoryId, DoodRule, ElementId, Event, EventKind, Item, Schedule, SubBoardId,
+};
+
+use crate::{is_working_day, shoot_calendar};
+
+/// What a calendar date is for the whole company.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompanyDay {
+    Working,
+    /// A non-working weekday or an off day of the Sub-Board.
+    Off,
+    Holiday,
+    Move,
+}
+
+/// What one cell of the grid shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code {
+    /// Not working, not tracked.
+    Blank,
+    /// Company off day (grey).
+    Off,
+    /// `W`, `SW`, `WF`, `SWF`, `WD`, `SWD`, `PW`, `PWF`, `PWD`.
+    Work {
+        start: bool,
+        finish: bool,
+        pickup: bool,
+        drop: bool,
+    },
+    Hold,
+    Travel,
+    Fitting,
+    Rehearsal,
+    /// An Unavailable event.
+    Unavailable,
+    Holiday,
+    Move,
+}
+
+impl Code {
+    pub fn text(self) -> String {
+        match self {
+            Code::Blank | Code::Off => String::new(),
+            Code::Work {
+                start,
+                finish,
+                pickup,
+                drop,
+            } => {
+                let mut t = String::new();
+                if start {
+                    t.push('S');
+                }
+                if pickup {
+                    t.push('P');
+                }
+                t.push('W');
+                if finish {
+                    t.push('F');
+                }
+                if drop {
+                    t.push('D');
+                }
+                t
+            }
+            Code::Hold => "H".into(),
+            Code::Travel => "TR".into(),
+            Code::Fitting => "FT".into(),
+            Code::Rehearsal => "R".into(),
+            Code::Unavailable => "U".into(),
+            Code::Holiday => "/".into(),
+            Code::Move => "M".into(),
+        }
+    }
+}
+
+/// Totals for one element.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// W days, TR, FT and R days, and `/` and `M` days when holds are on.
+    pub worked: u32,
+    pub held: u32,
+    pub travel: u32,
+    pub fitting: u32,
+    pub rehearsal: u32,
+    /// First and last day the element works in a scheduled strip.
+    pub first: Option<Date>,
+    pub last: Option<Date>,
+}
+
+/// The rules of the Day-Out-of-Days for one element.
+///
+/// - `work`: dates of the element's strips (the days it works).
+/// - `events`: Travel, Fitting, Rehearsal and Unavailable events by date.
+/// - `company`: what each date is for the company.
+pub fn element_row(
+    dates: &[Date],
+    work: &BTreeSet<Date>,
+    events: &BTreeMap<Date, EventKind>,
+    company: &dyn Fn(Date) -> CompanyDay,
+    rule: DoodRule,
+) -> (Vec<Code>, Tally) {
+    let holds = rule.allow_hold;
+    let drops = rule.allow_hold && rule.allow_drop;
+    let first = work.iter().next().copied();
+    let last = work.iter().next_back().copied();
+    let blocks = |d: &Date| {
+        matches!(
+            events.get(d),
+            Some(EventKind::Travel | EventKind::Fitting | EventKind::Rehearsal)
+        )
+    };
+
+    // Gaps between consecutive work days that become drops: (last work day, pick-up day).
+    let days: Vec<Date> = work.iter().copied().collect();
+    let mut dropped: Vec<(Date, Date)> = Vec::new();
+    if drops {
+        for pair in days.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let between = (b - a).get_days() - 1;
+            let long_enough =
+                between >= 1 && between >= i32::try_from(rule.min_days).unwrap_or(i32::MAX);
+            let blocked =
+                (1..=between).any(|n| a.checked_add(i64::from(n).days()).is_ok_and(|d| blocks(&d)));
+            if long_enough && !blocked {
+                dropped.push((a, b));
+            }
+        }
+    }
+    let in_drop = |d: Date| dropped.iter().any(|(a, b)| *a < d && d < *b);
+    let drop_after = |d: Date| dropped.iter().any(|(a, _)| *a == d);
+    let pickup_on = |d: Date| dropped.iter().any(|(_, b)| *b == d);
+    let within = |d: Date| matches!((first, last), (Some(f), Some(l)) if f < d && d < l);
+
+    let mut tally = Tally {
+        first,
+        last,
+        ..Default::default()
+    };
+    let codes = dates
+        .iter()
+        .map(|&d| {
+            let code = if work.contains(&d) {
+                Code::Work {
+                    start: Some(d) == first,
+                    finish: Some(d) == last,
+                    pickup: pickup_on(d),
+                    drop: drop_after(d),
+                }
+            } else if let Some(kind) = events
+                .get(&d)
+                .filter(|k| !matches!(k, EventKind::None | EventKind::CameraTest))
+            {
+                match kind {
+                    EventKind::Travel => Code::Travel,
+                    EventKind::Fitting => Code::Fitting,
+                    EventKind::Rehearsal => Code::Rehearsal,
+                    _ => Code::Unavailable,
+                }
+            } else {
+                match company(d) {
+                    CompanyDay::Holiday | CompanyDay::Move => {
+                        if within(d) && !in_drop(d) {
+                            if company(d) == CompanyDay::Holiday {
+                                Code::Holiday
+                            } else {
+                                Code::Move
+                            }
+                        } else {
+                            Code::Off
+                        }
+                    }
+                    CompanyDay::Off => Code::Off,
+                    CompanyDay::Working => {
+                        if holds && within(d) && !in_drop(d) {
+                            Code::Hold
+                        } else {
+                            Code::Blank
+                        }
+                    }
+                }
+            };
+            match code {
+                Code::Work { .. } => tally.worked += 1,
+                Code::Hold => tally.held += 1,
+                Code::Travel => {
+                    tally.worked += 1;
+                    tally.travel += 1;
+                }
+                Code::Fitting => {
+                    tally.worked += 1;
+                    tally.fitting += 1;
+                }
+                Code::Rehearsal => {
+                    tally.worked += 1;
+                    tally.rehearsal += 1;
+                }
+                Code::Holiday | Code::Move if holds => tally.worked += 1,
+                _ => {}
+            }
+            code
+        })
+        .collect();
+    (codes, tally)
+}
+
+/// The rule that applies to an element on a Sub-Board: the Sub-Board's own rule, else the
+/// element's Allow Hold Days with the category's drop defaults.
+pub fn rule_for(s: &Schedule, board: BoardId, sub: SubBoardId, element: ElementId) -> DoodRule {
+    if let Some(rule) = s
+        .board(board)
+        .and_then(|b| b.sub_board(sub))
+        .and_then(|x| x.dood_rules.get(&element))
+    {
+        return DoodRule {
+            allow_drop: rule.allow_drop && rule.allow_hold,
+            ..*rule
+        };
+    }
+    let Some(e) = s.element(element) else {
+        return DoodRule::default();
+    };
+    let cat = s.category(e.category);
+    DoodRule {
+        allow_hold: e.allow_hold_days,
+        allow_drop: e.allow_hold_days && cat.is_some_and(|c| c.allow_drop_pickup),
+        min_days: cat.map_or(0, |c| c.min_days_drop_pickup),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DoodRow {
+    pub element: ElementId,
+    pub codes: Vec<Code>,
+    pub tally: Tally,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dood {
+    /// Consecutive calendar dates, padded to whole weeks.
+    pub dates: Vec<Date>,
+    pub company: Vec<CompanyDay>,
+    pub rows: Vec<DoodRow>,
+    /// The Sub-Board has day breaks but no start date: there are no dates to show.
+    pub needs_start_date: bool,
+}
+
+fn event_days(events: &[&Event], element: ElementId) -> BTreeMap<Date, EventKind> {
+    let mut map = BTreeMap::new();
+    for e in events.iter().filter(|e| e.elements.contains(&element)) {
+        let mut d = e.start;
+        while d <= e.end {
+            // A blocking event wins over a milder one on the same day.
+            let slot = map.entry(d).or_insert(e.kind);
+            if matches!(
+                e.kind,
+                EventKind::Travel | EventKind::Fitting | EventKind::Rehearsal
+            ) {
+                *slot = e.kind;
+            }
+            match d.checked_add(1.day()) {
+                Ok(next) => d = next,
+                Err(_) => break,
+            }
+        }
+    }
+    map
+}
+
+/// The company day type of a date on a Sub-Board.
+pub fn company_day(s: &Schedule, board: BoardId, sub: SubBoardId, date: Date) -> CompanyDay {
+    let Some(settings) = s
+        .board(board)
+        .and_then(|b| b.sub_board(sub))
+        .map(|x| &x.settings)
+    else {
+        return CompanyDay::Off;
+    };
+    if s.holidays().contains(&date) {
+        CompanyDay::Holiday
+    } else if s.move_days().contains(&date) {
+        CompanyDay::Move
+    } else if is_working_day(settings, s.holidays(), date) {
+        CompanyDay::Working
+    } else {
+        CompanyDay::Off
+    }
+}
+
+/// The grid for one category of a Sub-Board. `None` if the Board or Sub-Board is missing.
+/// `week_start` pads the first and last week (the manual shows weeks Sunday to Saturday).
+pub fn compute(
+    s: &Schedule,
+    board: BoardId,
+    sub: SubBoardId,
+    category: CategoryId,
+    week_start: Weekday,
+) -> Option<Dood> {
+    let b = s.board(board)?;
+    let sb = b.sub_board(sub)?;
+    let calendar = shoot_calendar(s, board, sub)?;
+    let mut out = Dood::default();
+    if sb.boneyard {
+        return Some(out);
+    }
+    if !calendar.days.is_empty() && calendar.days.iter().any(|d| d.date.is_none()) {
+        out.needs_start_date = true;
+    }
+    let events: Vec<&Event> = sb.events.values().collect();
+
+    // Work days of each element of the category.
+    let mut work: BTreeMap<ElementId, BTreeSet<Date>> = BTreeMap::new();
+    for day in &calendar.days {
+        let Some(date) = day.date else { continue };
+        for strip in &day.strips {
+            for e in s
+                .sheet(*strip)
+                .map(|x| x.elements.as_slice())
+                .unwrap_or_default()
+            {
+                if s.element(*e).is_some_and(|el| el.category == category) {
+                    work.entry(*e).or_default().insert(date);
+                }
+            }
+        }
+    }
+    let evented: BTreeSet<ElementId> = events
+        .iter()
+        .filter(|e| !matches!(e.kind, EventKind::None | EventKind::CameraTest))
+        .flat_map(|e| e.elements.iter().copied())
+        .filter(|id| s.element(*id).is_some_and(|el| el.category == category))
+        .collect();
+    let ids: BTreeSet<ElementId> = work
+        .keys()
+        .copied()
+        .chain(evented.iter().copied())
+        .collect();
+    if ids.is_empty() {
+        return Some(out);
+    }
+
+    // The date range: every work day and event day of the rows, padded to whole weeks.
+    let mut all: Vec<Date> = work.values().flatten().copied().collect();
+    for id in &ids {
+        all.extend(event_days(&events, *id).keys().copied());
+    }
+    let (min, max) = (*all.iter().min()?, *all.iter().max()?);
+    let back = i64::from(
+        (min.weekday().to_sunday_zero_offset() + 7 - week_start.to_sunday_zero_offset()) % 7,
+    );
+    let start = min.checked_sub(back.days()).ok()?;
+    let mut end = max;
+    while (end - start).get_days() % 7 != 6 {
+        end = end.checked_add(1.day()).ok()?;
+    }
+    // A runaway event must not build a huge grid.
+    if (end - start).get_days() > 1500 {
+        return Some(out);
+    }
+    let mut d = start;
+    while d <= end {
+        out.dates.push(d);
+        out.company.push(company_day(s, board, sub, d));
+        d = d.checked_add(1.day()).ok()?;
+    }
+    let company = |date: Date| company_day(s, board, sub, date);
+    for id in ids {
+        let w = work.remove(&id).unwrap_or_default();
+        let ev = event_days(&events, id);
+        let (codes, tally) =
+            element_row(&out.dates, &w, &ev, &company, rule_for(s, board, sub, id));
+        out.rows.push(DoodRow {
+            element: id,
+            codes,
+            tally,
+        });
+    }
+    Some(out)
+}
+
+/// How the grid's rows are ordered; up to four rules apply in turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortRule {
+    BoardId,
+    Name,
+    FirstDay,
+    LastDay,
+    WorkedDays,
+    HeldDays,
+}
+
+impl SortRule {
+    pub const ALL: [SortRule; 6] = [
+        SortRule::BoardId,
+        SortRule::Name,
+        SortRule::FirstDay,
+        SortRule::LastDay,
+        SortRule::WorkedDays,
+        SortRule::HeldDays,
+    ];
+}
+
+pub fn sort_rows(s: &Schedule, rows: &mut [DoodRow], rules: &[SortRule]) {
+    rows.sort_by(|a, b| {
+        let (ea, eb) = (s.element(a.element), s.element(b.element));
+        for rule in rules.iter().take(4) {
+            let ord = match rule {
+                SortRule::BoardId => ksched_core::ops::natural_cmp(
+                    ea.map_or("", |e| e.board_id.as_str()),
+                    eb.map_or("", |e| e.board_id.as_str()),
+                ),
+                SortRule::Name => ea
+                    .map(|e| e.name.to_lowercase())
+                    .cmp(&eb.map(|e| e.name.to_lowercase())),
+                SortRule::FirstDay => a.tally.first.cmp(&b.tally.first),
+                SortRule::LastDay => a.tally.last.cmp(&b.tally.last),
+                SortRule::WorkedDays => b.tally.worked.cmp(&a.tally.worked),
+                SortRule::HeldDays => b.tally.held.cmp(&a.tally.held),
+            };
+            if ord.is_ne() {
+                return ord;
+            }
+        }
+        std::cmp::Ordering::Equal
+    });
+}
+
+/// Items of a Sub-Board that are strips (helper for callers that list a day's strips).
+pub fn strips_of(items: &[Item]) -> impl Iterator<Item = ksched_core::SheetId> + '_ {
+    items.iter().filter_map(|i| {
+        if let Item::Strip(id) = i {
+            Some(*id)
+        } else {
+            None
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ksched_core::command::Command;
+    use ksched_core::{BoardCommand, DayBreak, History, SubBoardSettings, ops};
+
+    /// Two weeks starting on Sunday 2026-10-11: offsets 0 and 7 are Sundays.
+    fn day(offset: i64) -> Date {
+        jiff::civil::date(2026, 10, 11)
+            .checked_add(offset.days())
+            .unwrap()
+    }
+
+    fn dates() -> Vec<Date> {
+        (0..14).map(day).collect()
+    }
+
+    /// Weekends are off; `holidays` and `moves` are company days.
+    fn company_with(holidays: &[i64], moves: &[i64]) -> impl Fn(Date) -> CompanyDay {
+        let (h, m): (Vec<Date>, Vec<Date>) = (
+            holidays.iter().map(|d| day(*d)).collect(),
+            moves.iter().map(|d| day(*d)).collect(),
+        );
+        move |d| {
+            if h.contains(&d) {
+                CompanyDay::Holiday
+            } else if m.contains(&d) {
+                CompanyDay::Move
+            } else if matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday) {
+                CompanyDay::Off
+            } else {
+                CompanyDay::Working
+            }
+        }
+    }
+
+    const NO_HOLD: DoodRule = DoodRule {
+        allow_hold: false,
+        allow_drop: false,
+        min_days: 0,
+    };
+    const HOLD: DoodRule = DoodRule {
+        allow_hold: true,
+        allow_drop: false,
+        min_days: 0,
+    };
+
+    fn drop_rule(min_days: u32) -> DoodRule {
+        DoodRule {
+            allow_hold: true,
+            allow_drop: true,
+            min_days,
+        }
+    }
+
+    struct Case<'a> {
+        work: &'a [i64],
+        events: &'a [(i64, EventKind)],
+        holidays: &'a [i64],
+        moves: &'a [i64],
+        rule: DoodRule,
+    }
+
+    /// The codes for the 14 days joined by spaces, with `.` for blank and `#` for company off.
+    fn run(c: Case) -> (String, Tally) {
+        let work = c.work.iter().map(|d| day(*d)).collect();
+        let events = c.events.iter().map(|(d, k)| (day(*d), *k)).collect();
+        let company = company_with(c.holidays, c.moves);
+        let (codes, tally) = element_row(&dates(), &work, &events, &company, c.rule);
+        let text: Vec<String> = codes
+            .iter()
+            .map(|code| match code {
+                Code::Blank => ".".into(),
+                Code::Off => "#".into(),
+                other => other.text(),
+            })
+            .collect();
+        (text.join(" "), tally)
+    }
+
+    fn case<'a>(work: &'a [i64], rule: DoodRule) -> Case<'a> {
+        Case {
+            work,
+            events: &[],
+            holidays: &[],
+            moves: &[],
+            rule,
+        }
+    }
+
+    #[test]
+    fn start_work_finish_and_plain_work() {
+        let (row, t) = run(case(&[1, 2, 3], NO_HOLD));
+        assert_eq!(row, "# SW W WF . . # # . . . . . #");
+        assert_eq!((t.worked, t.held), (3, 0));
+        assert_eq!((t.first, t.last), (Some(day(1)), Some(day(3))));
+    }
+
+    #[test]
+    fn single_day_engagement_is_swf() {
+        let (row, t) = run(case(&[2], NO_HOLD));
+        assert_eq!(row.split(' ').nth(2), Some("SWF"));
+        assert_eq!(t.worked, 1);
+    }
+
+    #[test]
+    fn weekend_work_is_ordinary_work() {
+        let (row, _) = run(case(&[5, 6, 8], NO_HOLD));
+        let cells: Vec<&str> = row.split(' ').collect();
+        assert_eq!(
+            (cells[5], cells[6], cells[7]),
+            ("SW", "W", "#"),
+            "Sunday between is a company off day"
+        );
+        assert_eq!(cells[8], "WF");
+    }
+
+    #[test]
+    fn holds_fill_working_days_between_first_and_last_only_when_allowed() {
+        // Monday and the next Monday: Tue-Fri are working days, the weekend is off.
+        let (row, t) = run(case(&[1, 8], HOLD));
+        assert_eq!(row, "# SW H H H H # # WF . . . . #");
+        assert_eq!((t.worked, t.held), (2, 4));
+        let (row, t) = run(case(&[1, 8], NO_HOLD));
+        assert_eq!(row, "# SW . . . . # # WF . . . . #");
+        assert_eq!((t.worked, t.held), (2, 0));
+    }
+
+    #[test]
+    fn days_the_element_already_works_are_not_holds() {
+        let (row, t) = run(case(&[1, 3, 5], HOLD));
+        assert_eq!(
+            row.split(' ').skip(1).take(5).collect::<Vec<_>>(),
+            ["SW", "H", "W", "H", "WF"]
+        );
+        assert_eq!((t.worked, t.held), (3, 2));
+    }
+
+    #[test]
+    fn holiday_and_move_days_inside_the_engagement_show_and_count_only_with_holds() {
+        let mut c = case(&[1, 5], HOLD);
+        c.holidays = &[3];
+        c.moves = &[4];
+        let (row, t) = run(c);
+        assert_eq!(
+            row.split(' ').skip(1).take(5).collect::<Vec<_>>(),
+            ["SW", "H", "/", "M", "WF"]
+        );
+        assert_eq!((t.worked, t.held), (4, 1), "2 work + / + M; one hold");
+
+        let mut c = case(&[1, 5], NO_HOLD);
+        c.holidays = &[3];
+        c.moves = &[4];
+        let (row, t) = run(c);
+        assert_eq!(
+            row.split(' ').skip(1).take(5).collect::<Vec<_>>(),
+            ["SW", ".", "/", "M", "WF"]
+        );
+        assert_eq!(t.worked, 2, "shown but not counted without holds");
+    }
+
+    #[test]
+    fn slash_and_m_are_hidden_before_start_after_finish_and_with_no_work() {
+        let mut c = case(&[2, 3], HOLD);
+        c.holidays = &[1, 4];
+        c.moves = &[5];
+        let (row, t) = run(c);
+        // Monday (before SW), Thursday and Friday (after WF): grey, not / or M.
+        assert_eq!(
+            row.split(' ').skip(1).take(5).collect::<Vec<_>>(),
+            ["#", "SW", "WF", "#", "#"]
+        );
+        assert_eq!(t.worked, 2);
+
+        let mut c = case(&[], HOLD);
+        c.holidays = &[3];
+        let (row, t) = run(c);
+        assert!(!row.contains('/'));
+        assert_eq!(t, Tally::default());
+    }
+
+    #[test]
+    fn a_drop_blanks_the_gap_and_marks_the_last_and_first_work_days() {
+        // Monday, then the next Monday: 6 calendar days between.
+        let (row, t) = run(case(&[1, 8], drop_rule(3)));
+        assert_eq!(row, "# SWD . . . . # # PWF . . . . #");
+        assert_eq!((t.worked, t.held), (2, 0), "dropped days are not tallied");
+    }
+
+    #[test]
+    fn no_slash_or_hold_inside_a_drop() {
+        let mut c = case(&[1, 8], drop_rule(3));
+        c.holidays = &[3];
+        let (row, _) = run(c);
+        assert_eq!(
+            row.split(' ').nth(3),
+            Some("#"),
+            "holiday inside a drop is grey"
+        );
+    }
+
+    #[test]
+    fn a_gap_shorter_than_the_minimum_is_held_not_dropped() {
+        // Monday and Thursday: 2 days between, minimum 3.
+        let (row, t) = run(case(&[1, 4], drop_rule(3)));
+        assert_eq!(
+            row.split(' ').skip(1).take(4).collect::<Vec<_>>(),
+            ["SW", "H", "H", "WF"]
+        );
+        assert_eq!(t.held, 2);
+        // Minimum 2 is met: it drops.
+        let (row, _) = run(case(&[1, 4], drop_rule(2)));
+        assert_eq!(
+            row.split(' ').skip(1).take(4).collect::<Vec<_>>(),
+            ["SWD", ".", ".", "PWF"]
+        );
+    }
+
+    #[test]
+    fn travel_fitting_and_rehearsal_block_a_drop() {
+        for (kind, text) in [
+            (EventKind::Travel, "TR"),
+            (EventKind::Fitting, "FT"),
+            (EventKind::Rehearsal, "R"),
+        ] {
+            let mut c = case(&[1, 8], drop_rule(3));
+            let events = [(3, kind)];
+            c.events = &events;
+            let (row, t) = run(c);
+            let cells: Vec<&str> = row.split(' ').collect();
+            assert_eq!(cells[1], "SW", "no drop: {kind:?}");
+            assert_eq!(cells[3], text);
+            assert_eq!(cells[2], "H");
+            assert_eq!(t.held, 3, "Tue, Thu and Fri are held; Wed is the event");
+        }
+    }
+
+    #[test]
+    fn unavailable_events_do_not_block_a_drop_and_are_not_tallied() {
+        let mut c = case(&[1, 8], drop_rule(3));
+        c.events = &[(3, EventKind::Unavailable)];
+        let (row, t) = run(c);
+        let cells: Vec<&str> = row.split(' ').collect();
+        assert_eq!((cells[1], cells[3]), ("SWD", "U"));
+        assert_eq!(t.worked, 2);
+    }
+
+    #[test]
+    fn events_alone_show_and_count() {
+        let mut c = case(&[], NO_HOLD);
+        c.events = &[
+            (2, EventKind::Travel),
+            (3, EventKind::Fitting),
+            (4, EventKind::Rehearsal),
+            (5, EventKind::CameraTest),
+            (1, EventKind::None),
+        ];
+        let (row, t) = run(c);
+        assert_eq!(
+            row.split(' ').skip(1).take(5).collect::<Vec<_>>(),
+            [".", "TR", "FT", "R", "."]
+        );
+        assert_eq!((t.worked, t.travel, t.fitting, t.rehearsal), (3, 1, 1, 1));
+        assert_eq!((t.first, t.last), (None, None));
+    }
+
+    #[test]
+    fn a_work_day_wins_over_an_event_on_the_same_day() {
+        let mut c = case(&[2], NO_HOLD);
+        c.events = &[(2, EventKind::Travel)];
+        let (row, t) = run(c);
+        assert_eq!(row.split(' ').nth(2), Some("SWF"));
+        assert_eq!((t.worked, t.travel), (1, 0));
+    }
+
+    #[test]
+    fn several_drops_make_pickup_and_drop_on_the_same_day() {
+        // Mon, Mon+1w, Mon+2w would need 3 weeks; use days 1, 5, 9? Use gaps of 3 days.
+        let work = [1, 5, 9];
+        let (row, _) = run(case(&work, drop_rule(2)));
+        let cells: Vec<&str> = row.split(' ').collect();
+        assert_eq!(cells[1], "SWD");
+        assert_eq!(cells[5], "PWD", "Friday picks up and drops again");
+        assert_eq!(cells[9], "PWF");
+    }
+
+    #[test]
+    fn dropping_needs_holds_to_be_allowed() {
+        let rule = DoodRule {
+            allow_hold: false,
+            allow_drop: true,
+            min_days: 1,
+        };
+        let (row, _) = run(case(&[1, 8], rule));
+        assert!(!row.contains('D'));
+    }
+
+    #[test]
+    fn codes_render_as_the_manual_spells_them() {
+        let w = |start, finish, pickup, drop| {
+            Code::Work {
+                start,
+                finish,
+                pickup,
+                drop,
+            }
+            .text()
+        };
+        assert_eq!(w(false, false, false, false), "W");
+        assert_eq!(w(true, false, false, false), "SW");
+        assert_eq!(w(false, true, false, false), "WF");
+        assert_eq!(w(true, true, false, false), "SWF");
+        assert_eq!(w(false, false, false, true), "WD");
+        assert_eq!(w(true, false, false, true), "SWD");
+        assert_eq!(w(false, false, true, false), "PW");
+        assert_eq!(w(false, true, true, false), "PWF");
+    }
+
+    // ------------------------------------------------------------ whole Sub-Board
+
+    /// Strips become shoot days of one strip each; `days[i]` lists the cast on day i+1.
+    fn schedule_with_days(
+        days: &[&[&str]],
+        start: Option<Date>,
+    ) -> (History, BoardId, SubBoardId, CategoryId) {
+        let mut h = History::new(Schedule::with_builtin_categories("T"));
+        let (board, sub) = {
+            let b = &h.schedule().boards()[0];
+            (b.id, b.sub_boards[0].id)
+        };
+        let cast = h.schedule().categories().next().unwrap().id;
+        let mut by_name: BTreeMap<String, ElementId> = BTreeMap::new();
+        for names in days {
+            for n in *names {
+                if !by_name.contains_key(*n) {
+                    let e = ops::new_element(h.schedule_mut_for_ids(), cast, n, None).unwrap();
+                    by_name.insert((*n).into(), e.id);
+                    h.execute(Command::InsertElement(e)).unwrap();
+                }
+            }
+        }
+        h.execute(Command::Board(BoardCommand::SetSubBoardSettings {
+            board,
+            id: sub,
+            settings: SubBoardSettings {
+                start_date: start,
+                ..Default::default()
+            },
+        }))
+        .unwrap();
+        for names in days {
+            let id = h.schedule_mut_for_ids().new_sheet_id();
+            let sheet = ksched_core::Sheet {
+                id,
+                elements: names.iter().map(|n| by_name[*n]).collect(),
+                ..Default::default()
+            };
+            let last = h
+                .schedule()
+                .board(board)
+                .unwrap()
+                .sub_board(sub)
+                .unwrap()
+                .items
+                .last()
+                .copied();
+            let cmd = ops::add_sheet(h.schedule(), sheet, board, sub, last).unwrap();
+            h.execute(cmd).unwrap();
+            let brk = h.schedule_mut_for_ids().new_day_break_id();
+            let at = h
+                .schedule()
+                .board(board)
+                .unwrap()
+                .sub_board(sub)
+                .unwrap()
+                .items
+                .len();
+            h.execute(Command::Board(BoardCommand::InsertDayBreak {
+                board,
+                sub,
+                index: at,
+                day_break: DayBreak {
+                    id: brk,
+                    label: String::new(),
+                },
+            }))
+            .unwrap();
+        }
+        (h, board, sub, cast)
+    }
+
+    fn name_of(h: &History, id: ElementId) -> String {
+        h.schedule().element(id).unwrap().name.clone()
+    }
+
+    #[test]
+    fn a_sub_board_becomes_a_grid_padded_to_whole_weeks() {
+        // Start Friday 2026-10-16: days on Fri 16, Mon 19, Tue 20.
+        let (h, board, sub, cast) =
+            schedule_with_days(&[&["ANA", "BEN"], &["ANA"], &["BEN", "ANA"]], Some(day(5)));
+        let dood = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
+        assert_eq!(
+            dood.dates.first(),
+            Some(&day(0)),
+            "starts on the Sunday of the first week"
+        );
+        assert_eq!(dood.dates.len() % 7, 0);
+        assert_eq!(dood.dates.last().unwrap().weekday(), Weekday::Saturday);
+        assert_eq!(dood.rows.len(), 2);
+        let ana = dood
+            .rows
+            .iter()
+            .find(|r| name_of(&h, r.element) == "ANA")
+            .unwrap();
+        assert_eq!(ana.tally.worked, 3);
+        let texts: Vec<String> = ana.codes.iter().map(|c| c.text()).collect();
+        assert_eq!(&texts[5], "SW");
+        assert_eq!(&texts[8], "W");
+        assert_eq!(&texts[9], "WF");
+        assert!(!dood.needs_start_date);
+    }
+
+    #[test]
+    fn without_a_start_date_the_grid_asks_for_one() {
+        let (h, board, sub, cast) = schedule_with_days(&[&["ANA"]], None);
+        let dood = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
+        assert!(dood.needs_start_date);
+        assert!(dood.rows.is_empty());
+    }
+
+    #[test]
+    fn the_boneyard_has_no_dood() {
+        let (h, board, _, cast) = schedule_with_days(&[&["ANA"]], Some(day(1)));
+        let yard = h.schedule().board(board).unwrap().boneyard().unwrap().id;
+        assert_eq!(
+            compute(h.schedule(), board, yard, cast, Weekday::Sunday).unwrap(),
+            Dood::default()
+        );
+    }
+
+    #[test]
+    fn sub_board_rules_override_the_defaults_and_holidays_come_from_the_schedule() {
+        // ANA works Mon 12 and Fri 16 with a company holiday on Wed 14.
+        let (mut h, board, sub, cast) =
+            schedule_with_days(&[&["ANA"], &[], &[], &[], &["ANA"]], Some(day(1)));
+        let ana = h.schedule().elements().next().unwrap().id;
+        h.execute(Command::Board(BoardCommand::SetHolidays([day(3)].into())))
+            .unwrap();
+        let none = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
+        let row = &none.rows[0];
+        assert_eq!(row.tally.held, 0, "holds are off by default");
+
+        h.execute(Command::Board(BoardCommand::SetDoodRule {
+            board,
+            sub,
+            element: ana,
+            rule: Some(HOLD),
+        }))
+        .unwrap();
+        let holds = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
+        let row = &holds.rows[0];
+        // The holiday is not a shooting day: day 5 is Monday the 19th.
+        assert_eq!(row.tally.held, 3, "Tue, Thu and Fri; Wed is a holiday");
+        assert_eq!(row.codes[3].text(), "/");
+        assert_eq!(row.tally.worked, 3, "2 work + the holiday");
+        assert_eq!(rule_for(h.schedule(), board, sub, ana), HOLD);
+    }
+
+    #[test]
+    fn rows_sort_by_up_to_four_rules() {
+        let (h, board, sub, cast) =
+            schedule_with_days(&[&["ZED", "ANA"], &["ANA"], &["MIA"]], Some(day(1)));
+        let mut dood = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
+        let names = |d: &Dood| {
+            d.rows
+                .iter()
+                .map(|r| name_of(&h, r.element))
+                .collect::<Vec<_>>()
+        };
+        sort_rows(h.schedule(), &mut dood.rows, &[SortRule::Name]);
+        assert_eq!(names(&dood), ["ANA", "MIA", "ZED"]);
+        sort_rows(
+            h.schedule(),
+            &mut dood.rows,
+            &[SortRule::WorkedDays, SortRule::Name],
+        );
+        assert_eq!(
+            names(&dood),
+            ["ANA", "MIA", "ZED"],
+            "ANA works 2 days, the others 1"
+        );
+        sort_rows(
+            h.schedule(),
+            &mut dood.rows,
+            &[SortRule::FirstDay, SortRule::LastDay, SortRule::Name],
+        );
+        assert_eq!(
+            names(&dood),
+            ["ZED", "ANA", "MIA"],
+            "ZED ends Monday, ANA Tuesday"
+        );
+        sort_rows(h.schedule(), &mut dood.rows, &[SortRule::BoardId]);
+        assert_eq!(
+            names(&dood),
+            ["ZED", "ANA", "MIA"],
+            "Board IDs follow creation order"
+        );
+    }
+}

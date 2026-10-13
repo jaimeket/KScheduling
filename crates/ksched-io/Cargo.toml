@@ -1,0 +1,22 @@
+[package]
+name = "ksched-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "KScheduling file formats: .ksched / .kstemplate (ZIP of JSON), atomic save, backups."
+
+[dependencies]
+ksched-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+roxmltree.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

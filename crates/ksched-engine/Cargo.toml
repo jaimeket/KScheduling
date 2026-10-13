@@ -1,0 +1,15 @@
+[package]
+name = "ksched-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Derived scheduling data: shoot days, dates, totals. Pure functions of the document."
+
+[dependencies]
+ksched-core.workspace = true
+jiff.workspace = true
+
+[lints]
+workspace = true

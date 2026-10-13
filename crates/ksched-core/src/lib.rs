@@ -1,0 +1,24 @@
+//! The document model (plan §3.2) and its command/undo framework (§3.5). No UI dependency.
+//!
+//! Every change to a [`Schedule`] goes through a [`Command`] run by a [`History`].
+
+pub mod board;
+pub mod board_cmds;
+pub mod command;
+pub mod design;
+pub mod ids;
+pub mod model;
+pub mod ops;
+pub mod values;
+
+pub use board::{
+    Banner, BannerSize, Board, DayBreak, DoodRule, Event, EventKind, Item, SubBoard,
+    SubBoardSettings,
+};
+pub use board_cmds::BoardCommand;
+pub use command::{Command, History};
+pub use ids::{
+    BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, SheetId, SubBoardId,
+};
+pub use model::{BUILTIN_CATEGORIES, Category, Element, ProductionInfo, Schedule, Sheet};
+pub use values::{ClockTime, PageCount, ScreenTime, ValueError};

@@ -1,0 +1,17 @@
+[package]
+name = "ksched-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Strip layouts resolved to text cells: one model for the Board on screen and, later, reports."
+
+[dependencies]
+ksched-core.workspace = true
+jiff.workspace = true
+ksched-engine.workspace = true
+ksched-i18n.workspace = true
+
+[lints]
+workspace = true

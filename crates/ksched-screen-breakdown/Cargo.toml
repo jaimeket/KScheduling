@@ -1,0 +1,20 @@
+[package]
+name = "ksched-screen-breakdown"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The Breakdown screen: scene list, sheet header editor, category panels, Quick Add."
+
+[dependencies]
+ksched-core.workspace = true
+ksched-i18n.workspace = true
+ksched-ui.workspace = true
+egui.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true

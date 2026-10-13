@@ -1,0 +1,380 @@
+//! Plan §3.5: for any random command sequence, undoing everything returns the original
+//! document, and redoing everything returns the final one.
+
+use ksched_core::BoardCommand;
+use ksched_core::board::{Banner, DayBreak, Item, SubBoard};
+use ksched_core::command::Command;
+use ksched_core::ops;
+use ksched_core::{Element, History, PageCount, Schedule, Sheet};
+use proptest::prelude::*;
+
+#[derive(Clone, Debug)]
+enum Op {
+    AddElement(usize),
+    RemoveElement(usize),
+    Rename(usize, String),
+    AddSheet(Vec<usize>),
+    RemoveSheet(usize),
+    SetPages(usize, u32),
+    SetNumber(usize, String),
+    Attach(usize, usize, usize),
+    Detach(usize, usize),
+    MergeElements(usize, usize),
+    MergeSheets(usize, usize),
+    Renumber(usize, u64),
+    ToggleLock(usize),
+    MoveItem(usize, usize, usize, usize),
+    AddBanner(usize, usize, usize),
+    AddDayBreak(usize, usize, usize),
+    RemoveBanner(usize, usize),
+    RemoveDayBreak(usize, usize),
+    AddSubBoard(usize),
+    RemoveSubBoard(usize, usize),
+    AddBoard,
+    DuplicateBoard(usize),
+    RemoveBoard(usize),
+    Sort(usize, usize),
+    AddEvent(usize, usize, i8, i8, usize),
+    RemoveEvent(usize, usize, usize),
+    SetRule(usize, usize, usize, bool),
+    SetMoveDays(Vec<i8>),
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        (0..3usize).prop_map(Op::AddElement),
+        (0..50usize).prop_map(Op::RemoveElement),
+        (0..50usize, "[A-Z]{1,6}").prop_map(|(i, n)| Op::Rename(i, n)),
+        prop::collection::vec(0..50usize, 0..4).prop_map(Op::AddSheet),
+        (0..50usize).prop_map(Op::RemoveSheet),
+        (0..50usize, 0..100u32).prop_map(|(i, p)| Op::SetPages(i, p)),
+        (0..50usize, "[0-9A-Z]{1,4}").prop_map(|(i, n)| Op::SetNumber(i, n)),
+        (0..50usize, 0..50usize, 0..5usize).prop_map(|(a, b, c)| Op::Attach(a, b, c)),
+        (0..50usize, 0..50usize).prop_map(|(a, b)| Op::Detach(a, b)),
+        (0..50usize, 0..50usize).prop_map(|(a, b)| Op::MergeElements(a, b)),
+        (0..50usize, 0..50usize).prop_map(|(a, b)| Op::MergeSheets(a, b)),
+        (0..3usize, 1..20u64).prop_map(|(c, n)| Op::Renumber(c, n)),
+        (0..50usize).prop_map(Op::ToggleLock),
+        (0..3usize, 0..50usize, 0..4usize, 0..60usize)
+            .prop_map(|(b, i, s, x)| Op::MoveItem(b, i, s, x)),
+        (0..3usize, 0..4usize, 0..60usize).prop_map(|(b, s, x)| Op::AddBanner(b, s, x)),
+        (0..3usize, 0..4usize, 0..60usize).prop_map(|(b, s, x)| Op::AddDayBreak(b, s, x)),
+        (0..3usize, 0..20usize).prop_map(|(b, i)| Op::RemoveBanner(b, i)),
+        (0..3usize, 0..20usize).prop_map(|(b, i)| Op::RemoveDayBreak(b, i)),
+        (0..3usize).prop_map(Op::AddSubBoard),
+        (0..3usize, 0..4usize).prop_map(|(b, s)| Op::RemoveSubBoard(b, s)),
+        Just(Op::AddBoard),
+        (0..3usize).prop_map(Op::DuplicateBoard),
+        (0..3usize).prop_map(Op::RemoveBoard),
+        (0..3usize, 0..9usize).prop_map(|(b, k)| Op::Sort(b, k)),
+        (0..3usize, 0..4usize, 0..60i8, -3..10i8, 0..6usize)
+            .prop_map(|(b, s, d, l, k)| Op::AddEvent(b, s, d, l, k)),
+        (0..3usize, 0..4usize, 0..8usize).prop_map(|(b, s, i)| Op::RemoveEvent(b, s, i)),
+        (0..3usize, 0..4usize, 0..50usize, any::<bool>())
+            .prop_map(|(b, s, e, on)| Op::SetRule(b, s, e, on)),
+        prop::collection::vec(0..60i8, 0..4).prop_map(Op::SetMoveDays),
+    ]
+}
+
+fn board_sub(
+    h: &History,
+    b: usize,
+    sb: usize,
+) -> Option<(ksched_core::BoardId, ksched_core::SubBoardId)> {
+    let board = pick_ref(h.schedule().boards(), b)?;
+    Some((board.id, pick_ref(&board.sub_boards, sb)?.id))
+}
+
+fn pick_ref<T>(v: &[T], i: usize) -> Option<&T> {
+    if v.is_empty() {
+        None
+    } else {
+        Some(&v[i % v.len()])
+    }
+}
+
+fn pick<T: Clone>(v: &[T], i: usize) -> Option<T> {
+    if v.is_empty() {
+        None
+    } else {
+        Some(v[i % v.len()].clone())
+    }
+}
+
+/// Turns an op into a command against the current state. Indexes wrap, so most ops are valid;
+/// invalid ones are rejected by `execute` and must leave the document unchanged.
+fn build(h: &mut History, op: &Op) -> Option<Command> {
+    let cats: Vec<_> = h.schedule().categories().map(|c| c.id).collect();
+    let els: Vec<_> = h.schedule().elements().map(|e| e.id).collect();
+    let sheets: Vec<_> = h.schedule().sheets().map(|s| s.id).collect();
+    Some(match op {
+        Op::AddElement(c) => {
+            let category = pick(&cats, *c)?;
+            let id = h.schedule_mut_for_ids().new_element_id();
+            Command::InsertElement(Element {
+                id,
+                category,
+                name: format!("E{}", id.0),
+                ..Default::default()
+            })
+        }
+        Op::RemoveElement(i) => Command::RemoveElement(pick(&els, *i)?),
+        Op::Rename(i, name) => Command::RenameElement {
+            id: pick(&els, *i)?,
+            name: name.clone(),
+        },
+        Op::AddSheet(idx) => {
+            let mut elements = Vec::new();
+            for i in idx {
+                let e = pick(&els, *i)?;
+                if !elements.contains(&e) {
+                    elements.push(e);
+                }
+            }
+            let id = h.schedule_mut_for_ids().new_sheet_id();
+            Command::InsertSheet(Sheet {
+                id,
+                scene_number: id.0.to_string(),
+                set: "SET".into(),
+                pages: PageCount::ZERO,
+                elements,
+                ..Default::default()
+            })
+        }
+        Op::RemoveSheet(i) => Command::RemoveSheet(pick(&sheets, *i)?),
+        Op::SetPages(i, p) => Command::SetSheetPages {
+            id: pick(&sheets, *i)?,
+            pages: PageCount::from_eighths(*p),
+        },
+        Op::SetNumber(i, n) => Command::SetSheetNumber {
+            id: pick(&sheets, *i)?,
+            scene_number: n.clone(),
+        },
+        Op::Attach(s, e, at) => Command::AttachElement {
+            sheet: pick(&sheets, *s)?,
+            element: pick(&els, *e)?,
+            index: *at,
+        },
+        Op::Detach(s, e) => Command::DetachElement {
+            sheet: pick(&sheets, *s)?,
+            element: pick(&els, *e)?,
+        },
+        Op::MergeElements(a, b) => {
+            ops::merge_elements(h.schedule(), pick(&els, *a)?, pick(&els, *b)?).ok()?
+        }
+        Op::MergeSheets(a, b) => {
+            ops::merge_sheets(h.schedule(), pick(&sheets, *a)?, pick(&sheets, *b)?).ok()?
+        }
+        Op::Renumber(c, start) => {
+            let category = pick(&cats, *c)?;
+            let in_cat: Vec<_> = h
+                .schedule()
+                .elements()
+                .filter(|e| e.category == category)
+                .map(|e| e.id)
+                .collect();
+            ops::renumber(h.schedule(), category, &in_cat, *start).ok()?
+        }
+        Op::MoveItem(b, i, sb, x) => {
+            let board = pick(h.schedule().boards(), *b)?;
+            let all: Vec<Item> = board
+                .sub_boards
+                .iter()
+                .flat_map(|s| s.items.clone())
+                .collect();
+            let sub = pick(&board.sub_boards, *sb)?.id;
+            Command::Board(BoardCommand::MoveItem {
+                board: board.id,
+                item: pick(&all, *i)?,
+                sub,
+                index: *x,
+            })
+        }
+        Op::AddBanner(b, sb, x) => {
+            let (board, sub) = board_sub(h, *b, *sb)?;
+            let id = h.schedule_mut_for_ids().new_banner_id();
+            Command::Board(BoardCommand::InsertBanner {
+                board,
+                sub,
+                index: *x,
+                banner: Banner {
+                    id,
+                    text: "B".into(),
+                    ..Default::default()
+                },
+            })
+        }
+        Op::AddDayBreak(b, sb, x) => {
+            let (board, sub) = board_sub(h, *b, *sb)?;
+            let id = h.schedule_mut_for_ids().new_day_break_id();
+            Command::Board(BoardCommand::InsertDayBreak {
+                board,
+                sub,
+                index: *x,
+                day_break: DayBreak {
+                    id,
+                    label: String::new(),
+                },
+            })
+        }
+        Op::RemoveBanner(b, i) => {
+            let board = pick(h.schedule().boards(), *b)?;
+            let ids: Vec<_> = board.banners.keys().copied().collect();
+            Command::Board(BoardCommand::RemoveBanner {
+                board: board.id,
+                id: pick(&ids, *i)?,
+            })
+        }
+        Op::RemoveDayBreak(b, i) => {
+            let board = pick(h.schedule().boards(), *b)?;
+            let ids: Vec<_> = board.day_breaks.keys().copied().collect();
+            Command::Board(BoardCommand::RemoveDayBreak {
+                board: board.id,
+                id: pick(&ids, *i)?,
+            })
+        }
+        Op::AddSubBoard(b) => {
+            let board = pick(h.schedule().boards(), *b)?.id;
+            let id = h.schedule_mut_for_ids().new_sub_board_id();
+            Command::Board(BoardCommand::InsertSubBoard {
+                board,
+                index: 0,
+                sub: SubBoard {
+                    id,
+                    name: format!("S{}", id.0),
+                    boneyard: false,
+                    items: vec![],
+                    ..Default::default()
+                },
+            })
+        }
+        Op::RemoveSubBoard(b, sb) => {
+            let (board, id) = board_sub(h, *b, *sb)?;
+            Command::Board(BoardCommand::RemoveSubBoard { board, id })
+        }
+        Op::AddBoard => {
+            let n = h.schedule().boards().len();
+            let name = format!("Board {n} {}", h.schedule().sheets().count());
+            let board = ops::new_board(h.schedule_mut_for_ids(), &name).ok()?;
+            Command::Board(BoardCommand::InsertBoard { index: n, board })
+        }
+        Op::DuplicateBoard(b) => {
+            let src = pick(h.schedule().boards(), *b)?.id;
+            let name = format!("Copy of {}", h.schedule().boards().len());
+            let board = ops::duplicate_board(h.schedule_mut_for_ids(), src, &name).ok()?;
+            Command::Board(BoardCommand::InsertBoard { index: 0, board })
+        }
+        Op::RemoveBoard(b) => Command::Board(BoardCommand::RemoveBoard(
+            pick(h.schedule().boards(), *b)?.id,
+        )),
+        Op::Sort(b, k) => {
+            let board = pick(h.schedule().boards(), *b)?;
+            let sub = board.sub_boards.first()?.id;
+            ops::sort_sub_board(h.schedule(), board.id, sub, &[ops::SortKey::ALL[*k]]).ok()?
+        }
+        Op::AddEvent(b, sb, d, len, k) => {
+            use jiff::ToSpan;
+            let (board, sub) = board_sub(h, *b, *sb)?;
+            let start = jiff::civil::date(2026, 1, 1)
+                .checked_add(i64::from(*d).days())
+                .ok()?;
+            let end = start.checked_add(i64::from(*len).days()).ok()?;
+            let id = h.schedule_mut_for_ids().new_event_id();
+            Command::Board(BoardCommand::InsertEvent {
+                board,
+                sub,
+                event: ksched_core::Event {
+                    id,
+                    kind: ksched_core::EventKind::ALL[*k],
+                    start,
+                    end,
+                    ..Default::default()
+                },
+            })
+        }
+        Op::RemoveEvent(b, sb, i) => {
+            let (board, sub) = board_sub(h, *b, *sb)?;
+            let ids: Vec<_> = h
+                .schedule()
+                .board(board)?
+                .sub_board(sub)?
+                .events
+                .keys()
+                .copied()
+                .collect();
+            Command::Board(BoardCommand::RemoveEvent {
+                board,
+                sub,
+                id: pick(&ids, *i)?,
+            })
+        }
+        Op::SetRule(b, sb, e, on) => {
+            let (board, sub) = board_sub(h, *b, *sb)?;
+            let element = pick(
+                &h.schedule().elements().map(|e| e.id).collect::<Vec<_>>(),
+                *e,
+            )?;
+            let rule = on.then_some(ksched_core::DoodRule {
+                allow_hold: true,
+                allow_drop: false,
+                min_days: 2,
+            });
+            Command::Board(BoardCommand::SetDoodRule {
+                board,
+                sub,
+                element,
+                rule,
+            })
+        }
+        Op::SetMoveDays(days) => {
+            use jiff::ToSpan;
+            let set = days
+                .iter()
+                .filter_map(|d| {
+                    jiff::civil::date(2026, 1, 1)
+                        .checked_add(i64::from(*d).days())
+                        .ok()
+                })
+                .collect();
+            Command::Board(BoardCommand::SetMoveDays(set))
+        }
+        Op::ToggleLock(i) => {
+            let mut e = h.schedule().element(pick(&els, *i)?)?.clone();
+            e.id_locked = !e.id_locked;
+            Command::UpdateElement(e)
+        }
+    })
+}
+
+proptest! {
+    #[test]
+    fn undo_all_restores_and_redo_all_replays(ops in prop::collection::vec(op(), 0..80)) {
+        let mut h = History::new(Schedule::with_builtin_categories("P"));
+        let initial = h.schedule().clone();
+        prop_assert_eq!(h.schedule().check_invariants(), Ok(()));
+
+        let mut applied = 0;
+        for op in &ops {
+            if let Some(cmd) = build(&mut h, op) {
+                let before = h.schedule().clone();
+                match h.execute(cmd) {
+                    Ok(()) => applied += 1,
+                    Err(_) => prop_assert_eq!(h.schedule(), &before, "failed command changed state"),
+                }
+                // Every Board keeps its rules after every step.
+                prop_assert_eq!(h.schedule().check_invariants(), Ok(()), "after {:?}", op);
+            }
+        }
+        let finished = h.schedule().clone();
+
+        for _ in 0..applied {
+            prop_assert!(h.undo());
+            prop_assert_eq!(h.schedule().check_invariants(), Ok(()));
+        }
+        prop_assert!(!h.can_undo());
+        prop_assert_eq!(h.schedule(), &initial);
+
+        for _ in 0..applied { prop_assert!(h.redo()); }
+        prop_assert_eq!(h.schedule(), &finished);
+    }
+}

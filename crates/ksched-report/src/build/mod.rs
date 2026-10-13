@@ -1,0 +1,590 @@
+//! Report builders: each turns a schedule and a [`ReportDef`] into a [`Document`].
+
+mod breakdown;
+mod calendar;
+mod daily;
+mod dood;
+mod elements;
+mod oneline;
+
+use jiff::civil::Date;
+use ksched_core::design::StripLayout;
+use ksched_core::{Board, CategoryId, Item, Schedule, SubBoard};
+use ksched_engine::Calendar;
+use ksched_i18n::{t, tr};
+
+use crate::defs::{ReportDef, ReportError, ReportKind};
+use crate::doc::{Cell, Document, HeaderInfo, Rgb, Row, Section};
+
+pub(crate) const DARK: Rgb = [0x2B, 0x2B, 0x2B];
+pub(crate) const BLACK: Rgb = [0, 0, 0];
+pub(crate) const BAND: Rgb = [0xE4, 0xE4, 0xE4];
+pub(crate) const SOFT: Rgb = [0xF4, 0xF4, 0xF4];
+
+/// Everything a builder needs, resolved once.
+pub(crate) struct Ctx<'a> {
+    pub s: &'a Schedule,
+    pub def: &'a ReportDef,
+    pub board: &'a Board,
+    pub subs: Vec<&'a SubBoard>,
+    pub layout: StripLayout,
+    /// Base font size in points.
+    pub base: f32,
+}
+
+impl<'a> Ctx<'a> {
+    fn new(s: &'a Schedule, def: &'a ReportDef) -> Result<Self, ReportError> {
+        let board = match def.board {
+            Some(id) => s.board(id),
+            None => s.boards().first(),
+        }
+        .ok_or(ReportError::NoBoard)?;
+        let mut subs: Vec<&SubBoard> = def
+            .subs
+            .iter()
+            .filter_map(|id| board.sub_board(*id))
+            .collect();
+        if subs.is_empty() {
+            subs.extend(
+                board
+                    .sub_boards
+                    .iter()
+                    .find(|x| !x.boneyard)
+                    .or(board.sub_boards.first()),
+            );
+        }
+        if subs.is_empty() {
+            return Err(ReportError::NoBoard);
+        }
+        let layout = s
+            .layout(board.layout)
+            .or_else(|| s.layouts().first())
+            .cloned()
+            .ok_or(ReportError::NoBoard)?;
+        Ok(Ctx {
+            s,
+            def,
+            board,
+            subs,
+            layout,
+            base: def.font.points(),
+        })
+    }
+
+    pub fn cell(&self, text: impl Into<String>, weight: f32) -> Cell {
+        Cell::new(text, weight, self.base)
+    }
+
+    pub fn first_sub(&self) -> &'a SubBoard {
+        self.subs[0]
+    }
+
+    pub fn calendar(&self, sub: &SubBoard) -> Calendar {
+        ksched_engine::shoot_calendar(self.s, self.board.id, sub.id).unwrap_or_default()
+    }
+
+    /// The categories to list: the chosen ones, else every category (in order).
+    pub fn categories(&self) -> Vec<CategoryId> {
+        if self.def.categories.is_empty() {
+            self.s.categories().map(|c| c.id).collect()
+        } else {
+            self.def
+                .categories
+                .iter()
+                .copied()
+                .filter(|c| self.s.category(*c).is_some())
+                .collect()
+        }
+    }
+
+    pub fn category_name(&self, id: CategoryId) -> String {
+        self.s
+            .category(id)
+            .map(|c| match &c.builtin {
+                Some(key) => tr(&format!("categories.{key}")),
+                None => c.name.clone(),
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn in_range(&self, date: Option<Date>) -> bool {
+        if self.def.from.is_none() && self.def.to.is_none() {
+            return true;
+        }
+        let Some(d) = date else { return false };
+        self.def.from.is_none_or(|f| d >= f) && self.def.to.is_none_or(|t| d <= t)
+    }
+
+    /// A note row for a report with nothing to show.
+    pub fn nothing(&self) -> Section {
+        Section {
+            name: "Report".into(),
+            landscape: false,
+            rows: vec![Row::single(vec![
+                self.cell(t!("report.nothing_to_show"), 1.0).wrapped(),
+            ])],
+        }
+    }
+}
+
+/// Items of a Sub-Board cut into days: everything up to and including a Day Break is one day.
+pub(crate) struct Segment {
+    pub items: Vec<Item>,
+    /// Index into [`Calendar::days`]; `None` for the strips below the last Day Break.
+    pub day: Option<usize>,
+}
+
+pub(crate) fn segments(items: &[Item]) -> Vec<Segment> {
+    let mut out = Vec::new();
+    let mut current = Vec::new();
+    let mut day = 0;
+    for item in items {
+        current.push(*item);
+        if matches!(item, Item::DayBreak(_)) {
+            out.push(Segment {
+                items: std::mem::take(&mut current),
+                day: Some(day),
+            });
+            day += 1;
+        }
+    }
+    if !current.is_empty() {
+        out.push(Segment {
+            items: current,
+            day: None,
+        });
+    }
+    out
+}
+
+pub(crate) fn minutes_text(minutes: u32) -> String {
+    format!("{}:{:02}", minutes / 60, minutes % 60)
+}
+
+pub(crate) fn date_text(date: Date) -> String {
+    ksched_layout::format_date(date)
+}
+
+fn header(s: &Schedule, def: &ReportDef, today: Date) -> HeaderInfo {
+    let p = s.production();
+    let title = if p.title.trim().is_empty() {
+        s.name().to_string()
+    } else {
+        p.title.clone()
+    };
+    HeaderInfo {
+        production: title,
+        company: p.company.clone(),
+        show_production: def.header.production,
+        show_date: def.header.date,
+        show_page_numbers: def.header.page_numbers,
+        printed: today.strftime("%b %d, %Y").to_string(),
+    }
+}
+
+pub fn kind_title(kind: ReportKind) -> String {
+    match kind {
+        ReportKind::OneLine => t!("report_kinds.one_line"),
+        ReportKind::ShootingSchedule => t!("report_kinds.shooting"),
+        ReportKind::Dood => t!("report_kinds.dood"),
+        ReportKind::DoodSummary => t!("report_kinds.dood_summary"),
+        ReportKind::DailyCategoryTotal => t!("report_kinds.daily_total"),
+        ReportKind::Breakdown => t!("report_kinds.breakdown"),
+        ReportKind::Calendar => t!("report_kinds.calendar"),
+        ReportKind::ElementList => t!("report_kinds.element_list"),
+        ReportKind::ElementDetail => t!("report_kinds.element_detail"),
+    }
+}
+
+/// Builds a report. `today` is printed in the page header.
+pub fn build(s: &Schedule, def: &ReportDef, today: Date) -> Result<Document, ReportError> {
+    let ctx = Ctx::new(s, def)?;
+    let sections = match def.kind {
+        ReportKind::OneLine => oneline::build(&ctx, false)?,
+        ReportKind::ShootingSchedule => oneline::build(&ctx, true)?,
+        ReportKind::Dood => dood::report(&ctx)?,
+        ReportKind::DoodSummary => dood::summary(&ctx)?,
+        ReportKind::DailyCategoryTotal => daily::build(&ctx)?,
+        ReportKind::Breakdown => breakdown::build(&ctx)?,
+        ReportKind::Calendar => calendar::build(&ctx)?,
+        ReportKind::ElementList => elements::list(&ctx)?,
+        ReportKind::ElementDetail => elements::detail(&ctx)?,
+    };
+    let sections = if sections.iter().all(|sec| sec.rows.is_empty()) {
+        vec![ctx.nothing()]
+    } else {
+        sections
+    };
+    let subtitle = ctx
+        .subs
+        .iter()
+        .map(|x| x.name.clone())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(Document {
+        title: kind_title(def.kind),
+        subtitle: format!("{} — {}", ctx.board.name, subtitle),
+        header: header(s, def, today),
+        sections,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::defs::{GroupBy, PageBreak, QuantityMode, ReportDef, ReportKind};
+    use crate::doc::RowKind;
+    use crate::fixture::{Fixture, production, start};
+    use crate::page::PageStyle;
+    use crate::{paginate, pdf};
+    use jiff::civil::date;
+    use ksched_core::BoardCommand;
+
+    fn doc(f: &Fixture, def: &ReportDef) -> Document {
+        build(f.history.schedule(), def, date(2026, 10, 13)).unwrap()
+    }
+
+    fn lines(d: &Document) -> Vec<String> {
+        d.dump().lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn one_line_has_strips_banners_shoot_days_and_end_of_day_rows() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::OneLine));
+        assert_eq!(d.title, "One-line Schedule");
+        assert_eq!(d.header.production, "Night Train");
+        assert_eq!(d.header.printed, "Oct 13, 2026");
+        let rows = &d.sections[0].rows;
+        // strip 1, strip 2, shoot day, end of day, banner, strip 3, shoot day, end, strip 4, shoot day, end, strip 5
+        assert_eq!(rows.len(), 12, "{}", d.dump());
+        assert!(rows[0].text().starts_with("1\tINT\tKITCHEN\tDAY"));
+        assert_eq!(rows[0].lines.len(), 2, "two layout rows");
+        assert_eq!(
+            rows[0].fill,
+            Some([0xF2, 0xF2, 0xF2]),
+            "interior day is white"
+        );
+        assert!(rows[2].text().contains("Shoot Day #1") && rows[2].text().contains("Fri Oct 16"));
+        assert!(rows[3].text().contains("End of Day #1") && rows[3].text().contains("2 strips"));
+        assert!(rows[4].text().contains("STATION UNIT") && rows[4].text().contains("0:30"));
+        assert!(rows[6].text().contains("Shoot Day #2") && rows[6].text().contains("Mon Oct 19"));
+        assert_eq!(
+            rows[11].text().split('\t').next(),
+            Some("5"),
+            "the unscheduled strip is last"
+        );
+    }
+
+    #[test]
+    fn one_line_filters_by_date_and_breaks_pages_per_day() {
+        let f = production();
+        let mut def = ReportDef::new(ReportKind::OneLine);
+        def.from = Some(date(2026, 10, 19));
+        def.to = Some(date(2026, 10, 19));
+        let rows = &doc(&f, &def).sections[0].rows;
+        assert_eq!(rows.len(), 4, "banner, strip 3, shoot day, end of day");
+        assert!(rows.iter().any(|r| r.text().contains("Mon Oct 19")));
+
+        let mut def = ReportDef::new(ReportKind::OneLine);
+        def.page_break = PageBreak::PerDay;
+        let rows = &doc(&f, &def).sections[0].rows;
+        let breaks: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.page_break_before)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(
+            breaks,
+            [4, 8, 11],
+            "each day after the first, and the unscheduled tail"
+        );
+        let pages = paginate(&doc(&f, &def), &PageStyle::default());
+        assert_eq!(pages.len(), 4);
+    }
+
+    #[test]
+    fn one_line_can_hide_banners_and_shoot_days_or_print_a_selection() {
+        let f = production();
+        let mut def = ReportDef::new(ReportKind::OneLine);
+        def.show_banners = false;
+        def.show_shoot_days = false;
+        assert_eq!(doc(&f, &def).sections[0].rows.len(), 12 - 1 - 3);
+
+        let items = &f
+            .history
+            .schedule()
+            .board(f.board)
+            .unwrap()
+            .sub_board(f.sub)
+            .unwrap()
+            .items;
+        let mut def = ReportDef::new(ReportKind::OneLine);
+        def.only_items = Some(vec![items[0], items[1]]);
+        let rows = &doc(&f, &def).sections[0].rows;
+        assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn several_sub_boards_print_in_one_document_with_unit_banners() {
+        let mut f = production();
+        let id = f.history.schedule_mut_for_ids().new_sub_board_id();
+        f.history
+            .execute(ksched_core::command::Command::Board(
+                BoardCommand::InsertSubBoard {
+                    board: f.board,
+                    index: 1,
+                    sub: ksched_core::SubBoard {
+                        id,
+                        name: "Unit 2".into(),
+                        ..Default::default()
+                    },
+                },
+            ))
+            .unwrap();
+        let mut def = ReportDef::new(ReportKind::OneLine);
+        def.subs = vec![f.sub, id];
+        let d = doc(&f, &def);
+        let banners: Vec<&Row> = d.sections[0]
+            .rows
+            .iter()
+            .filter(|r| r.text().contains(" — "))
+            .collect();
+        assert_eq!(banners.len(), 2);
+        assert!(banners[1].page_break_before);
+        assert!(banners[1].text().contains("Unit 2"));
+        assert!(d.subtitle.contains("Sub-Board 1, Unit 2"));
+    }
+
+    #[test]
+    fn shooting_schedule_lists_the_categories_under_each_strip() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::ShootingSchedule));
+        let text = d.dump();
+        assert!(text.contains("Cast Members\tANA, BEN"), "{text}");
+        assert!(text.contains("Cast Members\tANA, CARLA") && text.contains("Props\tGUN"));
+        let rows = &d.sections[0].rows;
+        assert!(rows[0].keep_with_next, "a strip stays with its lists");
+
+        let mut def = ReportDef::new(ReportKind::ShootingSchedule);
+        def.categories = vec![f.history.schedule().categories().nth(6).unwrap().id];
+        let text = doc(&f, &def).dump();
+        assert!(text.contains("Props\tGUN") && !text.contains("Cast Members"));
+    }
+
+    #[test]
+    fn dood_report_shows_codes_per_element_and_totals() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::Dood));
+        let names: Vec<&str> = d.sections.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Cast Members", "Props"], "categories with rows");
+        let rows = &d.sections[0].rows;
+        let ana = rows.iter().find(|r| r.text().contains("1  ANA")).unwrap();
+        let cells: Vec<&str> = ana.lines[0].iter().map(|c| c.text.as_str()).collect();
+        // Fri 16 SW, Sat 17 off, Sun 18 off, Mon 19 W, Tue 20 WF: dates start Sunday 11.
+        assert_eq!(&cells[1 + 5], &"SW");
+        assert_eq!(&cells[1 + 8], &"W");
+        assert_eq!(&cells[1 + 9], &"WF");
+        let totals: Vec<&str> = cells.iter().rev().take(4).rev().copied().collect();
+        assert_eq!(totals, ["3", "0", "0", "0"]);
+        let carla = rows.iter().find(|r| r.text().contains("CARLA")).unwrap();
+        assert!(
+            carla.lines[0].iter().any(|c| c.text == "FT"),
+            "the fitting shows"
+        );
+        assert!(
+            ana.lines[0].iter().skip(1).any(|c| c.fill.is_some()),
+            "codes are coloured"
+        );
+        assert!(d.sections[0].landscape);
+    }
+
+    #[test]
+    fn dood_report_needs_a_start_date_and_summary_totals_add_up() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::DoodSummary));
+        let text = d.dump();
+        let ana = text.lines().find(|l| l.contains("ANA")).unwrap();
+        assert!(ana.contains("\t3\t0\t0\t0\t0\t"), "{ana}");
+        assert!(ana.contains("Fri Oct 16") && ana.contains("Tue Oct 20"));
+        let carla = text.lines().find(|l| l.contains("CARLA")).unwrap();
+        assert!(
+            carla.contains("\t2\t0\t0\t1\t0\t"),
+            "work + fitting: {carla}"
+        );
+        assert!(text.lines().any(|l| l.contains("Total")));
+
+        let mut g = production();
+        g.history
+            .execute(ksched_core::command::Command::Board(
+                BoardCommand::SetSubBoardSettings {
+                    board: g.board,
+                    id: g.sub,
+                    settings: Default::default(),
+                },
+            ))
+            .unwrap();
+        let err = build(
+            g.history.schedule(),
+            &ReportDef::new(ReportKind::Dood),
+            date(2026, 10, 13),
+        )
+        .unwrap_err();
+        assert_eq!(err, ReportError::NeedsStartDate);
+    }
+
+    #[test]
+    fn daily_category_total_counts_daily_or_full_and_needs_day_breaks() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::DailyCategoryTotal));
+        let l = lines(&d);
+        assert!(l[0].contains("Cast Members") && l[0].contains("Props"));
+        assert!(l[1].starts_with("1\tFri Oct 16\t2\t0\t2"), "{}", l[1]);
+        assert!(l[2].starts_with("2\tMon Oct 19\t2\t1\t3"), "{}", l[2]);
+        assert!(l[3].starts_with("3\tTue Oct 20\t1\t0\t1"), "{}", l[3]);
+        assert!(l[4].contains("Total\t5\t1\t6"), "{}", l[4]);
+
+        let mut def = ReportDef::new(ReportKind::DailyCategoryTotal);
+        def.quantity = QuantityMode::Full;
+        // Day 1: ANA once + BEN twice (scenes 1 and 2) = 3 cast.
+        assert!(lines(&doc(&f, &def))[1].starts_with("1\tFri Oct 16\t3"));
+
+        let mut empty =
+            ksched_core::History::new(ksched_core::Schedule::with_builtin_categories("E"));
+        let _ = &mut empty;
+        let err = build(
+            empty.schedule(),
+            &ReportDef::new(ReportKind::DailyCategoryTotal),
+            date(2026, 10, 13),
+        )
+        .unwrap_err();
+        assert_eq!(err, ReportError::NeedsDayBreaks);
+    }
+
+    #[test]
+    fn breakdown_by_strip_has_a_page_per_sheet_and_by_day_merges_the_categories() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::Breakdown));
+        let rows = &d.sections[0].rows;
+        let headings: Vec<&Row> = rows.iter().filter(|r| r.kind == RowKind::Heading).collect();
+        assert_eq!(headings.len(), 5);
+        assert!(
+            headings[0]
+                .text()
+                .starts_with("Scene 1\tINT KITCHEN - DAY\tDay 1  Fri Oct 16")
+        );
+        assert!(
+            headings.iter().skip(1).all(|r| r.page_break_before) && !headings[0].page_break_before
+        );
+        assert!(d.dump().contains("Synopsis\tSynopsis of scene 3."));
+        assert!(d.dump().contains("Cast Members\tANA, CARLA"));
+
+        let mut def = ReportDef::new(ReportKind::Breakdown);
+        def.group_by = GroupBy::Day;
+        let d = doc(&f, &def);
+        let text = d.dump();
+        assert!(text.contains("Day 1  Fri Oct 16\t"));
+        assert!(text.contains("ANA [1], BEN [1, 2]"), "{text}");
+        assert!(text.contains("Scenes\t1 KITCHEN; 2 ROOF"));
+    }
+
+    #[test]
+    fn calendar_report_has_a_month_with_days_events_and_totals() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::Calendar));
+        assert_eq!(d.sections.len(), 1);
+        assert_eq!(d.sections[0].name, "October 2026");
+        // Heading, weekday header and 5 weeks.
+        assert_eq!(d.sections[0].rows.len(), 7);
+        let text = d.dump();
+        assert!(text.contains("Day 1") && text.contains("Day 3"));
+        assert!(text.contains("Wardrobe"), "the fitting event: {text}");
+        assert!(
+            text.contains("2 sc · 12/8".replace("12/8", "1 4/8").as_str())
+                || text.contains("2 sc ·"),
+            "{text}"
+        );
+        let grey = d.sections[0].rows[2..]
+            .iter()
+            .flat_map(|r| r.lines[0].iter())
+            .filter(|c| c.fill == Some([0xD9, 0xD9, 0xD9]))
+            .count();
+        assert!(grey >= 4, "weekends are shaded: {grey}");
+    }
+
+    #[test]
+    fn element_list_and_detail() {
+        let f = production();
+        let d = doc(&f, &ReportDef::new(ReportKind::ElementList));
+        let text = d.dump();
+        assert!(text.contains("1\tANA\t3\t1, 3, 4\t3\t1, 2, 3"), "{text}");
+        assert!(text.contains("Props") && text.contains("GUN"));
+
+        let mut def = ReportDef::new(ReportKind::ElementDetail);
+        def.element = Some(f.ana);
+        let text = doc(&f, &def).dump();
+        assert!(text.contains("1  ANA\tCast Members"));
+        assert!(text.contains("Fri Oct 16\t1\t1\tINT KITCHEN"));
+        assert!(text.contains("Tue Oct 20\t3\t4\tEXT PLATFORM"));
+        assert!(!text.contains("BEN"));
+    }
+
+    #[test]
+    fn an_empty_report_says_so_instead_of_printing_nothing() {
+        let f = production();
+        let mut def = ReportDef::new(ReportKind::ElementDetail);
+        def.element = Some(f.gun);
+        def.from = Some(date(2027, 1, 1));
+        let d = doc(&f, &def);
+        assert!(d.dump().contains("Nothing to show"));
+    }
+
+    #[test]
+    fn every_report_becomes_a_valid_pdf() {
+        let f = production();
+        for kind in ReportKind::ALL {
+            let d = doc(&f, &ReportDef::new(kind));
+            let pages = paginate(&d, &PageStyle::default());
+            let bytes = pdf::write(&pages).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            let parsed =
+                lopdf::Document::load_mem(&bytes).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            assert_eq!(parsed.get_pages().len(), pages.len(), "{kind:?}");
+            assert!(!pages[0].ops.is_empty(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn start_date_is_the_fridays() {
+        assert_eq!(start().weekday(), jiff::civil::Weekday::Friday);
+    }
+}
+
+#[cfg(test)]
+mod samples {
+    use super::*;
+    use crate::defs::{ReportDef, ReportKind};
+    use crate::fixture::production;
+    use crate::{paginate, pdf};
+
+    /// Writes one PDF per report to `$KSCHED_SAMPLE_DIR` for a visual check:
+    /// `KSCHED_SAMPLE_DIR=/tmp/x cargo test -p ksched-report write_samples -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_samples() {
+        let Ok(dir) = std::env::var("KSCHED_SAMPLE_DIR") else {
+            return;
+        };
+        let f = production();
+        for kind in ReportKind::ALL {
+            let doc = build(
+                f.history.schedule(),
+                &ReportDef::new(kind),
+                jiff::civil::date(2026, 10, 13),
+            )
+            .unwrap();
+            let bytes = pdf::write(&paginate(&doc, &Default::default())).unwrap();
+            std::fs::write(format!("{dir}/{kind:?}.pdf"), bytes).unwrap();
+        }
+    }
+}
