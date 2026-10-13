@@ -1,5 +1,9 @@
 //! Repo tasks. `cargo xtask i18n-check` verifies translations (plan §3.6).
 
+mod brand;
+mod package;
+mod sample;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,7 +14,27 @@ use ksched_i18n::{Strings, parse, placeholders};
 fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         Some("i18n-check") => i18n_check(),
-        _ => bail!("usage: cargo xtask i18n-check"),
+        Some("icons") => {
+            let dir = root().join("assets/brand/generated");
+            brand::write_iconset(
+                include_str!("../../assets/brand/kscheduling-icon.svg"),
+                &dir.join("KScheduling.iconset"),
+            )?;
+            println!("wrote {}", dir.join("KScheduling.iconset").display());
+            Ok(())
+        }
+        Some("sample") => {
+            sample::write(&root().join("samples"))?;
+            println!("wrote samples/night-train.fdx and samples/night-train.ksched");
+            Ok(())
+        }
+        Some("package-macos") => {
+            let skip_build = std::env::args().any(|a| a == "--skip-build");
+            package::package_macos(&root(), &package::Options { skip_build }).map(|_| ())
+        }
+        _ => {
+            bail!("usage: cargo xtask <i18n-check | icons | sample | package-macos [--skip-build]>")
+        }
     }
 }
 

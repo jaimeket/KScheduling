@@ -52,14 +52,32 @@ pub fn locale_dirs() -> Vec<PathBuf> {
     if let Some(d) = app_dir() {
         dirs.push(d.join("locales"));
     }
-    if let Some(exe) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-    {
-        dirs.push(exe.join("locales"));
+    for base in resource_dirs() {
+        dirs.push(base.join("locales"));
     }
     dirs.push(PathBuf::from("locales"));
     dirs
+}
+
+/// Folders that hold the files shipped with the app: next to the program, and for a macOS
+/// bundle (`KScheduling.app/Contents/MacOS/<program>`) the bundle's `Resources` folder.
+pub fn resource_dirs() -> Vec<PathBuf> {
+    let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+    else {
+        return Vec::new();
+    };
+    vec![exe_dir.join("../Resources"), exe_dir]
+}
+
+/// The sample schedule that ships with the app, if it can be found.
+pub fn sample_schedule_path() -> Option<PathBuf> {
+    resource_dirs()
+        .into_iter()
+        .map(|d| d.join("samples").join("night-train.ksched"))
+        .chain(std::iter::once(PathBuf::from("samples/night-train.ksched")))
+        .find(|p| p.is_file())
 }
 
 impl Preferences {
@@ -84,6 +102,16 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_folders_include_the_bundle_resources() {
+        let dirs = locale_dirs();
+        assert!(
+            dirs.iter().any(|d| d.ends_with("Resources/locales")),
+            "{dirs:?}"
+        );
+        assert!(dirs.last().is_some_and(|d| d == Path::new("locales")));
+    }
 
     #[test]
     fn preferences_round_trip_and_fall_back_to_defaults() {

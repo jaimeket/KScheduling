@@ -279,13 +279,31 @@ Each milestone ends in a runnable, tested state. Sizes are relative (S ≈ days,
 - Performance pass on a 600-scene and a 10 × 60 series schedule.
 - **Exit: v1.0 release candidate.**
 
-### M8: Packaging and release (S)
+### M8: Packaging and release (S): macOS only
 
-- Signed macOS app bundle (`.app`/`.dmg`), Windows installer, Linux AppImage or Flatpak.
-- Docs: user guide, file format spec, translation guide, contribution guide.
-- Sample schedule and sample translation (a second language to prove the pipeline end to end).
+Windows and Linux packaging are moved to **Future** for now. The code and CI still build and test
+on all three systems.
+
+- `cargo xtask package-macos`: `KScheduling.app` (icon made from the brand SVG, `Info.plist`,
+  translations, sample, license) and a `.dmg`. Ad-hoc signed by default; Developer ID signing and
+  notarization through `KSCHED_SIGN_IDENTITY` and `KSCHED_NOTARY_PROFILE`
+  ([docs/packaging.md](docs/packaging.md)).
+- `cargo xtask sample` and `cargo xtask icons`.
+- Docs: [README](README.md), [user guide](docs/user-guide.md), [file format](docs/file-format.md),
+  [translation guide](docs/translation-guide.md), [packaging](docs/packaging.md),
+  [contributing](CONTRIBUTING.md).
+- Sample schedule (*Night Train*, File > Open Sample Schedule) and a sample Spanish translation
+  that proves the pipeline end to end.
+- A release workflow for tagged builds (`.github/workflows/release.yml`).
+- **Exit:** a signed disk image that opens on a clean Mac. *Ad-hoc signing and the disk image are
+  verified here; a Developer ID build and notarization need your Apple credentials.*
 
 ### Future (not scheduled)
+
+- **Windows:** installer (MSI or MSIX, signed), `xtask package-windows`, a release job.
+- **Linux:** AppImage or Flatpak, desktop entry and icons, `xtask package-linux`, a release job.
+- **macOS extras:** a universal (arm64 + x86_64) binary, opening `.ksched` by double-click in
+  Finder (file association and the open-document event), automatic updates.
 
 - **`.mmsx` import**, blocked on obtaining sample files from the project owner (see §7). Plan when samples exist: study the container, write the reader behind the `Format` trait, add golden tests built from real files, then consider export.
 - MMS 6 `.msd` import and export, `.mbl` budget export for Movie Magic Budgeting.
@@ -350,3 +368,22 @@ Because MMS is closed, correctness comes from **the manual's described behaviour
 3. Add `ksched-i18n` loading `locales/en.toml`, plus `xtask i18n-check`.
 4. Run the 5,000-strip virtual board spike in egui.
 5. Start `ksched-core`: IDs, value types and the command framework (M1).
+
+---
+
+## 9. What changed while building (decisions and deviations)
+
+- **XML:** `roxmltree` instead of `quick-xml` (it resolves entities for us).
+- **PDF:** `krilla` (spike result, M5); print font Liberation Sans; text measured with `ab_glyph`
+  at the em size. Excel: `rust_xlsxwriter`. Images: `image` (PNG and JPEG only).
+- **Dates:** `jiff`, civil dates only. Date format and week start are preferences.
+- **Header categories** (Location, Unit, Sequence, Episode, Script Day) are plain text on the sheet,
+  not elements of built-in categories as in MMS. Revisit if scheduling by them is needed.
+- **Linking** is materialised (adding A to a sheet adds B), not expanded at read time.
+- **`.sex` import** reads scenes and cast only; tags need a real sample (see `docs/behaviour-notes.md`).
+- **Saved report and layout files** are `.kslayout` and `.ksreport`; saved reports are not stored
+  inside the schedule.
+- **Not built:** cell merging and line styles in the strip designer, a calendar strip designer,
+  pictures in reports other than Element Detail, an in-app print dialog (Print opens the PDF).
+- Every scheduling rule the manuals leave open is listed in `docs/behaviour-notes.md` with its
+  status. Anything marked *unverified* should be reviewed by an experienced scheduler (plan §5.2).

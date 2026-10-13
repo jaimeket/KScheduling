@@ -6,6 +6,10 @@ use ksched_i18n::t;
 use kscheduling::shell::Shell;
 
 fn main() -> anyhow::Result<()> {
+    let file: Option<std::path::PathBuf> = std::env::args_os()
+        .nth(1)
+        .map(Into::into)
+        .filter(|p: &std::path::PathBuf| p.is_file());
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
@@ -27,7 +31,14 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         &t!("app.name"),
         options,
-        Box::new(|cc| Ok(Box::new(Shell::with_saved_preferences(&cc.egui_ctx)))),
+        Box::new(move |cc| {
+            let mut shell = Shell::with_saved_preferences(&cc.egui_ctx);
+            // `kscheduling film.ksched` opens that file.
+            if let Some(path) = &file {
+                shell.open_file(path);
+            }
+            Ok(Box::new(shell))
+        }),
     )
     .map_err(|e| anyhow::anyhow!("failed to start the GUI: {e}"))
 }

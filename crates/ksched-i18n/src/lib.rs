@@ -289,6 +289,31 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_spanish_translation_loads_and_keeps_its_placeholders() {
+        let _turn = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales"));
+        let found = discover(&[dir]);
+        let es = found
+            .iter()
+            .find(|l| l.code == "es")
+            .expect("locales/es.toml is found");
+        assert_eq!(es.name, "Español");
+        use_locale(es).unwrap();
+        assert_eq!(tr("tabs.board"), "Tablero");
+        assert_eq!(t!("board.end_of_day", number = 3), "Fin del día #3");
+        assert_eq!(t!("files.import_done", count = 1), "Se importó 1 escena.");
+        assert_eq!(
+            t!("files.import_done", count = 4),
+            "Se importaron 4 escenas."
+        );
+        assert_eq!(tr("months.m3"), "Marzo");
+        // Keys the translation does not have are English.
+        assert_eq!(tr("board_screen.rename"), "Rename");
+        use_locale(&found[0]).unwrap();
+        assert_eq!(tr("tabs.board"), "Board");
+    }
+
+    #[test]
     fn lookup_falls_back_and_fills_placeholders() {
         let _turn = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(t!("tabs.dood"), "Day-Out-of-Days");

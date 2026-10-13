@@ -1,0 +1,78 @@
+# File formats
+
+KScheduling's files are open and meant to be read by other tools. Everything is ZIP and JSON.
+
+## `.ksched`: a schedule
+
+A ZIP archive with these entries:
+
+| Entry | Content |
+|---|---|
+| `meta.json` | `{"format_version": 1, "app_version": "1.0.0-rc.1"}` |
+| `schedule.json` | The whole document (below). Pretty-printed, keys in a stable order, so it diffs well in Git |
+| `images/<blake3>.<png\|jpg>` | One entry per picture, named by the BLAKE3 hash of its bytes |
+
+Saving the same document twice gives identical bytes (ZIP timestamps are fixed). Saves are
+atomic: the file is written next to the target and renamed into place.
+
+`format_version` is the version of this layout. A program refuses a file with a higher version
+than it knows. Older versions are migrated on load.
+
+### `schedule.json`
+
+| Key | Content |
+|---|---|
+| `name` | The schedule's name |
+| `next_id` | The next unused numeric ID. IDs are never reused |
+| `categories` | `id -> {name, builtin, auto_board_id, exclude_from_board, allow_drop_pickup, min_days_drop_pickup, use_in_daily_quantity, property_schema}`. `builtin` is the key of a built-in category (`cast_members`, ...) or null |
+| `elements` | `id -> {category, name, board_id, id_locked, exclude_from_board, allow_hold_days, properties, links, images}` |
+| `sheets` | `id -> ` the 17 header fields (`scene_number`, `int_ext`, `time_of_day`, `set`, `pages` in eighths, `sunrise`, `sunset`, `shoot_time` and `screen_time` as minutes or seconds, `location`, ...), `description`, `elements` (IDs in order) and `images` (hashes) |
+| `boards` | Array of Boards (below) |
+| `holidays`, `move_days` | Company-wide dates, `YYYY-MM-DD` |
+| `production` | `title`, `company`, `producer`, `director`, `first_ad`, `prepared_by` |
+| `images` | `hash -> {hash, name, ext}`. The bytes are in the `images/` entries |
+| `red_flag_types`, `red_flags` | Kinds with a colour, and `element` x `date` x `kind` x `note` |
+| `layouts`, `color_rules` | Strip layouts (rows of cells) and the strip colours by I/E and time of day |
+
+**Boards.** A Board is `{id, name, layout, sub_boards, banners, day_breaks}`. A Sub-Board has an
+`items` array in order, where each item is `{"Strip": sheet_id}`, `{"Banner": id}` or
+`{"DayBreak": id}`, plus `boneyard`, `settings` (start date, working week, off days), `events`
+and `dood_rules`.
+
+**Rules a valid file keeps** (checked on load by `ksched-cli validate`):
+
+- every Board has exactly one Boneyard and at least one other Sub-Board;
+- every sheet appears exactly once, as a strip, in every Board;
+- every banner and day break appears once and is listed in its Board;
+- every Board's layout, and every picture an element or sheet shows, exists.
+
+Elements and sheets refer to each other by ID, never by name.
+
+## `.kstemplate`: a template
+
+The same container as `.ksched`, with the scenes, elements, red flags and pictures removed and
+the Boards emptied. Categories, layouts, strip colours, Board and Sub-Board names and dates stay.
+
+## `.kslayout`: a strip layout
+
+JSON. `{"format_version", "kind": "strip-layout", "name", "rows", "show_conflicts",
+"show_red_flags"}`. Fields that depend on a category (`Element`, `IdList`, `ElementQuantity`)
+name it by `{"builtin": key | null, "name"}` instead of an ID, so the file works in another
+schedule. On import a missing category leaves its cell empty and is reported.
+
+## `.ksreport`: report settings
+
+JSON. `{"format_version", "kind": "report-settings", "settings", "categories"}`. The settings
+hold the report kind, dates, font, page style, page breaks and header options. They contain no
+Board, Sub-Board or element, and categories are named as in layouts.
+
+## `preferences.json`
+
+In the user's config folder (`~/Library/Application Support/KScheduling` on macOS):
+`language`, `week_start`, `date_format`, `show_keys`. Unknown keys are ignored, missing ones
+default.
+
+## Imports
+
+`.fdx` (Final Draft XML) and `.sex` (read as Final Draft XML, tags not imported). New readers
+plug in beside `crates/ksched-io/src/fdx.rs` and `script.rs`.

@@ -30,6 +30,7 @@ enum Action {
     Undo,
     Redo,
     Preferences,
+    OpenSample,
     SwitchTab(Tab),
     Quit,
 }
@@ -311,6 +312,11 @@ impl Shell {
         }
     }
 
+    /// Opens a `.ksched` file (from the command line or a menu).
+    pub fn open_file(&mut self, path: &Path) {
+        self.open_path(path);
+    }
+
     fn open_path(&mut self, path: &Path) {
         if let Some(schedule) = self.report(ksched_io::load(path)) {
             self.history = History::new(schedule);
@@ -543,6 +549,14 @@ impl Shell {
         match action {
             Action::Quit => self.close_now = true,
             Action::Preferences => self.prefs_open = true,
+            Action::OpenSample => match ksched_io::prefs::sample_schedule_path() {
+                Some(path) => {
+                    self.open_file(&path);
+                    // The sample is a read-only starting point: saving asks where to put a copy.
+                    self.path = None;
+                }
+                None => self.status = t!("sample.not_found"),
+            },
             Action::SwitchTab(tab) => self.active = tab,
             Action::New => {
                 let name = t!("file_actions.new_name");
@@ -637,6 +651,7 @@ impl Shell {
                 for (label, action) in [
                     (t!("menu.new_schedule"), Action::New),
                     (t!("menu.open"), Action::Open),
+                    (t!("sample.open"), Action::OpenSample),
                     (t!("menu.save"), Action::Save),
                     (t!("menu.save_as"), Action::SaveAs),
                     (t!("menu.import_script"), Action::ImportScript),

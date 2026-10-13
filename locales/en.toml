@@ -818,3 +818,8 @@ filter = "Scripts (Final Draft)"
 unrecognized = "This file is not a script KScheduling can read ({extension})."
 tags_not_imported = "Tagged elements were found in the file but are not imported yet: scenes and cast were."
 imported_with_note = "{message} {note}"
+
+# ---------------------------------------------------------------- packaging (M8)
+[sample]
+open = "Open Sample Schedule"
+not_found = "The sample schedule was not found next to the app."

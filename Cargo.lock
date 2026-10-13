@@ -2373,7 +2373,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-cli"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "anyhow",
  "calamine",
@@ -2390,7 +2390,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-core"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "blake3",
  "jiff",
@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-engine"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "jiff",
  "ksched-core",
@@ -2410,7 +2410,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-i18n"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "tracing",
@@ -2418,7 +2418,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-io"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "blake3",
  "dirs",
@@ -2434,7 +2434,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-layout"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "jiff",
  "ksched-core",
@@ -2444,7 +2444,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-report"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "ab_glyph",
  "calamine",
@@ -2465,7 +2465,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-board"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2481,7 +2481,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-breakdown"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2493,7 +2493,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-calendar"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2507,7 +2507,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-dood"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2520,7 +2520,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-elements"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2534,7 +2534,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-find"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2545,7 +2545,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-flags"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2559,7 +2559,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-images"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2572,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-screen-reports"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "calamine",
  "egui",
@@ -2590,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-testkit"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "jiff",
  "ksched-core",
@@ -2602,7 +2602,7 @@ dependencies = [
 
 [[package]]
 name = "ksched-ui"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -2613,7 +2613,7 @@ dependencies = [
 
 [[package]]
 name = "kscheduling"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "anyhow",
  "eframe",
@@ -5899,10 +5899,15 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "anyhow",
+ "ksched-core",
  "ksched-i18n",
+ "ksched-io",
+ "ksched-testkit",
+ "resvg",
+ "tempfile",
 ]
 
 [[package]]

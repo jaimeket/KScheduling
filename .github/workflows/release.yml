@@ -1,0 +1,22 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo xtask package-macos
+        env:
+          # Optional: set these secrets (and import the certificate into the keychain first)
+          # to sign and notarize. Without them the app is signed ad hoc.
+          KSCHED_SIGN_IDENTITY: ${{ secrets.KSCHED_SIGN_IDENTITY }}
+          KSCHED_NOTARY_PROFILE: ${{ secrets.KSCHED_NOTARY_PROFILE }}
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: target/macos/*.dmg

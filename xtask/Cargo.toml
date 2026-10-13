@@ -8,7 +8,14 @@ publish = false
 
 [dependencies]
 ksched-i18n.workspace = true
+ksched-core.workspace = true
+ksched-io.workspace = true
+ksched-testkit.workspace = true
+resvg.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
