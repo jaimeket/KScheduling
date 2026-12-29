@@ -134,7 +134,8 @@ The **Strip Designer** has a design for each type: Strip, Day Break, Shoot Day, 
 Drag a field from the list onto the strip, drag a cell to move it, or drag it off to remove it. Drag
 the borders to size cells and rows. Select a cell to set its font, colour, alignment, how many rows it
 covers, and whether the strip grows to show all of its text. **Strip Colors** has the colours by I/E and
-time of day. The preview uses your own scenes, and reports print the strip as you see it.
+time of day. Spanish words such as DÍA, NOCHE and AMANECER get the colours of DAY, NIGHT and DAWN, unless a rule
+names them. The preview uses your own scenes, and reports print the strip as you see it.
 
 Each **Board** is a whole arrangement of the same strips (for example two units, or an episode
 block). Each Board has **Sub-Boards**; the Boneyard holds the unscheduled ones. A strip appears

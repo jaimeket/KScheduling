@@ -369,10 +369,48 @@ pub fn strip_colors(
     int_ext: &str,
     time_of_day: &str,
 ) -> ([u8; 3], Option<[u8; 3]>) {
-    rules
-        .iter()
-        .find(|r| r.matches(int_ext, time_of_day))
-        .map_or(([0xD9, 0xD9, 0xD9], None), |r| (r.fill, r.text))
+    let own = |r: &&ColorRule| r.matches(int_ext, time_of_day);
+    let names_a_word = |r: &&ColorRule| r.int_ext.is_some() || r.time_of_day.is_some();
+    let found = rules.iter().find(own).filter(names_a_word).or_else(|| {
+        // No rule has the scene's own words: `NOCHE` counts as `NIGHT`.
+        let (ie, tod) = (usual_word(int_ext), usual_word(time_of_day));
+        rules.iter().find(|r| r.matches(ie, tod))
+    });
+    found.map_or(([0xD9, 0xD9, 0xD9], None), |r| (r.fill, r.text))
+}
+
+/// The word of the default rules that means the same as a Spanish one, with or without accents.
+/// Any other text comes back as it is.
+fn usual_word(text: &str) -> &str {
+    let plain: String = text
+        .trim()
+        .trim_end_matches('.')
+        .chars()
+        .flat_map(char::to_uppercase)
+        // An accent may be a character of its own.
+        .filter(|c| !matches!(c, '\u{301}' | '\u{303}'))
+        .map(|c| match c {
+            'Á' => 'A',
+            'É' => 'E',
+            'Í' => 'I',
+            'Ó' => 'O',
+            'Ú' => 'U',
+            'Ñ' => 'N',
+            c => c,
+        })
+        .collect();
+    match plain.as_str() {
+        "INTERIOR" => "INT",
+        "EXTERIOR" => "EXT",
+        "DIA" => "DAY",
+        "NOCHE" | "MADRUGADA" => "NIGHT",
+        "AMANECER" | "ALBA" => "DAWN",
+        "MANANA" => "MORNING",
+        "HORA MAGICA" => "MAGIC HOUR",
+        "ATARDECER" | "ANOCHECER" | "OCASO" | "CREPUSCULO" => "DUSK",
+        "TARDE" => "EVENING",
+        _ => text,
+    }
 }
 
 /// The two-row layout a new schedule starts with.
@@ -411,6 +449,45 @@ pub fn default_layout(id: LayoutId, name: &str, cast: Option<CategoryId>) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spanish_words_have_the_colours_of_the_english_ones() {
+        let mut rules = default_color_rules();
+        for (spanish, english) in [
+            (("EXT", "DÍA"), ("EXT", "DAY")),
+            (("INT", "Di\u{301}a"), ("INT", "DAY")),
+            (("INT", " noche "), ("INT", "NIGHT")),
+            (("Exterior", "NOCHE"), ("EXT", "NIGHT")),
+            (("INT", "MADRUGADA"), ("INT", "NIGHT")),
+            (("INT/EXT", "AMANECER"), ("INT/EXT", "DAWN")),
+            (("INT", "MAÑANA"), ("INT", "MORNING")),
+            (("EXT", "HORA MÁGICA"), ("EXT", "MAGIC HOUR")),
+            (("EXT", "ATARDECER"), ("EXT", "DUSK")),
+            (("EXT", "TARDE"), ("EXT", "EVENING")),
+        ] {
+            let color = strip_color(&rules, spanish.0, spanish.1);
+            assert_eq!(
+                color,
+                strip_color(&rules, english.0, english.1),
+                "{spanish:?}"
+            );
+            assert_ne!(color, [0xD9, 0xD9, 0xD9], "{spanish:?}");
+        }
+        assert_eq!(strip_color(&rules, "INT", "LATER"), [0xD9, 0xD9, 0xD9]);
+
+        // A rule with the scene's own word wins, wherever it is before the one for the rest. The
+        // scenes that it leaves out keep the usual colours.
+        let own = ColorRule {
+            int_ext: Some("EXT".into()),
+            time_of_day: Some("NOCHE".into()),
+            fill: [1, 2, 3],
+            text: None,
+        };
+        rules.insert(rules.len() - 1, own);
+        assert_eq!(strip_color(&rules, "EXT", "NOCHE"), [1, 2, 3]);
+        assert_eq!(strip_color(&rules, "INT", "NOCHE"), [0x6F, 0xA3, 0xE0]);
+        assert_eq!(strip_color(&rules, "EXT", "NIGHT"), [0x7F, 0xC8, 0x7B]);
+    }
 
     #[test]
     fn colours_follow_the_convention_and_fall_back() {

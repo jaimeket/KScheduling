@@ -259,6 +259,12 @@ mod tests {
             ("EXT", "BEACH", "")
         );
         assert_eq!(character_name("Ben (V.O.)"), "BEN");
+        // From a script in Spanish to the blue of a night interior.
+        let h = parse_heading("Int. Cocina - Noche");
+        assert_eq!(h.set, "COCINA");
+        let rules = ksched_core::design::default_color_rules();
+        let color = ksched_core::design::strip_color(&rules, &h.int_ext, &h.time_of_day);
+        assert_eq!(color, [0x6F, 0xA3, 0xE0]);
     }
 
     #[test]

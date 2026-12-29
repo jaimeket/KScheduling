@@ -120,6 +120,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Total in the Day-Out-of-Days | Worked + Held. Travel and Fitting are already in Worked, and get a column only when somebody has them. | per manual |
 | Calendar cells | A week grows to fit its busiest day. Cast IDs are sorted by number there; the Board keeps the order of the sheet. | by design |
 | Default strip colours | DAWN, DUSK, MORNING, EVENING and MAGIC HOUR now have their own. Existing schedules keep theirs. | by design |
+| Spanish words | A scene that no rule names is coloured by the English word that means the same: DÍA, NOCHE, MADRUGADA (night), AMANECER, ALBA, MAÑANA, TARDE (evening), ATARDECER, ANOCHECER, HORA MÁGICA, INTERIOR, EXTERIOR. The scene keeps its own word, and the rules in the file do not change. | by design |
 | Pictures of the screens | `KSCHED_SHOTS=<folder> cargo test -p kscheduling --test screens` saves every screen in both themes, compact, and at 150%. Without it the test only lays the screens out, because drawing needs a graphics device. | by design |
 
 ## M11: Model version 2
