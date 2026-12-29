@@ -3,7 +3,7 @@
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use ksched_core::{Assignment, Command, History, ops};
+use ksched_core::{Assignment, Command, HeaderKey, History, ops};
 use ksched_io::prefs::{Preferences, ThemeChoice};
 use kscheduling::shell::Shell;
 
@@ -76,6 +76,7 @@ fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
         dialogs(&mut h, name, &shot);
     }
     find_and_replace(&mut h, &shot);
+    imports(&mut h, &shot);
 }
 
 /// Advanced Find & Replace with a rule, and the list of changes.
@@ -103,6 +104,77 @@ fn find_and_replace(h: &mut Harness<'_, Shell>, shot: &dyn Fn(&mut Harness<'_, S
     assert!(h.ctx.content_rect().contains_rect(cancel));
     h.get_by_label("Cancel").click();
     h.run_steps(4);
+}
+
+/// The templates, a revision of the script and the columns of a table.
+fn imports(h: &mut Harness<'_, Shell>, shot: &dyn Fn(&mut Harness<'_, Shell>, &str)) {
+    let closes = |h: &mut Harness<'_, Shell>, picture: &str, buttons: &[&str]| {
+        h.run_steps(4);
+        shot(h, picture);
+        for name in buttons {
+            let rect = h.get_by_label_contains(name).rect();
+            assert!(
+                h.ctx.content_rect().contains_rect(rect),
+                "{picture}: {name}"
+            );
+        }
+        h.get_by_label("Cancel").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("Cancel").is_none(), "{picture} closes");
+    };
+    h.get_by_label("File").click();
+    h.run_steps(4);
+    shot(h, "File-menu");
+    h.get_by_label("New from Template...").click();
+    h.run_steps(4);
+    h.get_by_label("Don't Save").click();
+    closes(h, "Templates", &["Multi-Camera", "From a file", "Cancel"]);
+
+    // Every scene of the schedule but the first two, one with other pages, and new ones.
+    let mut body = String::new();
+    let mut scene = |number: &str, heading: &str, length: &str, who: &str| {
+        body.push_str(&format!(
+            "<Paragraph Type=\"Scene Heading\" Number=\"{number}\">\
+             <SceneProperties Length=\"{length}\"/><Text>{heading}</Text></Paragraph>\
+             <Paragraph Type=\"Character\"><Text>{who}</Text></Paragraph>"
+        ));
+    };
+    let schedule = h.state().history().schedule();
+    for (at, sheet) in schedule.sheets().skip(2).enumerate() {
+        let part = |key| sheet.header_text(key);
+        let heading = format!(
+            "{}. {} - {}",
+            part(HeaderKey::IntExt),
+            part(HeaderKey::Set),
+            part(HeaderKey::TimeOfDay)
+        );
+        let length = if at == 0 { "4 5/8" } else { "1" };
+        scene(&sheet.scene_number, &heading, length, "THE STATIONMASTER");
+    }
+    scene("90A", "EXT. FROZEN LAKE - NIGHT", "2/8", "INSPECTOR");
+    scene("91", "INT. SIGNAL BOX - DAWN", "1 2/8", "INSPECTOR");
+    let xml = format!("<FinalDraft><Content>{body}</Content></FinalDraft>");
+    h.state_mut()
+        .open_revision("night-train-blue.fdx", "fdx", xml.as_bytes());
+    closes(h, "Revision", &["Accept Changes", "Cancel"]);
+    h.state_mut()
+        .open_revision("night-train-blue.fdx", "fdx", xml.as_bytes());
+    h.run_steps(4);
+    h.get_by_label("Accept Changes").click();
+    h.run_steps(4);
+    h.get_by_label("Breakdown").click();
+    h.run_steps(4);
+    for _ in 0..2 {
+        h.get_by_label("Next sheet").click();
+        h.run_steps(4);
+    }
+    shot(h, "Breakdown-revised");
+
+    let table = "Scene,I/E,Set,D/N,Pages,Cast,Props,Remarks for the office\n\
+                 1,INT,STATION HALL,NIGHT,2 3/8,\"ANA, LEO\",lantern,ask for the permit\n\
+                 2,EXT,PLATFORM,DAWN,1/8,ANA,suitcase,\n";
+    h.state_mut().open_table("scenes.csv", table.as_bytes());
+    closes(h, "Table", &["Import 2 scenes", "Cancel"]);
 }
 
 /// The dialogs of the Calendar, Day-Out-of-Days and Elements: what to click, the picture, and the

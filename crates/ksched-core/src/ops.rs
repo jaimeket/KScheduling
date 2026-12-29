@@ -565,7 +565,7 @@ pub fn place_before(
 }
 
 /// The header fields strips can be sorted by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SortKey {
     SceneNumber,
     IntExt,

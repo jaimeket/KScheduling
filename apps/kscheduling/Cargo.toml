@@ -14,6 +14,7 @@ ksched-ui.workspace = true
 ksched-core.workspace = true
 ksched-io.workspace = true
 ksched-layout.workspace = true
+ksched-report.workspace = true
 ksched-screen-breakdown.workspace = true
 ksched-screen-board.workspace = true
 ksched-screen-calendar.workspace = true

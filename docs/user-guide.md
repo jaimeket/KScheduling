@@ -8,10 +8,14 @@ Cmd+Z), and the window title shows a dot when there are unsaved changes.
 - **File > New Schedule** starts with the 24 built-in categories, one Board ("Stripboard") with
   one Sub-Board and the Boneyard.
 - **File > Open Sample Schedule** opens *Night Train*, a short sample production.
-- **File > Import Script...** reads a Final Draft script (`.fdx`, or a `.sex` tagging export).
+- **File > New from Template...** starts from a kind of production: Feature Film, Episodic Series,
+  Commercial or Music Video, Vertical Series or Multi-Camera. Each brings its categories, strip
+  layout, usual sort and how much fits in a day. The sort and the day limit are only what the
+  dialogs start with, and you can change them there.
+- **File > Import Script...** reads a Final Draft script (`.fdx`) or a scheduling export (`.sex`).
   Every scene heading becomes a sheet, and every speaking character becomes a Cast Member.
-  New scenes land in the **Boneyard** of every Board. A `.sex` file is read as a script too, but
-  the tags in it are not imported yet and the status line says so.
+  Tagged elements go to their categories, and a category that does not exist is made.
+  New scenes land in the **Boneyard** of every Board. See "Script revisions and tables" below.
 - The name beside the menus shows which schedule is open. Click it for the **Home** screen or a recent
   schedule.
 - **Production Info...** (a button in the Reports tab) sets the title and company printed on reports.
@@ -29,10 +33,35 @@ Cmd+Z), and the window title shows a dot when there are unsaved changes.
   file beside it, as `name (format 1).ksched`. KScheduling 1.0 cannot open the new format.
 - **File > Open Recent** lists the last ten schedules.
 - **File > Save as Template** keeps the categories, layouts, colours and Boards of a schedule without
-  its scenes. **File > New from Template** starts from one.
+  its scenes. To start from one: **File > New from Template... > From a file...**
 
 The copies are in `KScheduling` inside your user data folder (on a Mac,
 `~/Library/Application Support/KScheduling`), in `Recovery` and `Backups`.
+
+### Script revisions and tables
+
+**File > Import Revisions...** compares a new version of the script with the schedule, scene number by
+scene number, and lists what is different. Nothing changes until you press **Accept Changes**.
+
+- Give the revision a name, a page colour and a date. The colour after the last one is suggested.
+- Untick a scene, or one of its changes, to leave it as it is.
+- **Added** scenes go to the Boneyard. **Changed** scenes keep their place on the Board. **Removed** scenes
+  become Omitted and can be restored.
+- Cast who no longer speak in a scene are listed but not ticked: they may still be in it.
+- A scene that you split keeps its parts. Its new page count is shown for you to divide by hand.
+- In a series, choose the episode the script is for. Otherwise the scenes of the other episodes
+  count as removed.
+- A script without scene numbers is matched by its headings, and the window says so.
+- One Undo takes everything back. The Breakdown shows the last revision of each scene in the date
+  block, and a strip layout can show it in a cell (**Revision**).
+
+**File > Import Table (CSV)...** makes scenes from a spreadsheet saved as CSV. Each column is matched by
+its name; correct the ones that are wrong and choose **Do not import** for the rest. Several names in one
+cell are separated by commas, or by semicolons if a name has a comma. `35 x Passengers` is a quantity.
+Every row becomes a new scene, also if that number exists already.
+
+**File > Export** writes the breakdown, or the Day-Out-of-Days of the current Sub-Board, as CSV for a
+spreadsheet. A breakdown exported this way can be imported again.
 
 ## 2. Break down (Breakdown tab, Cmd+1)
 
@@ -221,8 +250,13 @@ has a file after a five-second pause.
 ```sh
 ksched-cli validate film.ksched
 ksched-cli import script.fdx -o film.ksched [--template base.kstemplate] [--name "My Film"]
+ksched-cli import scenes.csv -o film.ksched --template commercial
+ksched-cli export film.ksched -k breakdown -o scenes.csv
 ksched-cli report film.ksched -k dood -o dood.pdf [--from 2027-03-01 --to 2027-03-31] [--a4]
 ```
+
+`--template` takes a file or one of ours: feature, episodic, commercial, vertical, multi_camera.
+`export` makes `breakdown` or `dood`.
 
 Report names: one-line, vertical, shooting, dood, dood-summary, daily-total, breakdown,
 calendar, elements, element-detail, conflicts, red-flags.

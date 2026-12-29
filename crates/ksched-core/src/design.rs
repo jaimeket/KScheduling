@@ -77,6 +77,8 @@ pub enum FieldKind {
     Sunset,
     Synopsis,
     Comments,
+    /// The name of the last script revision that changed the scene.
+    Revision,
     // The rest is for the bars: Day Break, Shoot Day, Banner and Unit Banner.
     /// `End of Day #3` on a Day Break, `Shoot Day #3` on a Shoot Day.
     DayTitle,

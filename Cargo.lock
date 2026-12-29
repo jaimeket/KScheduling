@@ -2635,6 +2635,7 @@ dependencies = [
  "ksched-i18n",
  "ksched-io",
  "ksched-layout",
+ "ksched-report",
  "ksched-screen-board",
  "ksched-screen-breakdown",
  "ksched-screen-calendar",

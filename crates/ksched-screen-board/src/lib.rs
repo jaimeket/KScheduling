@@ -723,7 +723,7 @@ impl BoardScreen {
                 self.dialog = Dialog::ConfirmMerge(strips);
             }
             if widgets::link_button(ui, tokens, true, &t!("board_bar.sort")).clicked() {
-                self.dialog = Dialog::sort();
+                self.dialog = Dialog::sort(history.schedule());
             }
             ui.add_space(6.0);
             for (icon, name, enabled, act) in [
@@ -771,7 +771,7 @@ impl BoardScreen {
                 self.find_box(ui, tokens, history.schedule(), board_id, sub_id);
             }
             // The two things people add all day, at the right end as in MMS.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            widgets::bar_end(ui, |ui| {
                 widgets::icon_menu(ui, Icon::Down, &t!("board_bar.more_day_breaks"), |ui| {
                     for (kind, name) in [
                         (LimitKind::Pages, t!("board_days.by_pages")),
@@ -780,7 +780,7 @@ impl BoardScreen {
                     ] {
                         let button = egui::Button::new(name);
                         if ui.add_enabled(!is_yard, button).clicked() {
-                            self.dialog = Dialog::auto_days(kind);
+                            self.dialog = Dialog::auto_days(history.schedule(), kind);
                         }
                     }
                     ui.separator();

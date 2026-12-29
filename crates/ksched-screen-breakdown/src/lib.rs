@@ -8,7 +8,7 @@ mod fields;
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, Frame, Id, Rect, RichText, Stroke, TextEdit, vec2};
+use egui::{Frame, Id, Rect, RichText, Stroke, TextEdit, vec2};
 use ksched_core::command::Command;
 use ksched_core::{
     Assignment, BoardId, Category, CategoryId, ElementId, History, Item, Sheet, SheetId,
@@ -437,22 +437,23 @@ impl Breakdown {
         let ink = ksched_layout::text_color_for(fill);
         let rgb = |c: [u8; 3]| egui::Color32::from_rgb(c[0], c[1], c[2]);
         ui.painter().rect_filled(block, 0.0, rgb(fill));
-        let lines = match day {
+        let mut lines = match day {
             Some(d) => vec![
                 d.date.map(ksched_layout::format_date).unwrap_or_default(),
                 t!("board.shoot_day_label", number = d.number),
             ],
             None => vec![t!("breakdown_bar.not_scheduled")],
         };
+        let revision = ksched_layout::revision_of(history.schedule(), sheet);
+        lines.extend(revision.map(|r| t!("breakdown_bar.revision", name = r.name)));
         let mut y = block.center().y - 9.0 * (lines.len() as f32 - 1.0);
         for line in lines {
-            ui.painter().text(
-                egui::pos2(block.center().x, y),
-                Align2::CENTER_CENTER,
-                line,
-                egui::FontId::new(13.0, fonts::semibold()),
-                rgb(ink),
-            );
+            let font = egui::FontId::new(13.0, fonts::semibold());
+            let mut job = egui::text::LayoutJob::simple_singleline(line, font, rgb(ink));
+            job.wrap = egui::text::TextWrapping::truncate_at_width(BLOCK_W - 12.0);
+            let galley = ui.painter().layout_job(job);
+            let at = egui::pos2(block.center().x, y) - galley.size() / 2.0;
+            ui.painter().galley(at, galley, rgb(ink));
             y += 18.0;
         }
         let resp = ui
@@ -908,7 +909,7 @@ impl Breakdown {
             .and_then(|c| schedule.category(c))
             .map(category_name)
             .unwrap_or_default();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(t!("breakdown.quick_add")).family(fonts::semibold()));
             let resp = ui.add(
                 TextEdit::singleline(&mut self.quick_add)
@@ -947,7 +948,7 @@ impl Breakdown {
                     resp.request_focus();
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            widgets::bar_end(ui, |ui| {
                 widgets::link_menu(ui, tokens, true, &t!("breakdown_bar.new_category"), |ui| {
                     let entry = ui.add(
                         TextEdit::singleline(&mut self.new_category)

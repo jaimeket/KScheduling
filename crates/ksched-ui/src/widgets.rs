@@ -340,6 +340,26 @@ pub fn dialog_buttons(ui: &mut Ui, enabled: bool, main: &str) -> Option<bool> {
     answer
 }
 
+/// The buttons at the right end of a bar that wraps (`horizontal_wrapped`), added from right to left.
+/// They go on a line of their own when the rest of the bar leaves no room for them.
+pub fn bar_end(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let id = ui.id().with("bar-end");
+    // How wide they were when last drawn: it is not known before they are.
+    let before = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
+    if ui.available_size_before_wrap().x < before {
+        ui.end_row();
+    }
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let right = ui.max_rect().right();
+        add(ui);
+        let width = right - ui.min_rect().left();
+        if (width - before).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, width));
+            ui.ctx().request_repaint();
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

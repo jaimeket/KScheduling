@@ -198,29 +198,22 @@ pub fn shoot_calendar(s: &Schedule, board: BoardId, sub: SubBoardId) -> Option<C
     Some(calendar)
 }
 
-/// What limits the length of a day for [`auto_day_breaks`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DayLimit {
-    PageEighths(u32),
-    ShootMinutes(u32),
-    ScreenSeconds(u32),
+pub use ksched_core::DayLimit;
+
+/// What a sheet takes of the limit.
+fn amount(limit: DayLimit, sheet: &Sheet) -> u32 {
+    match limit {
+        DayLimit::PageEighths(_) => sheet.pages.eighths(),
+        DayLimit::ShootMinutes(_) => sheet
+            .shoot_time
+            .map_or(0, |t| u32::from(t.hour()) * 60 + u32::from(t.minute())),
+        DayLimit::ScreenSeconds(_) => sheet.screen_time.map_or(0, |t| t.seconds()),
+    }
 }
 
-impl DayLimit {
-    fn amount(self, sheet: &Sheet) -> u32 {
-        match self {
-            DayLimit::PageEighths(_) => sheet.pages.eighths(),
-            DayLimit::ShootMinutes(_) => sheet
-                .shoot_time
-                .map_or(0, |t| u32::from(t.hour()) * 60 + u32::from(t.minute())),
-            DayLimit::ScreenSeconds(_) => sheet.screen_time.map_or(0, |t| t.seconds()),
-        }
-    }
-
-    fn max(self) -> u32 {
-        match self {
-            DayLimit::PageEighths(n) | DayLimit::ShootMinutes(n) | DayLimit::ScreenSeconds(n) => n,
-        }
+fn most(limit: DayLimit) -> u32 {
+    match limit {
+        DayLimit::PageEighths(n) | DayLimit::ShootMinutes(n) | DayLimit::ScreenSeconds(n) => n,
     }
 }
 
@@ -241,8 +234,8 @@ pub fn propose_day_breaks(s: &Schedule, items: &[Item], limit: DayLimit) -> Vec<
             }
             Item::DayBreak(_) => {}
             Item::Strip(id) => {
-                let amount = s.sheet(*id).map_or(0, |sheet| limit.amount(sheet));
-                if in_day > 0 && used + amount > limit.max() {
+                let amount = s.sheet(*id).map_or(0, |sheet| amount(limit, sheet));
+                if in_day > 0 && used + amount > most(limit) {
                     breaks.push(banner_run.unwrap_or(i));
                     used = 0;
                     in_day = 0;

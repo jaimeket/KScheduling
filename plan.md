@@ -337,7 +337,7 @@ and a build to try.
 - Red Flags tab with multi-date selection, filter and PDF export.
 - Find: page-count and screen-time ranges, scene and comment fields, a preview before replacing.
 
-### M14: Scripts and revisions (M)
+### M14: Scripts and revisions (M): built, awaiting owner's review
 
 - **Import Revisions:** compare a new `.fdx` with the schedule by scene number, then show Added, Changed
   and Removed scenes for the user to accept. Added scenes go to the Boneyard, changed scenes keep
@@ -388,7 +388,7 @@ see and what the owner should judge early. M11 must precede M12 to M15. After it
   reading it would mean extracting a key from EP's program, which we will not do. It comes back only if
   EP publishes the format or gives permission. The route instead is what MMS itself exports: `.msd`
   (File > MMS6 export) and Excel. Feasibility is decided once we have those exports (§5.3).
-- Opening an `.mmsx` shows a clear message explaining how to export it from MMS (small, can go in M14).
+- Opening an `.mmsx` shows a clear message explaining how to export it from MMS (small, once the MMS session shows which export works).
 - Budget export (`.mbl`). Movie Magic Screenwriter and PDF script import.
 - Local change history: a filterable list of edits, like MMS's Schedule History, without sharing.
 - Turnaround and meal checks. The guides mention them, but MMS's manual does not describe them.
@@ -478,12 +478,14 @@ session waits for a licence.
 
 ## 8. Immediate next steps
 
-M9 to M13 are built. Next:
+M9 to M14 are built. Next:
 
 1. Owner tries the new look in both themes, and opens a copy of a real schedule to check that nothing is missing.
 2. Owner tries the Board: Strip Designer, banners, split and omitted scenes, a printed page.
 3. Owner tries the Calendar, Day-Out-of-Days, Elements and Red Flags tabs.
-4. Scripts and revisions (M14).
+4. Owner imports a real script, its next revision and, if there is one, a script with tags or a `.sex`
+   export: neither could be tested on a real file. An AD checks the limits of the five templates.
+5. Reports and printing (M15).
 
 ---
 

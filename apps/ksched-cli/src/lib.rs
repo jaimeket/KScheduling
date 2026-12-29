@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use ksched_core::{History, Schedule};
-use ksched_report::{ReportDef, ReportKind, build_report, paginate, pdf, xlsx};
+use ksched_core::{History, Production, Schedule, new_production};
+use ksched_report::{ReportDef, ReportKind, build_report, csv, paginate, pdf, xlsx};
 
 #[derive(Parser)]
 #[command(
@@ -23,18 +23,28 @@ struct Cli {
 enum Command {
     /// Check a .ksched file and print what is in it.
     Validate { file: PathBuf },
-    /// Make a new schedule from a script (.fdx or .sex), from a template if you give one.
+    /// Make a new schedule from a script (.fdx, .sex) or a table (.csv), from a template if you give one.
     Import {
         script: PathBuf,
         /// The .ksched file to write.
         #[arg(short, long)]
         output: PathBuf,
-        /// A .kstemplate to start from (default: the built-in categories).
+        /// A .kstemplate to start from, or one of ours: feature, episodic, commercial, vertical,
+        /// multi_camera (default: the built-in categories).
         #[arg(long)]
         template: Option<PathBuf>,
         /// The schedule's name (default: the output file name).
         #[arg(long)]
         name: Option<String>,
+    },
+    /// Write the scenes or the Day-Out-of-Days as a table (.csv).
+    Export {
+        file: PathBuf,
+        /// breakdown or dood
+        #[arg(short, long)]
+        kind: String,
+        #[arg(short, long)]
+        output: PathBuf,
     },
     /// Make a report. The output extension picks the format: .pdf or .xlsx.
     Report {
@@ -84,6 +94,16 @@ fn read_script(path: &Path, history: &mut History) -> Result<ksched_io::script::
         .extension()
         .map(|e| e.to_string_lossy().into_owned())
         .unwrap_or_default();
+    if ext.eq_ignore_ascii_case("csv") {
+        let table = ksched_io::csv::read(&ksched_io::sex::decode(&bytes))
+            .with_context(|| format!("no rows in {}", path.display()))?;
+        let columns = ksched_io::csv::guess(history.schedule(), &table.names);
+        let (scenes, _) = ksched_io::csv::scenes(&table, &columns);
+        return Ok(ksched_io::script::ScriptImport {
+            summary: ksched_io::scene::add_scenes(&scenes, history)?,
+            notes: Vec::new(),
+        });
+    }
     ksched_io::script::import_script(&ext, &bytes, history)
         .with_context(|| format!("cannot import {}", path.display()))
 }
@@ -125,7 +145,12 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "Schedule".into())
             });
+            let ours = template.as_deref().and_then(Path::to_str);
+            let ours = ours.and_then(|t| Production::ALL.into_iter().find(|p| p.key() == t));
             let schedule = match &template {
+                _ if ours.is_some() => {
+                    new_production(ours.unwrap_or(Production::Feature), name.as_str())
+                }
                 Some(t) => ksched_io::new_from_template(t, &name)
                     .with_context(|| format!("cannot open template {}", t.display()))?,
                 None => Schedule::with_builtin_categories(&name),
@@ -134,7 +159,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
             let done = read_script(&script, &mut history)?;
             ksched_io::save(&output, history.schedule())?;
             let mut text = format!(
-                "imported {} scenes and {} new cast into {}",
+                "imported {} scenes and {} new elements into {}",
                 done.summary.scenes,
                 done.summary.new_elements,
                 output.display()
@@ -143,9 +168,27 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
                 .notes
                 .contains(&ksched_io::script::ScriptNote::TagsNotImported)
             {
-                text.push_str("\nnote: tagged elements were found but are not imported yet");
+                text.push_str("\nnote: the file has tags that could not be read");
             }
             Ok(text)
+        }
+        Command::Export { file, kind, output } => {
+            let s = ksched_io::load(&file)
+                .with_context(|| format!("cannot open {}", file.display()))?;
+            let board = s.boards().first().context("the schedule has no Board")?;
+            let text = match kind.as_str() {
+                "breakdown" => csv::breakdown(&s, Some(board.id)),
+                "dood" => {
+                    let sub = board.sub_boards.iter().find(|x| !x.boneyard);
+                    let sub = sub.context("the Board has no Sub-Board")?.id;
+                    csv::day_out_of_days(&s, board.id, sub, jiff::civil::Weekday::Sunday)
+                        .context("the Sub-Board has no start date or no days")?
+                }
+                other => bail!("unknown table `{other}`; choose breakdown or dood"),
+            };
+            std::fs::write(&output, text)
+                .with_context(|| format!("cannot write {}", output.display()))?;
+            Ok(format!("wrote {}", output.display()))
         }
         Command::Report {
             file,
@@ -264,7 +307,10 @@ mod tests {
             out_path.to_str().unwrap(),
         ]))
         .unwrap();
-        assert!(text.contains("imported 2 scenes and 2 new cast"), "{text}");
+        assert!(
+            text.contains("imported 2 scenes and 2 new elements"),
+            "{text}"
+        );
         let s = ksched_io::load(&out_path).unwrap();
         assert_eq!((s.name(), s.sheets().count()), ("film", 2));
         s.check_invariants().unwrap();
@@ -308,6 +354,66 @@ mod tests {
             ]))
             .is_err()
         );
+    }
+
+    /// What we export, we can read again.
+    #[test]
+    fn a_breakdown_goes_out_as_csv_and_comes_back_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = small_file(dir.path());
+        let table = dir.path().join("t.csv");
+        let back = dir.path().join("back.ksched");
+        let (file, table, back) = (
+            file.to_str().unwrap(),
+            table.to_str().unwrap(),
+            back.to_str().unwrap(),
+        );
+        run(args(&["export", file, "-k", "breakdown", "-o", table])).unwrap();
+        run(args(&[
+            "import",
+            table,
+            "-o",
+            back,
+            "--template",
+            "episodic",
+        ]))
+        .unwrap();
+        let rows = |path: &str| {
+            let s = ksched_io::load(Path::new(path)).unwrap();
+            let mut rows: Vec<String> = s
+                .sheets()
+                .map(|x| {
+                    let names = x.elements.iter().map(|a| {
+                        let e = s.element(a.element).unwrap();
+                        format!("{} {} {:?}", e.board_id, e.name, a.quantity)
+                    });
+                    let names: std::collections::BTreeSet<_> = names.collect();
+                    let head = (&x.scene_number, &x.set, &x.location, &x.episode, &x.unit);
+                    let rest = (
+                        x.pages,
+                        x.shoot_time,
+                        x.screen_time,
+                        &x.description,
+                        &x.comments,
+                    );
+                    format!("{head:?} {rest:?} {names:?}")
+                })
+                .collect();
+            rows.sort();
+            rows
+        };
+        assert_eq!(rows(file), rows(back));
+        let days = dir.path().join("d.csv");
+        run(args(&[
+            "export",
+            file,
+            "-k",
+            "dood",
+            "-o",
+            days.to_str().unwrap(),
+        ]))
+        .unwrap();
+        assert!(run(args(&["export", file, "-k", "x", "-o", table])).is_err());
     }
 
     #[test]

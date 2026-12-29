@@ -237,6 +237,7 @@ impl Shell {
         self.calendar2 = Default::default();
         self.find = Default::default();
         self.images_pane = Default::default();
+        self.importing = Default::default();
         self.apply_week_start();
     }
 

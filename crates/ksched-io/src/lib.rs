@@ -16,12 +16,16 @@ use thiserror::Error;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+pub mod csv;
 pub mod fdx;
 pub mod images;
 pub mod portable;
 pub mod prefs;
+pub mod revise;
 pub mod safety;
+pub mod scene;
 pub mod script;
+pub mod sex;
 
 /// The newest format this build reads and the one it writes.
 pub const FORMAT_VERSION: u32 = 2;

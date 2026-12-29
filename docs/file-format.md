@@ -38,6 +38,7 @@ than it knows. Older versions are migrated on load, and the first save over one 
 | `saved_reports` | `{name, settings}`, with the settings of a `.ksreport` file |
 | `header_layouts` | `{name, left, center, right}`: lines of text at the top of a report page |
 | `labels` | Renamed words: `shoot_day`, and `dood` codes by their usual letters, as in `{"TR": "T"}` |
+| `planning` | What the dialogs start with: `{sort, day_limit}`, from the template. `day_limit` is `{"PageEighths": n}`, `{"ShootMinutes": n}` or `{"ScreenSeconds": n}`. Left out when empty |
 | `calendar_strip` | The design of the strips on the Calendar, like one of the `bars` of a layout. Left out for the usual look |
 
 **Boards.** A Board is `{id, name, layout, sub_boards, banners, day_breaks}`. A Sub-Board has an
@@ -100,5 +101,20 @@ default.
 
 ## Imports
 
-`.fdx` (Final Draft XML) and `.sex` (read as Final Draft XML, tags not imported). New readers
-plug in beside `crates/ksched-io/src/fdx.rs` and `script.rs`.
+| File | Read by | Notes |
+|---|---|---|
+| `.fdx` | `fdx.rs` | Final Draft XML: scenes, speaking cast, tags, omitted scenes, summaries, revision marks |
+| `.sex` | `sex.rs`, or `fdx.rs` if it is XML | Labelled text in UTF-8 or Mac Roman |
+| `.csv` | `csv.rs` | Any columns, matched by name and corrected by the user |
+
+They all make a list of `ScriptScene` (`scene.rs`), which `add_scenes` puts in the schedule and `revise.rs`
+compares with it. A new reader only has to make that list. The files are in `crates/ksched-io/src`.
+
+## Exports
+
+`crates/ksched-report/src/csv.rs` writes CSV in UTF-8 with a byte order mark and CRLF line ends.
+
+- **Breakdown**, one row for each scene: Scene, Int/Ext, Set, Day/Night, Pages, Synopsis, Location, Script Day,
+  Sequence, Episode, Unit, Script Pages, Shoot Time, Screen Time, Comments, Status, Sub-Board, Shoot Day,
+  Date, Cast IDs, then each category in use. Names are separated by `; ` and a quantity is `35 x NAME`.
+- **Day-Out-of-Days**, one row for each element, with its totals and a column for each date.

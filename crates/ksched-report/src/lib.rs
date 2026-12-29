@@ -1,6 +1,7 @@
 //! Reports (plan M5): definitions, builders, page layout, PDF and Excel export.
 
 pub mod build;
+pub mod csv;
 pub mod defs;
 pub mod doc;
 #[cfg(test)]

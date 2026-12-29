@@ -13,6 +13,7 @@ pub mod header;
 pub mod ids;
 pub mod model;
 pub mod ops;
+pub mod templates;
 pub mod values;
 
 pub use board::{
@@ -32,6 +33,7 @@ pub use model::{
     HeaderLayout, Image, Labels, ProductionInfo, RedFlag, RedFlagType, SavedReport, Schedule,
     ScriptRevision, Sheet, SheetStatus,
 };
+pub use templates::{DayLimit, Planning, Production, new_production};
 pub use values::{ClockTime, DateFormat, PageCount, ScreenTime, ValueError, WeekStart};
 
 /// An image for tests and generators.

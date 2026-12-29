@@ -71,10 +71,10 @@ pub enum Dialog {
 }
 
 impl Dialog {
-    pub fn auto_days(kind: LimitKind) -> Self {
+    pub fn auto_days(s: &Schedule, kind: LimitKind) -> Self {
         Dialog::AutoDays {
             kind,
-            text: usual_limit(kind).into(),
+            text: first_limit(s, kind),
             error: false,
         }
     }
@@ -89,9 +89,14 @@ impl Dialog {
         }
     }
 
-    pub fn sort() -> Self {
+    /// Starts with the order of the template, if it has one.
+    pub fn sort(s: &Schedule) -> Self {
+        let usual = &s.planning().sort;
         Dialog::Sort {
-            keys: [Some(SortKey::SceneNumber), None, None],
+            keys: match usual.is_empty() {
+                true => [Some(SortKey::SceneNumber), None, None],
+                false => std::array::from_fn(|i| usual.get(i).copied()),
+            },
         }
     }
 
@@ -135,6 +140,22 @@ impl Dialog {
 
     pub fn designer(s: &Schedule, board: BoardId, layout: LayoutId) -> Self {
         Dialog::Designer(Box::new(DesignerState::new(s, board, layout)))
+    }
+}
+
+/// The limit of the template if it is of this kind, or a common one.
+fn first_limit(s: &Schedule, kind: LimitKind) -> String {
+    match (kind, s.planning().day_limit) {
+        (LimitKind::Pages, Some(DayLimit::PageEighths(n))) => {
+            PageCount::from_eighths(n).to_string()
+        }
+        (LimitKind::ShootTime, Some(DayLimit::ShootMinutes(n))) => {
+            format!("{}:{:02}", n / 60, n % 60)
+        }
+        (LimitKind::ScreenTime, Some(DayLimit::ScreenSeconds(n))) => {
+            ScreenTime::from_seconds(n).to_string()
+        }
+        _ => usual_limit(kind).into(),
     }
 }
 
@@ -299,7 +320,7 @@ fn auto_days(
                 if ui.selectable_label(*kind == k, label).clicked() {
                     *kind = k;
                     *error = false;
-                    *text = usual_limit(k).into();
+                    *text = first_limit(history.schedule(), k);
                 }
             }
         });

@@ -88,7 +88,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 
 | Area | Choice | Status |
 |---|---|---|
-| `.sex` import | **Scenes and cast only.** A `.sex` file is read as Final Draft XML. Its tags are *not* imported: no Tagger sample was available, so their structure is unknown. When the file has `Tag...` elements the import says so ("tagged elements were found but are not imported yet"). A file that is not UTF-8 XML is refused. | needs a sample |
+| `.sex` import | Rewritten in M14, see below. | |
 | `.fdx` `Length` | Still read as pages in eighths; unchecked against a real export. | unverified |
 | Layout files | `.kslayout` holds a strip layout with categories by built-in key or name. Importing into another schedule matches them again; a missing category leaves its cell empty and is listed. Strip colours are not in the file. | by design |
 | Report settings | `.ksreport` holds the report's look and dates (no Board, Sub-Board or element) and its categories by name. | by design |
@@ -183,3 +183,20 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Red flag on several dates | One flag for each element and date, made in one undo step. | by design |
 | Find by pages or screen time | From and to, both included; one may be empty. A sheet without a screen time never matches one. These fields cannot be replaced. | unverified |
 | Preview before replacing | Lists each change, up to 200 of them, with the old and new text. | by design |
+
+## M14: Scripts and revisions
+
+| Area | Choice | Status |
+|---|---|---|
+| Import Revisions | Nothing in the manual describes it; the guides only name it. Scenes are matched by number, without the case. Renumbered scenes therefore show as one removed and one added. | unverified |
+| Script without scene numbers | Matched by heading, in order, with a warning. | by design |
+| Cast without lines | Listed, not ticked: a script says who speaks, not who is there. | by design |
+| Split scenes | `12 pt1` and `12 pt2` count as scene 12. Header and cast changes go to every part; new pages are divided by hand. | by design |
+| Page colours | White, Blue, Pink, Yellow, Green, Goldenrod, Buff, Salmon, Cherry, then Blue again. The next one is suggested, or the one the script names. | common usage |
+| A revision with nothing accepted | Is not kept. | by design |
+| Final Draft tags | Final Draft does not document how it stores them. Worked out from how two other open programs read them, and never tested on a tagged script: none was available. Tags that match nothing are left out and the status line says so. | needs a sample |
+| `.sex` | The format is closed. Read as labelled text (`KEY: value`, a scene from each `SCENE:`), in UTF-8 or Mac Roman, as in our two samples; Final Draft XML with that extension still works. No file exported by Final Draft or Movie Magic was available. | needs a real export |
+| Tagged elements | A name the category already has is reused, whatever the case. New categories are made. Imported sheets go to the end of the Boneyard of every Board. | per manual |
+| CSV import | Separated by commas, semicolons or tabs, whichever the first line has most of. Cells that cannot be read stay empty and are counted in the status line. Rows never change scenes that exist. | by design |
+| CSV export | Column names are in English in every language, so that the file can be read back. Days and dates are those of the current Board. | by design |
+| Templates | The categories, sorts and limits (4, 7, 12 and 12 pages, or 12 hours for commercials) are ours, from common practice. An AD should confirm them. | unverified |

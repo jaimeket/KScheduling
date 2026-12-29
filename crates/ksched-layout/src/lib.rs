@@ -219,6 +219,9 @@ pub fn field_text(
             .unwrap_or_default(),
         FieldKind::Synopsis => sheet.description.clone(),
         FieldKind::Comments => sheet.comments.clone(),
+        FieldKind::Revision => {
+            revision_of(schedule, sheet).map_or(String::new(), |r| r.name.clone())
+        }
         // These belong on the bars.
         FieldKind::DayTitle
         | FieldKind::DayLabel
@@ -287,6 +290,12 @@ pub fn default_calendar_strip(schedule: &Schedule) -> BarDesign {
         lines: Lines::None,
         ..Default::default()
     }
+}
+
+/// The script revision that last changed a scene.
+pub fn revision_of<'a>(s: &'a Schedule, sheet: &Sheet) -> Option<&'a ksched_core::ScriptRevision> {
+    let id = sheet.revision?;
+    s.revisions().iter().find(|r| r.id == id)
 }
 
 /// A strip as the Calendar shows it: on the colours of the day, and with rows close together.
@@ -371,6 +380,7 @@ pub fn field_name(field: &FieldKind) -> String {
         FieldKind::Sunset => t!("scene_header.sunset"),
         FieldKind::Synopsis => t!("scene_header.synopsis"),
         FieldKind::Comments => t!("scene_header.comments"),
+        FieldKind::Revision => t!("revisions.revision"),
     }
 }
 
@@ -434,6 +444,7 @@ fn strip_fields() -> Vec<FieldKind> {
         FieldKind::ShootingDay,
         FieldKind::Synopsis,
         FieldKind::Comments,
+        FieldKind::Revision,
     ]
 }
 

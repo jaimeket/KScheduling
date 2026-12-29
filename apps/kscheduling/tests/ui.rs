@@ -357,7 +357,10 @@ fn a_sex_file_imports_scenes_and_the_status_says_tags_were_not_read() {
         .with_size(egui::vec2(1500.0, 950.0))
         .build_eframe(|cc| Shell::new(&cc.egui_ctx));
     h.run();
-    let tagged = FDX.replace("</FinalDraft>", "<TagData/></FinalDraft>");
+    let tagged = FDX.replace(
+        "</FinalDraft>",
+        "<TagData><Tags><Tag Number=\"1\"/></Tags></TagData></FinalDraft>",
+    );
     h.state_mut().import_script_bytes("sex", tagged.as_bytes());
     assert_eq!(h.state().history().schedule().sheets().count(), 1);
     assert!(
@@ -366,7 +369,7 @@ fn a_sex_file_imports_scenes_and_the_status_says_tags_were_not_read() {
         h.state().status()
     );
     assert!(
-        h.state().status().contains("Tagged elements were found"),
+        h.state().status().contains("tags that could not be read"),
         "{}",
         h.state().status()
     );
@@ -400,5 +403,136 @@ fn cmd_number_keys_switch_tabs() {
         h.key_press_modifiers(egui::Modifiers::COMMAND, key);
         h.run_steps(2);
         assert_eq!(h.state().active_tab(), tab);
+    }
+}
+
+fn shell() -> Harness<'static, Shell> {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    h
+}
+
+/// Scenes as number, heading and pages.
+fn numbered(scenes: &[(&str, &str, &str)]) -> String {
+    let mut body = String::new();
+    for (number, heading, length) in scenes {
+        body.push_str(&format!(
+            "<Paragraph Type=\"Scene Heading\" Number=\"{number}\">\
+             <SceneProperties Length=\"{length}\"/><Text>{heading}</Text></Paragraph>"
+        ));
+    }
+    format!("<FinalDraft><Content>{body}</Content></FinalDraft>")
+}
+
+#[test]
+fn a_revision_is_shown_accepted_in_part_and_undone_in_one_step() {
+    let mut h = shell();
+    let first = numbered(&[
+        ("1", "INT. KITCHEN - DAY", "1"),
+        ("2", "EXT. GARDEN - DAY", "1"),
+        ("3", "INT. CELLAR - NIGHT", "1"),
+    ]);
+    h.state_mut().import_script_bytes("fdx", first.as_bytes());
+    h.run_steps(3);
+    let second = numbered(&[
+        ("1", "INT. KITCHEN - NIGHT", "1"),
+        ("2", "EXT. GARDEN - DAY", "2 1/8"),
+        ("4", "INT. ATTIC - NIGHT", "1"),
+    ]);
+    h.state_mut()
+        .open_revision("two.fdx", "fdx", second.as_bytes());
+    h.run_steps(3);
+    h.get_by_label("1 added · 2 changed · 1 removed · 0 the same");
+    // Everything but the cellar, which stays in the schedule.
+    h.get_by_label("3  INT CELLAR - NIGHT").click();
+    h.run_steps(3);
+    let before = h.state().history().schedule().clone();
+    h.get_by_label("Accept Changes").click();
+    h.run_steps(3);
+    assert_eq!(h.state().status(), "3 changes made: Blue");
+    let s = h.state().history().schedule();
+    assert_eq!(s.sheets().count(), 4);
+    let garden = s.sheets().find(|x| x.scene_number == "2").unwrap();
+    assert_eq!(garden.pages.to_string(), "2 1/8");
+    let cellar = s.sheets().find(|x| x.scene_number == "3").unwrap();
+    assert_eq!(cellar.status, ksched_core::SheetStatus::Active);
+    assert_eq!(s.revisions().len(), 1);
+    // The Breakdown says which revision the scene is from.
+    h.get_by_label("Breakdown").click();
+    h.run_steps(3);
+    h.state_mut().history_mut_for_test().undo();
+    assert_eq!(*h.state().history().schedule(), before);
+
+    // The same script again has nothing to show.
+    h.state_mut()
+        .open_revision("one.fdx", "fdx", first.as_bytes());
+    h.run_steps(3);
+    assert_eq!(
+        h.state().status(),
+        "one.fdx has no changes for this schedule."
+    );
+    assert!(h.query_by_label("Accept Changes").is_none());
+}
+
+#[test]
+fn a_table_is_imported_with_its_columns_matched() {
+    let mut h = shell();
+    let table =
+        "Scene;I/E;Set;D/N;Pages;Props\n1;INT;HALL;DAY;1 4/8;lamp, rope\n2;EXT;ROAD;DAY;lots;\n";
+    h.state_mut().open_table("t.csv", table.as_bytes());
+    h.run_steps(3);
+    h.get_by_label("Import 2 scenes").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().status(),
+        "Imported 2 scenes. 1 cell could not be read and was left empty."
+    );
+    let s = h.state().history().schedule();
+    assert_eq!(s.sheets().count(), 2);
+    assert!(s.elements().any(|e| e.name.eq_ignore_ascii_case("rope")));
+    h.state_mut().open_table("empty.csv", b"");
+    assert_eq!(h.state().status(), "empty.csv has no rows to import.");
+}
+
+#[test]
+fn a_new_schedule_starts_from_a_template_of_ours() {
+    let mut h = shell();
+    h.get_by_label("File").click();
+    h.run_steps(3);
+    h.get_by_label("New from Template...").click();
+    h.run_steps(3);
+    h.get_by_label("Commercial or Music Video").click();
+    h.run_steps(3);
+    let s = h.state().history().schedule();
+    assert!(matches!(
+        s.planning().day_limit,
+        Some(ksched_core::DayLimit::ShootMinutes(_))
+    ));
+    assert!(h.query_by_label("From a file...").is_none());
+}
+
+#[test]
+fn no_bar_covers_its_own_buttons() {
+    use kscheduling::shell::Split;
+    let mut h = shell();
+    h.state_mut().import_fdx_xml(FDX);
+    h.get_by_label("Board").click();
+    for width in [1000.0, 1200.0, 1440.0, 1700.0] {
+        h.set_size(egui::vec2(width, 900.0));
+        h.state_mut().set_split_for_test(Split::FindReplace);
+        h.run_steps(6);
+        let banner = h.get_by_label("NEW BANNER").rect();
+        for name in ["MERGE", "SORT", "Cut", "Paste"] {
+            let other = h.get_all_by_label(name).next().expect(name).rect();
+            assert!(!banner.intersects(other), "{name} at {width}");
+        }
+        h.get_by_label("Breakdown").click();
+        h.run_steps(6);
+        let hide = h.get_by_label("Hide Empty").rect();
+        let add = h.get_by_label("+ ADD").rect();
+        assert!(!hide.intersects(add), "Hide Empty at {width}");
+        h.get_by_label("Board").click();
     }
 }

@@ -1,14 +1,15 @@
-//! Importing a script file: `.fdx` (Final Draft) and `.sex` (a Final Draft tagging export).
+//! Reading a script file: `.fdx` (Final Draft) and `.sex` (a Scheduling Export).
 //!
-//! Scenes and speaking characters are imported from both (a `.sex` file is Final Draft XML). The
-//! **tags** a `.sex` file carries are not read yet: their structure is not documented and no
-//! sample file was available when this was written. When tag data is present the import says so
-//! instead of pretending it was used. Anything that is not Final Draft XML is refused clearly.
+//! A `.sex` file is read as labelled text or as Final Draft XML, whichever it is. Anything else is
+//! refused clearly.
 
 use ksched_core::History;
+use ksched_core::command::CommandError;
 use thiserror::Error;
 
-use crate::fdx::{self, FdxError, ImportSummary};
+use crate::fdx::{self, FdxError};
+use crate::scene::{ImportSummary, ScriptScene, add_scenes};
+use crate::sex;
 
 #[derive(Debug, Error)]
 pub enum ScriptError {
@@ -16,12 +17,24 @@ pub enum ScriptError {
     Unrecognized(String),
     #[error(transparent)]
     Fdx(#[from] FdxError),
+    #[error(transparent)]
+    Command(#[from] CommandError),
+}
+
+/// What a script file says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Script {
+    pub scenes: Vec<ScriptScene>,
+    /// The name of the revision it is in.
+    pub revision: Option<String>,
+    /// It has tags, and none of them could be matched to the text.
+    pub unread_tags: bool,
 }
 
 /// Something worth telling the user about an import.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScriptNote {
-    /// The file has tag data (elements tagged in the script) that was not imported.
+    /// The file has tags that could not be read.
     TagsNotImported,
 }
 
@@ -34,43 +47,41 @@ pub struct ScriptImport {
 /// File extensions the importer offers.
 pub const EXTENSIONS: [&str; 2] = ["fdx", "sex"];
 
-/// Whether the XML carries tagging data: elements Final Draft names `Tag...`.
-fn has_tag_data(xml: &str) -> bool {
-    roxmltree::Document::parse(xml)
-        .map(|doc| {
-            doc.descendants()
-                .any(|n| n.is_element() && n.tag_name().name().starts_with("Tag"))
-        })
-        .unwrap_or(false)
+/// Reads a script. `extension` is the file's extension without the dot, in any case.
+pub fn read_script(extension: &str, bytes: &[u8]) -> Result<Script, ScriptError> {
+    let ext = extension.to_ascii_lowercase();
+    let refuse = |why: &str| Err(ScriptError::Unrecognized(format!(".{ext}{why}")));
+    if !EXTENSIONS.contains(&ext.as_str()) || bytes.contains(&0) {
+        return refuse("");
+    }
+    let text = match std::str::from_utf8(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)) {
+        Ok(text) => text.to_string(),
+        Err(_) if ext == "sex" => sex::decode(bytes),
+        // Final Draft writes UTF-8.
+        Err(_) => return refuse(": the text is not UTF-8"),
+    };
+    if text.trim_start().starts_with('<') {
+        return Ok(fdx::read(&text)?);
+    }
+    match sex::read(&text).filter(|_| ext == "sex") {
+        Some(script) => Ok(script),
+        None if ext == "sex" => refuse(": no scenes found"),
+        None => refuse(": not an XML file"),
+    }
 }
 
-/// Imports a script. `extension` is the file's extension without the dot, in any case.
+/// Imports a script as one undoable step.
 pub fn import_script(
     extension: &str,
     bytes: &[u8],
     history: &mut History,
 ) -> Result<ScriptImport, ScriptError> {
-    let ext = extension.to_ascii_lowercase();
-    if !EXTENSIONS.contains(&ext.as_str()) {
-        return Err(ScriptError::Unrecognized(format!(".{ext}")));
-    }
-    // Final Draft writes UTF-8 (with or without a byte order mark).
-    let text = std::str::from_utf8(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes))
-        .map_err(|_| ScriptError::Unrecognized(format!(".{ext}: the text is not UTF-8")))?;
-    if !text.trim_start().starts_with('<') {
-        return Err(ScriptError::Unrecognized(format!(
-            ".{ext}: not an XML file"
-        )));
-    }
-    let tags = ext == "sex" && has_tag_data(text);
-    let summary = fdx::import(text, history)?;
+    let script = read_script(extension, bytes)?;
+    let summary = add_scenes(&script.scenes, history)?;
+    let notes = script.unread_tags.then_some(ScriptNote::TagsNotImported);
     Ok(ScriptImport {
         summary,
-        notes: if tags {
-            vec![ScriptNote::TagsNotImported]
-        } else {
-            Vec::new()
-        },
+        notes: notes.into_iter().collect(),
     })
 }
 
@@ -99,7 +110,7 @@ mod tests {
     fn a_sex_file_imports_scenes_and_cast_and_says_when_it_has_tags_it_did_not_read() {
         let tagged = FDX.replace(
             "</FinalDraft>",
-            "<TagData><TagCategories/></TagData></FinalDraft>",
+            "<TagData><Tags><Tag Number=\"1\"/></Tags></TagData></FinalDraft>",
         );
         let mut h = history();
         let r = import_script("sex", tagged.as_bytes(), &mut h).unwrap();

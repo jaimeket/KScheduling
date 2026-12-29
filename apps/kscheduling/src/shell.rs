@@ -1,6 +1,7 @@
 //! The window: header bar, menus, tab bar, the active screen, and About.
 
 mod home;
+mod imports;
 mod recovery;
 mod shortcuts;
 
@@ -41,6 +42,10 @@ enum Action {
     Save,
     SaveAs,
     ImportScript,
+    ImportRevision,
+    ImportTable,
+    ExportBreakdown,
+    ExportDood,
     Undo,
     Redo,
     Preferences,
@@ -109,6 +114,7 @@ pub struct Shell {
     close_now: bool,
     last_title: String,
     safety: recovery::Safety,
+    importing: imports::Importing,
 }
 
 impl Shell {
@@ -155,6 +161,7 @@ impl Shell {
             close_now: false,
             last_title: String::new(),
             safety: Default::default(),
+            importing: Default::default(),
         }
     }
 
@@ -365,19 +372,7 @@ impl Shell {
     /// Imports a script file's bytes (`fdx` or `sex`) as one undo step and says what happened.
     pub fn import_script_bytes(&mut self, extension: &str, bytes: &[u8]) {
         match ksched_io::script::import_script(extension, bytes, &mut self.history) {
-            Ok(done) => {
-                self.status = t!("files.import_done", count = done.summary.scenes);
-                if done
-                    .notes
-                    .contains(&ksched_io::script::ScriptNote::TagsNotImported)
-                {
-                    self.status = t!(
-                        "script_import.imported_with_note",
-                        message = self.status.clone(),
-                        note = t!("script_import.tags_not_imported")
-                    );
-                }
-            }
+            Ok(done) => self.script_read(done),
             Err(ksched_io::script::ScriptError::Unrecognized(what)) => {
                 self.status = t!("script_import.unrecognized", extension = what);
             }
@@ -675,7 +670,7 @@ impl Shell {
                 let name = t!("file_actions.new_name");
                 self.replace_document(Schedule::with_builtin_categories(name), None);
             }
-            Action::NewFromTemplate => self.pick_template(),
+            Action::NewFromTemplate => self.show_templates(),
             Action::SaveAsTemplate => self.save_as_template(),
             Action::Open => {
                 if let Some(path) = Self::open_dialog() {
@@ -698,20 +693,26 @@ impl Shell {
                 }
             }
             Action::ImportScript => {
-                let picked = rfd::FileDialog::new()
-                    .add_filter(t!("script_import.filter"), &ksched_io::script::EXTENSIONS)
-                    .pick_file();
-                if let Some(path) = picked {
-                    let read = std::fs::read(&path);
-                    if let Some(bytes) = self.report(read) {
-                        let extension = path
-                            .extension()
-                            .map(|e| e.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        self.import_script_bytes(&extension, &bytes);
-                    }
+                let filter = t!("script_import.filter");
+                let picked = self.pick_file(filter, &ksched_io::script::EXTENSIONS);
+                if let Some((path, bytes)) = picked {
+                    self.import_script_bytes(&imports::extension(&path), &bytes);
                 }
             }
+            Action::ImportRevision => {
+                let filter = t!("script_import.filter");
+                let picked = self.pick_file(filter, &ksched_io::script::EXTENSIONS);
+                if let Some((path, bytes)) = picked {
+                    let extension = imports::extension(&path);
+                    self.open_revision(&file_name(&path), &extension, &bytes);
+                }
+            }
+            Action::ImportTable => {
+                if let Some((path, bytes)) = self.pick_file("CSV".into(), &["csv", "tsv", "txt"]) {
+                    self.open_table(&file_name(&path), &bytes);
+                }
+            }
+            Action::ExportBreakdown | Action::ExportDood => self.export_table(&action),
             Action::Undo => {
                 self.history.undo();
             }
@@ -834,6 +835,7 @@ impl Shell {
             }
         };
         let mut split = self.split;
+        let any_scene = self.history.schedule().sheets().next().is_some();
         egui::MenuBar::new().ui(ui, |ui| {
             shell::on_bar(ui, &self.tokens);
             ui.menu_button(t!("menu.file"), |ui| {
@@ -876,6 +878,18 @@ impl Shell {
                 item(ui, true, t!("recovery.open_backup"), Action::ShowBackups);
                 ui.separator();
                 item(ui, true, t!("menu.import_script"), Action::ImportScript);
+                item(
+                    ui,
+                    any_scene,
+                    t!("menu.import_revision"),
+                    Action::ImportRevision,
+                );
+                item(ui, true, t!("menu.import_table"), Action::ImportTable);
+                ui.menu_button(t!("menu.export"), |ui| {
+                    let name = t!("menu.export_breakdown");
+                    item(ui, any_scene, name, Action::ExportBreakdown);
+                    item(ui, any_scene, t!("menu.export_dood"), Action::ExportDood);
+                });
                 item(ui, true, t!("menu.print"), Action::Print);
                 ui.separator();
                 item(ui, true, t!("menu.preferences"), Action::Preferences);
@@ -1244,6 +1258,7 @@ impl Shell {
         self.shortcuts_window(ui.ctx());
         self.about(ui.ctx());
         self.preferences_dialog(ui.ctx());
+        self.importing_dialog(ui.ctx());
         if self.flyout_open
             && let Some((board, sub)) = self.selection
         {

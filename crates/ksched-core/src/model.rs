@@ -14,6 +14,7 @@ use crate::ids::{
     BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId,
     RedFlagTypeId, RevisionId, SheetId, SubBoardId,
 };
+use crate::templates::Planning;
 use crate::values::{ClockTime, PageCount, ScreenTime};
 
 /// A kind of red flag. The built-in "DOOD" kind cannot be renamed or deleted.
@@ -477,6 +478,13 @@ pub struct Schedule {
     /// The strips on the Calendar. `None` is the usual look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) calendar_strip: Option<BarDesign>,
+    /// Where the Sort and Day Break dialogs start.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub(crate) planning: Planning,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 // The derive above makes `Schedule::serialize` and `Schedule::deserialize`; loading also has to
@@ -517,6 +525,7 @@ impl PartialEq for Schedule {
             && self.header_layouts == other.header_layouts
             && self.labels == other.labels
             && self.calendar_strip == other.calendar_strip
+            && self.planning == other.planning
     }
 }
 
@@ -727,6 +736,10 @@ impl Schedule {
 
     pub fn labels(&self) -> &Labels {
         &self.labels
+    }
+
+    pub fn planning(&self) -> &Planning {
+        &self.planning
     }
 
     pub fn calendar_strip(&self) -> Option<&BarDesign> {
