@@ -61,7 +61,7 @@ fn app_shortcuts() -> Vec<(Modifiers, Key, Action, &'static str)> {
 }
 
 /// Handled by the Board itself; listed here for the Help window.
-const BOARD: [(Modifiers, Key, &str); 10] = [
+const BOARD: [(Modifiers, Key, &str); 11] = [
     (Modifiers::NONE, Key::ArrowDown, "shortcuts.move_selection"),
     (
         Modifiers::SHIFT,
@@ -75,6 +75,7 @@ const BOARD: [(Modifiers, Key, &str); 10] = [
     (CMD, Key::C, "board_screen.copy"),
     (CMD, Key::V, "board_screen.paste"),
     (CMD, Key::B, "board.insert_banner"),
+    (CMD_SHIFT, Key::B, "board_banner.insert_unit"),
     (Modifiers::NONE, Key::Delete, "board.delete_strips"),
 ];
 

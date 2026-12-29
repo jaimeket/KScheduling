@@ -2437,6 +2437,7 @@ dependencies = [
 name = "ksched-layout"
 version = "1.0.0-rc.1"
 dependencies = [
+ "ab_glyph",
  "jiff",
  "ksched-core",
  "ksched-engine",
@@ -2447,7 +2448,6 @@ dependencies = [
 name = "ksched-report"
 version = "1.0.0-rc.1"
 dependencies = [
- "ab_glyph",
  "calamine",
  "image",
  "jiff",
@@ -2611,6 +2611,7 @@ dependencies = [
  "egui_kittest",
  "image",
  "ksched-i18n",
+ "ksched-layout",
  "resvg",
 ]
 

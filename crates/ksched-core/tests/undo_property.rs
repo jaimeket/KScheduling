@@ -51,6 +51,9 @@ enum Op {
     SetQuantity(usize, usize, Option<u32>, bool),
     AddUnitBanner(usize, usize, usize, usize),
     ColorCategory(usize, u32),
+    Split(usize, usize, u32),
+    CopySheet(usize),
+    ToEdge(usize, usize, usize, bool),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -109,6 +112,10 @@ fn op() -> impl Strategy<Value = Op> {
         (0..3usize, 0..4usize, 0..60usize, 0..50usize)
             .prop_map(|(b, s, x, e)| Op::AddUnitBanner(b, s, x, e)),
         (0..30usize, 0..5u32).prop_map(|(c, o)| Op::ColorCategory(c, o)),
+        (0..50usize, 2..5usize, 0..100u32).prop_map(|(s, n, p)| Op::Split(s, n, p)),
+        (0..50usize).prop_map(Op::CopySheet),
+        (0..3usize, 0..4usize, 0..60usize, any::<bool>())
+            .prop_map(|(b, s, i, top)| Op::ToEdge(b, s, i, top)),
     ]
 }
 
@@ -276,6 +283,31 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
             let mut sheet = h.schedule().sheet(pick(&sheets, *s)?)?.clone();
             *sheet.header_text_mut(HeaderKey::ALL[*k]) = name.clone();
             Command::UpdateSheet(sheet)
+        }
+        Op::Split(s, n, first) => {
+            let id = pick(&sheets, *s)?;
+            let total = h.schedule().sheet(id)?.pages.eighths();
+            let first = first % (total + 1);
+            let part = |i: usize| ops::ScenePart {
+                scene_number: format!("P{i}"),
+                pages: PageCount::from_eighths(match i {
+                    0 => first,
+                    1 => total - first,
+                    _ => 0,
+                }),
+            };
+            let parts: Vec<_> = (0..*n).map(part).collect();
+            ops::split_sheet(h.schedule_mut_for_ids(), id, &parts).ok()?
+        }
+        Op::CopySheet(s) => {
+            let sheet = h.schedule().sheet(pick(&sheets, *s)?)?.clone();
+            Command::InsertSheet(ops::copy_sheet(h.schedule_mut_for_ids(), &sheet))
+        }
+        Op::ToEdge(b, sb, i, top) => {
+            let (board, sub) = board_sub(h, *b, *sb)?;
+            let items = &h.schedule().board(board)?.sub_board(sub)?.items;
+            let moving = [pick(items, *i)?, pick(items, i / 2)?];
+            ops::move_to_edge(h.schedule(), board, sub, &moving, *top).ok()?
         }
         Op::SetOmitted(s, on) => ops::set_omitted(h.schedule(), pick(&sheets, *s)?, *on).ok()?,
         Op::SetQuantity(s, e, quantity, on) => {

@@ -5,25 +5,32 @@
 //! the [`History`].
 
 pub mod actions;
+mod banner;
+mod canvas;
 mod designer;
 mod dialogs;
-mod paint;
+mod looks;
 pub mod rows;
 
-use egui::{Align2, Color32, FontId, Frame, Id, Rect, RichText, Sense, Stroke, vec2};
-use ksched_core::command::Command;
+use std::rc::Rc;
+
+use egui::{Color32, Frame, Id, Rect, RichText, Sense, Stroke, vec2};
+use ksched_core::command::{Command, CommandError};
 use ksched_core::{
-    BoardCommand, BoardId, ElementId, History, Item, Schedule, SheetId, StripDrag, SubBoardId, ops,
+    BoardCommand, BoardId, History, Item, Schedule, SheetId, StripDrag, SubBoardId, ops,
 };
-use ksched_engine::conflicts::{conflicts, conflicts_by_strip, red_flag_hits};
+use ksched_engine::conflicts::{StripMarks, strip_marks};
 use ksched_engine::{Calendar, shoot_calendar};
 use ksched_i18n::t;
-use ksched_layout::resolve_strip;
+use ksched_layout::{Bar, draw, resolve_bar, resolve_strip};
 use ksched_ui::{Icon, Tokens, widgets};
 
-use actions::Clipboard;
-use dialogs::Dialog;
-use rows::{Row, RowKind, ViewOptions, build_rows, row_at};
+pub use ksched_layout::minutes_text;
+
+use actions::{Clipboard, Side};
+use banner::{BannerChange, BannerEdit};
+use dialogs::{Dialog, LimitKind};
+use rows::{Row, RowKind, Source, ViewOptions, build_rows, row_at};
 
 /// What the Board asks the app to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +60,10 @@ pub struct BoardScreen {
     order: Vec<Item>,
     /// Sheets to mark in red (the matches of Find & Replace).
     highlight: std::collections::HashSet<SheetId>,
-    marks: Option<MarkCache>,
+    marks: Option<(MarksKey, Rc<StripMarks>)>,
+    scene: Option<Rc<Scene>>,
+    /// The banner being edited in its place.
+    editing: Option<BannerEdit>,
     /// An event raised by a toolbar button, handed to the app at the end of the frame.
     event: Option<BoardEvent>,
     /// Top-left of the strip list in the last frame (for tests).
@@ -67,8 +77,6 @@ pub struct BoardScreen {
 const RULER_H: f32 = 13.0;
 /// The margin where the arrow points at the selected strip.
 const GUTTER: f32 = 14.0;
-/// Shoot Day and Day Break strips are black with white text in every theme, like the paper ones.
-const DAY_BREAK_FILL: Color32 = Color32::from_rgb(0x2B, 0x28, 0x2C);
 
 impl Default for BoardScreen {
     fn default() -> Self {
@@ -87,6 +95,8 @@ impl Default for BoardScreen {
             order: Vec::new(),
             highlight: Default::default(),
             marks: None,
+            scene: None,
+            editing: None,
             event: None,
             list_origin: egui::Pos2::ZERO,
             own_selector: true,
@@ -96,20 +106,27 @@ impl Default for BoardScreen {
     }
 }
 
-/// The conflict and red flag icons of the strips of one Sub-Board.
-#[derive(Clone, Default)]
-struct MarkCache {
-    key: Option<(u64, BoardId, SubBoardId)>,
-    conflicts: std::collections::HashMap<SheetId, Vec<ElementId>>,
-    /// The colour of the (first) red flag hitting each strip.
-    flags: std::collections::HashMap<SheetId, [u8; 3]>,
+/// The document and place the marks are of.
+type MarksKey = (u64, BoardId, SubBoardId);
+
+/// The rows of one Sub-Board and its days, kept until something they depend on changes.
+struct Scene {
+    key: SceneKey,
+    calendar: Calendar,
+    day_of: std::collections::HashMap<SheetId, usize>,
+    rows: Vec<Row>,
+    total: f32,
 }
 
-#[derive(Clone, Copy, Default)]
-struct StripMark {
-    conflict: bool,
-    flag: Option<[u8; 3]>,
-    highlighted: bool,
+#[derive(Clone, Copy, PartialEq)]
+struct SceneKey {
+    revision: u64,
+    board: BoardId,
+    sub: SubBoardId,
+    width: f32,
+    view: ViewOptions,
+    editing: Option<(ksched_core::BannerId, f32)>,
+    dates: ksched_core::DateFormat,
 }
 
 /// Things the UI asks for during a frame, applied after drawing (drawing borrows the document).
@@ -133,17 +150,21 @@ enum UiAction {
     Paste,
     Delete,
     MoveTo(SubBoardId),
+    MoveToEdge {
+        top: bool,
+    },
     Merge,
-    InsertDayBreak,
-    InsertBanner,
+    Split(SheetId),
+    Omit(bool),
+    InsertDayBreak(Side),
+    InsertBanner {
+        side: Side,
+        unit: bool,
+    },
     Open(SheetId),
     EditBanner(ksched_core::BannerId),
+    ChangeBanner(BannerChange),
     EditDayLabel(ksched_core::DayBreakId),
-}
-
-/// `H:MM`.
-pub fn minutes_text(minutes: u32) -> String {
-    format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
 fn sub_name(sub: &ksched_core::SubBoard) -> String {
@@ -182,6 +203,9 @@ impl BoardScreen {
             self.selected.clear();
             self.anchor = None;
         }
+        if self.board != Some(board) {
+            self.clipboard = Clipboard::default();
+        }
         self.board = Some(board);
         self.sub = Some(sub);
     }
@@ -194,29 +218,55 @@ impl BoardScreen {
     /// Recomputes the conflict and red flag icons when the document or the Sub-Board changed.
     fn refresh_marks(&mut self, history: &History, board: BoardId, sub: SubBoardId) {
         let key = (history.revision(), board, sub);
-        if self.marks.as_ref().and_then(|m| m.key) == Some(key) {
-            return;
+        if self.marks.as_ref().is_none_or(|m| m.0 != key) {
+            let marks = strip_marks(history.schedule(), board, sub);
+            self.marks = Some((key, Rc::new(marks)));
+        }
+    }
+
+    /// The rows for strips `width` wide.
+    fn scene(
+        &mut self,
+        history: &History,
+        board: BoardId,
+        sub: SubBoardId,
+        width: f32,
+    ) -> Option<Rc<Scene>> {
+        let editing = self.editing.as_ref().map(|e| (e.id, e.height(width)));
+        let key = SceneKey {
+            revision: history.revision(),
+            board,
+            sub,
+            width,
+            view: self.view,
+            editing,
+            dates: ksched_layout::date_format(),
+        };
+        if let Some(scene) = self.scene.as_ref().filter(|s| s.key == key) {
+            return Some(scene.clone());
         }
         let s = history.schedule();
-        let mut cache = MarkCache {
-            key: Some(key),
-            ..Default::default()
+        let b = s.board(board)?;
+        let calendar = shoot_calendar(s, board, sub)?;
+        let source = Source {
+            schedule: s,
+            board: b,
+            sub: b.sub_board(sub)?,
+            layout: s.layout(b.layout).or_else(|| s.layouts().first())?,
+            calendar: &calendar,
+            width,
+            editing,
         };
-        for ((unit, sheet), els) in conflicts_by_strip(&conflicts(s, board)) {
-            if unit == sub {
-                cache.conflicts.insert(sheet, els);
-            }
-        }
-        for hit in red_flag_hits(s, board, sub) {
-            let color = s
-                .red_flag(hit.flag)
-                .and_then(|f| s.red_flag_type(f.kind))
-                .map_or([0xC0, 0x39, 0x2B], |k| k.color);
-            for sheet in hit.sheets {
-                cache.flags.entry(sheet).or_insert(color);
-            }
-        }
-        self.marks = Some(cache);
+        let (rows, total) = build_rows(&source, &self.view);
+        let scene = Rc::new(Scene {
+            key,
+            day_of: rows::day_index(&calendar),
+            calendar,
+            rows,
+            total,
+        });
+        self.scene = Some(scene.clone());
+        Some(scene)
     }
 
     pub fn selected(&self) -> &[Item] {
@@ -264,6 +314,10 @@ impl BoardScreen {
         }
         if let Some(sub) = self.sub.and_then(|x| board.sub_board(x)) {
             self.selected.retain(|i| sub.items.contains(i));
+            let here = |e: &BannerEdit| sub.items.contains(&Item::Banner(e.id));
+            if self.editing.as_ref().is_some_and(|e| !here(e)) {
+                self.editing = None;
+            }
         }
     }
 
@@ -662,13 +716,9 @@ impl BoardScreen {
             if widgets::link_button(ui, tokens, !is_yard, &t!("board_bar.off_days")).clicked() {
                 self.open_settings(history.schedule(), board_id, sub_id);
             }
+            let mut acts = Vec::new();
             widgets::link_menu(ui, tokens, picked, &t!("board_bar.move_to"), |ui| {
-                for (id, name) in &targets {
-                    if ui.button(name).clicked() {
-                        let _ =
-                            history.execute(actions::move_to_sub(board_id, *id, &self.selected));
-                    }
-                }
+                move_to_menu(ui, &targets, &mut acts);
             });
             if widgets::link_button(ui, tokens, strips > 1, &t!("board_bar.merge")).clicked() {
                 let strips = self.selected_strips(history.schedule(), board_id, sub_id);
@@ -678,7 +728,6 @@ impl BoardScreen {
                 self.dialog = Dialog::sort();
             }
             ui.add_space(6.0);
-            let mut acts = Vec::new();
             for (icon, name, enabled, act) in [
                 (Icon::Cut, t!("board_screen.cut"), picked, UiAction::Cut),
                 (
@@ -726,24 +775,32 @@ impl BoardScreen {
             // The two things people add all day, at the right end as in MMS.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 widgets::icon_menu(ui, Icon::Down, &t!("board_bar.more_day_breaks"), |ui| {
-                    if ui
-                        .add_enabled(
-                            !is_yard,
-                            egui::Button::new(t!("board_screen.auto_day_breaks")),
-                        )
-                        .clicked()
-                    {
-                        self.dialog = Dialog::auto_days();
+                    for (kind, name) in [
+                        (LimitKind::Pages, t!("board_days.by_pages")),
+                        (LimitKind::ShootTime, t!("board_days.by_shoot_time")),
+                        (LimitKind::ScreenTime, t!("board_days.by_screen_time")),
+                    ] {
+                        let button = egui::Button::new(name);
+                        if ui.add_enabled(!is_yard, button).clicked() {
+                            self.dialog = Dialog::auto_days(kind);
+                        }
                     }
+                    ui.separator();
                     if ui.button(t!("board.remove_all_day_breaks")).clicked() {
                         remove_day_breaks(history, board_id, sub_id);
                     }
                 });
                 if widgets::primary_button(ui, tokens, t!("board_bar.new_day_break")).clicked() {
-                    self.insert_day_break(history, board_id, sub_id, after);
+                    self.insert_day_break(history, board_id, sub_id, after, Side::Below);
                 }
+                ui.add_space(6.0);
+                widgets::icon_menu(ui, Icon::Down, &t!("board_bar.more_banners"), |ui| {
+                    if ui.button(t!("board_banner.insert_unit")).clicked() {
+                        self.insert_banner(history, board_id, sub_id, after, Side::Below, true);
+                    }
+                });
                 if ui.button(t!("board_bar.new_banner")).clicked() {
-                    self.insert_banner(history, board_id, sub_id, after);
+                    self.insert_banner(history, board_id, sub_id, after, Side::Below, false);
                 }
             });
         });
@@ -887,17 +944,19 @@ impl BoardScreen {
     ) -> Option<BoardEvent> {
         let (board_id, sub_id) = self.current()?;
         self.refresh_marks(history, board_id, sub_id);
-        let marks = self.marks.clone().unwrap_or_default();
+        let marks = self.marks.as_ref()?.1.clone();
+        let width = ui.available_width() - ui.spacing().scroll.allocated_width() - GUTTER;
+        let scene = self.scene(history, board_id, sub_id, width)?;
+        // Taken out while the rows are drawn: the editor borrows the schedule too.
+        let mut editing = self.editing.take();
         let mut acts: Vec<UiAction> = Vec::new();
         let mut origin_out = self.list_origin;
         let order_out: Vec<Item>;
         {
             let s = history.schedule();
             let board = s.board(board_id)?;
-            let sub = board.sub_board(sub_id)?;
             let layout = s.layout(board.layout).or_else(|| s.layouts().first())?;
-            let calendar = shoot_calendar(s, board_id, sub_id)?;
-            let (rows, total) = build_rows(board, sub, layout, &self.view);
+            let (rows, total) = (&scene.rows, scene.total);
             if rows.is_empty() {
                 ui.add_space(24.0);
                 ui.horizontal(|ui| {
@@ -916,7 +975,6 @@ impl BoardScreen {
             let hits = actions::find_matches(s, board_id, sub_id, &self.find);
             let scroll_to = self.scroll_to.take();
             let mut drop_line: Option<f32> = None;
-            let day_of = rows::day_index(&calendar);
 
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -938,7 +996,7 @@ impl BoardScreen {
                         );
                         ui.scroll_to_rect(rect, Some(egui::Align::Center));
                     }
-                    let first = row_at(&rows, viewport.min.y).unwrap_or(0);
+                    let first = row_at(rows, viewport.min.y).unwrap_or(0);
                     let pointer = ui.input(|i| i.pointer.hover_pos());
                     for (index, row) in rows.iter().enumerate().skip(first) {
                         if row.offset > viewport.max.y {
@@ -949,6 +1007,15 @@ impl BoardScreen {
                             vec2(width, row.height),
                         );
                         let item = row.kind.item();
+                        if let (RowKind::Banner(id), Some(edit)) = (row.kind, &mut editing)
+                            && edit.id == id
+                            && let Some(banner) = board.banner(id)
+                        {
+                            let place = rect.with_min_x(rect.left() + GUTTER);
+                            let changes = edit.ui(ui, tokens, s, banner, place);
+                            acts.extend(changes.into_iter().map(UiAction::ChangeBanner));
+                            continue;
+                        }
                         let resp = ui.interact(
                             rect,
                             Id::new(("board-row", index, item)),
@@ -956,23 +1023,16 @@ impl BoardScreen {
                         );
                         let selected = self.selected.contains(&item);
                         let found = hits.contains(&item);
-                        let mark = match row.kind {
-                            RowKind::Strip(id) => StripMark {
-                                conflict: layout.show_conflicts
-                                    && marks.conflicts.contains_key(&id),
-                                flag: if layout.show_red_flags {
-                                    marks.flags.get(&id).copied()
-                                } else {
-                                    None
-                                },
-                                highlighted: self.highlight.contains(&id),
-                            },
-                            _ => StripMark::default(),
-                        };
                         self.paint_row(
-                            ui, tokens, s, layout, &calendar, &day_of, row, rect, selected, found,
-                            mark,
+                            ui, tokens, s, layout, &scene, &marks, row, rect, selected, found,
                         );
+                        if let RowKind::Banner(id) = row.kind
+                            && (selected || resp.contains_pointer())
+                            && self.dragging.is_empty()
+                            && edit_button(ui, tokens, rect, id).clicked()
+                        {
+                            acts.push(UiAction::EditBanner(id));
+                        }
 
                         if resp.double_clicked() {
                             match row.kind {
@@ -1042,7 +1102,7 @@ impl BoardScreen {
                                 ui.scroll_with_delta(vec2(0.0, -14.0));
                             }
                             ui.ctx().request_repaint();
-                            if let Some(index) = row_at(&rows, pos.y - area.min.y) {
+                            if let Some(index) = row_at(rows, pos.y - area.min.y) {
                                 let row = &rows[index];
                                 let upper = pos.y - area.min.y < row.offset + row.height / 2.0;
                                 let before = if upper {
@@ -1078,7 +1138,7 @@ impl BoardScreen {
                     {
                         // Items dragged in from another Board pane.
                         let released = ui.input(|i| i.pointer.any_released());
-                        let (before, line) = match row_at(&rows, pos.y - area.min.y) {
+                        let (before, line) = match row_at(rows, pos.y - area.min.y) {
                             Some(index) => {
                                 let row = &rows[index];
                                 let upper = pos.y - area.min.y < row.offset + row.height / 2.0;
@@ -1113,6 +1173,14 @@ impl BoardScreen {
                     }
                 });
         }
+        if let Some(edit) = &editing
+            && scene.key.editing != Some((edit.id, edit.height(width)))
+        {
+            // It takes more or less room than was kept for it.
+            self.scroll_to = Some(Item::Banner(edit.id));
+            ui.ctx().request_repaint();
+        }
+        self.editing = editing;
         self.list_origin = origin_out;
         self.order = order_out;
         self.keyboard(ui, &mut acts);
@@ -1172,11 +1240,8 @@ impl BoardScreen {
             acts,
         );
         ui.menu_button(t!("common.move_to"), |ui| {
-            for (id, name) in &others {
-                if ui.add_enabled(has_sel, egui::Button::new(name)).clicked() {
-                    acts.push(UiAction::MoveTo(*id));
-                    ui.close();
-                }
+            if has_sel {
+                move_to_menu(ui, &others, acts);
             }
         });
         item(
@@ -1186,21 +1251,59 @@ impl BoardScreen {
             UiAction::Merge,
             acts,
         );
+        let sheets: Vec<&ksched_core::Sheet> = self
+            .selected
+            .iter()
+            .filter_map(|i| match i {
+                Item::Strip(id) => history.schedule().sheet(*id),
+                _ => None,
+            })
+            .collect();
+        let one = match sheets.as_slice() {
+            [sheet] => Some(sheet.id),
+            _ => None,
+        };
+        item(
+            ui,
+            t!("board_split.menu"),
+            one.is_some(),
+            UiAction::Split(one.unwrap_or_default()),
+            acts,
+        );
+        if sheets.is_empty() || sheets.iter().any(|s| !s.is_omitted()) {
+            let some = !sheets.is_empty();
+            item(ui, t!("board_omit.omit"), some, UiAction::Omit(true), acts);
+        }
+        if sheets.iter().any(|s| s.is_omitted()) {
+            item(
+                ui,
+                t!("board_omit.restore"),
+                true,
+                UiAction::Omit(false),
+                acts,
+            );
+        }
         ui.separator();
-        item(
-            ui,
-            t!("board.insert_day_break"),
-            true,
-            UiAction::InsertDayBreak,
-            acts,
-        );
-        item(
-            ui,
-            t!("board.insert_banner"),
-            true,
-            UiAction::InsertBanner,
-            acts,
-        );
+        let mut beside = |ui: &mut egui::Ui, name: String, act: &dyn Fn(Side) -> UiAction| {
+            ui.menu_button(name, |ui| {
+                for (side, label) in [
+                    (Side::Above, t!("board_banner.above")),
+                    (Side::Below, t!("board_banner.below")),
+                ] {
+                    if ui.button(label).clicked() {
+                        acts.push(act(side));
+                        ui.close();
+                    }
+                }
+            });
+        };
+        beside(ui, t!("board.insert_day_break"), &UiAction::InsertDayBreak);
+        beside(ui, t!("board.insert_banner"), &|side| {
+            UiAction::InsertBanner { side, unit: false }
+        });
+        beside(ui, t!("board_banner.insert_unit"), &|side| {
+            UiAction::InsertBanner { side, unit: true }
+        });
     }
 
     fn keyboard(&mut self, ui: &mut egui::Ui, acts: &mut Vec<UiAction>) {
@@ -1208,6 +1311,15 @@ impl BoardScreen {
             return;
         }
         use egui::{Key, Modifiers};
+        if self.editing.is_some() {
+            // The keys belong to the banner, not to the strips.
+            let done =
+                |i: &mut egui::InputState| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter);
+            if ui.input_mut(done) {
+                acts.push(UiAction::ChangeBanner(BannerChange::Close));
+            }
+            return;
+        }
         // Arrow keys, Home and End move the selection; Shift extends it; Enter opens a strip.
         let step = ui.input_mut(|i| {
             let shift = Modifiers::SHIFT;
@@ -1295,8 +1407,12 @@ impl BoardScreen {
             if i.consume_key(cmd, Key::V) {
                 acts.push(UiAction::Paste);
             }
-            if i.consume_key(cmd, Key::B) {
-                acts.push(UiAction::InsertBanner);
+            // With Shift first: Cmd+B would match it too.
+            for (keys, unit) in [(cmd | Modifiers::SHIFT, true), (cmd, false)] {
+                if i.consume_key(keys, Key::B) {
+                    let side = Side::Below;
+                    acts.push(UiAction::InsertBanner { side, unit });
+                }
             }
             if i.consume_key(cmd, Key::A) {
                 acts.push(UiAction::SelectAll);
@@ -1316,139 +1432,61 @@ impl BoardScreen {
         tokens: &Tokens,
         s: &Schedule,
         layout: &ksched_core::design::StripLayout,
-        calendar: &Calendar,
-        day_of: &std::collections::HashMap<SheetId, usize>,
+        scene: &Scene,
+        marks: &StripMarks,
         row: &Row,
         rect: Rect,
         selected: bool,
         found: bool,
-        mark: StripMark,
     ) {
         let gutter = Rect::from_min_size(rect.min, vec2(GUTTER, rect.height()));
         let rect = rect.with_min_x(rect.left() + GUTTER);
         let painter = ui.painter_at(rect);
         let board = self.board.and_then(|b| s.board(b));
-        match row.kind {
+        let calendar = &scene.calendar;
+        let mut highlighted = false;
+        let label = |id| {
+            let day_break = board.and_then(|b| b.day_break(id));
+            day_break.map_or("", |d| d.label.as_str())
+        };
+        let strip = match row.kind {
             RowKind::Strip(id) => {
                 let Some(sheet) = s.sheet(id) else { return };
-                let day = day_of.get(&id).map(|i| &calendar.days[*i]);
-                let strip = resolve_strip(layout, sheet, s, day);
-                paint::strip(&painter, rect, &strip);
-                // Icons in the top-right corner: conflict triangle, red flag dot.
-                let mut x = rect.right() - 8.0;
-                if mark.conflict {
-                    let tip = egui::pos2(x - 7.0, rect.top() + 17.0);
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![
-                            egui::pos2(x - 14.0, rect.top() + 4.0),
-                            egui::pos2(x, rect.top() + 4.0),
-                            tip,
-                        ],
-                        tokens.warning,
-                        Stroke::new(1.0, Color32::BLACK),
-                    ));
-                    x -= 22.0;
+                highlighted = self.highlight.contains(&id);
+                let day = scene.day_of.get(&id).map(|i| &calendar.days[*i]);
+                let mut strip = resolve_strip(layout, sheet, s, day);
+                strip.conflict = layout.show_conflicts && marks.conflicts.contains_key(&id);
+                if layout.show_red_flags {
+                    strip.flag = marks.flags.get(&id).copied();
                 }
-                if let Some(c) = mark.flag {
-                    painter.circle(
-                        egui::pos2(x - 6.0, rect.top() + 10.0),
-                        6.0,
-                        Color32::from_rgb(c[0], c[1], c[2]),
-                        Stroke::new(1.0, Color32::BLACK),
-                    );
-                }
+                strip
             }
             RowKind::Banner(id) => {
-                let Some(b) = board.and_then(|b| b.banner(id)) else {
+                let Some(banner) = board.and_then(|b| b.banner(id)) else {
                     return;
                 };
-                let fill = b.fill();
-                painter.rect_filled(
-                    rect.shrink2(vec2(0.0, 0.5)),
-                    0.0,
-                    Color32::from_rgb(fill[0], fill[1], fill[2]),
-                );
-                let size = if matches!(b.size, ksched_core::BannerSize::Thin) {
-                    10.0
-                } else {
-                    14.0
-                };
-                painter.text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    &b.text,
-                    FontId::proportional(size),
-                    Color32::BLACK,
-                );
-                if b.duration_minutes > 0 {
-                    painter.text(
-                        rect.right_center() - vec2(10.0, 0.0),
-                        Align2::RIGHT_CENTER,
-                        minutes_text(b.duration_minutes),
-                        FontId::monospace(size),
-                        Color32::BLACK,
-                    );
-                }
+                let segment = calendar.units.get(&id);
+                resolve_bar(layout, &Bar::Banner { banner, segment }, s)
             }
             RowKind::DayBreak(id) => {
-                painter.rect_filled(rect.shrink2(vec2(0.0, 0.5)), 0.0, DAY_BREAK_FILL);
                 let Some(day) = calendar.day_for_break(id) else {
                     return;
                 };
-                painter.text(
-                    rect.left_center() + vec2(12.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    t!("board.end_of_day", number = day.number),
-                    FontId::proportional(13.0),
-                    Color32::WHITE,
-                );
-                let totals = t!(
-                    "board_screen.end_of_day_totals",
-                    strips = t!("board_screen.strip_count", count = day.totals.strips),
-                    pages = day.totals.pages,
-                    time = minutes_text(day.totals.minutes)
-                );
-                painter.text(
-                    rect.right_center() - vec2(12.0, 0.0),
-                    Align2::RIGHT_CENTER,
-                    totals,
-                    FontId::proportional(12.0),
-                    Color32::from_gray(200),
-                );
+                let label = label(id);
+                resolve_bar(layout, &Bar::DayBreak { day, label }, s)
             }
             RowKind::ShootDay(id) => {
-                painter.rect_filled(rect.shrink2(vec2(0.0, 0.5)), 0.0, Color32::BLACK);
                 let Some(day) = calendar.day_for_break(id) else {
                     return;
                 };
-                let label = board
-                    .and_then(|b| b.day_break(id))
-                    .map(|d| d.label.clone())
-                    .unwrap_or_default();
-                let mut text = t!("board.shoot_day_label", number = day.number);
-                if let Some(date) = day.date {
-                    text.push_str(&format!("   {}", ksched_layout::format_date(date)));
-                }
-                if !label.is_empty() {
-                    text.push_str(&format!("   {label}"));
-                }
-                painter.text(
-                    rect.left_center() + vec2(12.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    text,
-                    FontId::proportional(13.0),
-                    Color32::WHITE,
-                );
-                painter.text(
-                    rect.right_center() - vec2(12.0, 0.0),
-                    Align2::RIGHT_CENTER,
-                    t!("board_screen.strip_count", count = day.totals.strips),
-                    FontId::proportional(12.0),
-                    Color32::from_gray(190),
-                );
+                let label = label(id);
+                resolve_bar(layout, &Bar::ShootDay { day, label }, s)
             }
-        }
-        if mark.highlighted {
+        };
+        let mut ops = Vec::new();
+        draw::strip(&mut ops, &strip, (0.0, 0.0), rect.width(), 1.0);
+        ksched_ui::draw::paint(&painter, rect.min, 1.0, &ops, None);
+        if highlighted {
             painter.rect_stroke(
                 rect.shrink(1.0),
                 0.0,
@@ -1498,13 +1536,15 @@ impl BoardScreen {
         history: &mut History,
         board: BoardId,
         sub: SubBoardId,
-        after: Option<Item>,
+        at: Option<Item>,
+        side: Side,
     ) {
-        if let Ok((id, cmd)) = actions::insert_day_break(history, board, sub, after)
+        if let Ok((id, cmd)) = actions::insert_day_break(history, board, sub, at, side)
             && history.execute(cmd).is_ok()
         {
             self.selected = vec![Item::DayBreak(id)];
             self.anchor = self.selected.first().copied();
+            self.scroll_to = self.anchor;
         }
     }
 
@@ -1513,15 +1553,44 @@ impl BoardScreen {
         history: &mut History,
         board: BoardId,
         sub: SubBoardId,
-        after: Option<Item>,
+        at: Option<Item>,
+        side: Side,
+        unit: bool,
     ) {
-        if let Ok((id, cmd)) =
-            actions::insert_banner(history, board, sub, after, &t!("board.banner"))
-            && history.execute(cmd).is_ok()
+        let (text, name) = if unit {
+            let first = t!("board_banner.first_unit");
+            let name = actions::usual_unit(history.schedule(), &first);
+            (String::new(), Some(name))
+        } else {
+            (t!("board.banner"), None)
+        };
+        let units = history.schedule().elements().count();
+        let inserted =
+            actions::insert_banner(history, board, sub, at, side, &text, name.as_deref());
+        if let Ok((id, cmd)) = inserted
+            && history.extend(&BannerEdit::step(id), cmd).is_ok()
         {
+            let s = history.schedule();
+            let made = (s.elements().count() > units)
+                .then(|| s.board(board)?.banner(id)?.unit)
+                .flatten();
+            self.view.banners = true;
             self.selected = vec![Item::Banner(id)];
             self.anchor = self.selected.first().copied();
-            self.dialog = Dialog::banner(history.schedule(), board, id);
+            self.scroll_to = self.anchor;
+            self.editing = Some(BannerEdit::new(id, made));
+        }
+    }
+
+    /// Runs a command that puts strips somewhere. Says why when an omitted scene cannot go there.
+    fn place(&mut self, history: &mut History, command: Command) -> bool {
+        match history.execute(command) {
+            Ok(()) => true,
+            Err(CommandError::Omitted) => {
+                self.dialog = Dialog::Notice(t!("board_omit.stays"));
+                false
+            }
+            Err(_) => false,
         }
     }
 
@@ -1537,6 +1606,8 @@ impl BoardScreen {
             let after = self.selected.last().copied();
             match act {
                 UiAction::Select { items, anchor } => {
+                    // A click on another strip ends the editing of a banner.
+                    self.editing = None;
                     self.selected = items;
                     self.anchor = anchor;
                 }
@@ -1568,19 +1639,21 @@ impl BoardScreen {
                 UiAction::DropFrom { items, before } => {
                     if let Ok(cmd) =
                         ops::place_before(history.schedule(), board, sub, &items, before)
-                        && history.execute(cmd).is_ok()
+                        && self.place(history, cmd)
                     {
                         self.selected = items;
                     }
                 }
                 UiAction::Cut => {
                     self.clipboard = Clipboard {
-                        cut: self.selected.clone(),
+                        cut: actions::in_order(history.schedule(), board, sub, &self.selected),
                         copied: Vec::new(),
                     };
                 }
                 UiAction::Copy => {
-                    let copied = actions::copy_items(history.schedule(), board, &self.selected);
+                    let s = history.schedule();
+                    let picked = actions::in_order(s, board, sub, &self.selected);
+                    let copied = actions::copy_items(s, board, &picked);
                     if !copied.is_empty() {
                         self.clipboard = Clipboard {
                             cut: Vec::new(),
@@ -1589,23 +1662,24 @@ impl BoardScreen {
                     }
                 }
                 UiAction::Paste => {
-                    let result = if !self.clipboard.cut.is_empty() {
-                        let cmd = actions::paste_cut(
-                            history.schedule(),
-                            board,
-                            sub,
-                            &self.clipboard.cut,
-                            after,
-                        );
-                        self.selected = self.clipboard.cut.clone();
-                        self.clipboard.cut.clear();
-                        cmd
+                    let (pasted, result) = if !self.clipboard.cut.is_empty() {
+                        let cut = self.clipboard.cut.clone();
+                        let cmd = actions::paste_cut(history.schedule(), board, sub, &cut, after);
+                        (cut, cmd)
                     } else {
                         let copied = self.clipboard.copied.clone();
-                        actions::paste_copied(history, board, sub, &copied, after)
+                        match actions::paste_copied(history, board, sub, &copied, after) {
+                            Ok((new, cmd)) => (new, Ok(cmd)),
+                            Err(e) => (Vec::new(), Err(e)),
+                        }
                     };
-                    if let Ok(cmd) = result {
-                        let _ = history.execute(cmd);
+                    if let Ok(cmd) = result
+                        && self.place(history, cmd)
+                    {
+                        self.clipboard.cut.clear();
+                        self.scroll_to = pasted.first().copied();
+                        self.anchor = self.scroll_to;
+                        self.selected = pasted;
                     }
                 }
                 UiAction::Delete => {
@@ -1617,8 +1691,26 @@ impl BoardScreen {
                 }
                 UiAction::MoveTo(target) => {
                     if !self.selected.is_empty() {
-                        let _ =
-                            history.execute(actions::move_to_sub(board, target, &self.selected));
+                        let picked =
+                            actions::in_order(history.schedule(), board, sub, &self.selected);
+                        self.place(history, actions::move_to_sub(board, target, &picked));
+                    }
+                }
+                UiAction::MoveToEdge { top } => {
+                    let s = history.schedule();
+                    if let Ok(cmd) = ops::move_to_edge(s, board, sub, &self.selected, top)
+                        && self.place(history, cmd)
+                    {
+                        let moved =
+                            actions::in_order(history.schedule(), board, sub, &self.selected);
+                        self.scroll_to = moved.first().copied();
+                    }
+                }
+                UiAction::Split(id) => self.dialog = Dialog::split(history.schedule(), id),
+                UiAction::Omit(omitted) => {
+                    let strips = self.selected_strips(history.schedule(), board, sub);
+                    if let Ok(cmd) = actions::omit(history.schedule(), &strips, omitted) {
+                        self.place(history, cmd);
                     }
                 }
                 UiAction::Merge => {
@@ -1627,11 +1719,23 @@ impl BoardScreen {
                         self.dialog = Dialog::ConfirmMerge(strips);
                     }
                 }
-                UiAction::InsertDayBreak => self.insert_day_break(history, board, sub, after),
-                UiAction::InsertBanner => self.insert_banner(history, board, sub, after),
+                UiAction::InsertDayBreak(side) => {
+                    self.insert_day_break(history, board, sub, after, side)
+                }
+                UiAction::InsertBanner { side, unit } => {
+                    self.insert_banner(history, board, sub, after, side, unit)
+                }
                 UiAction::Open(id) => event = Some(BoardEvent::OpenSheet(id)),
                 UiAction::EditBanner(id) => {
-                    self.dialog = Dialog::banner(history.schedule(), board, id)
+                    self.selected = vec![Item::Banner(id)];
+                    self.anchor = self.selected.first().copied();
+                    self.editing = Some(BannerEdit::new(id, None));
+                }
+                UiAction::ChangeBanner(BannerChange::Close) => self.editing = None,
+                UiAction::ChangeBanner(change) => {
+                    if let Some(edit) = &mut self.editing {
+                        edit.apply(history, board, change);
+                    }
                 }
                 UiAction::EditDayLabel(id) => {
                     self.dialog = Dialog::day_label(history.schedule(), board, id)
@@ -1671,6 +1775,45 @@ impl BoardScreen {
     pub fn show_dialogs(&mut self, ctx: &egui::Context, tokens: &Tokens, history: &mut History) {
         dialogs::show(self, ctx, tokens, history);
     }
+}
+
+/// Top and bottom of this Sub-Board, then the other ones.
+fn move_to_menu(ui: &mut egui::Ui, others: &[(SubBoardId, String)], acts: &mut Vec<UiAction>) {
+    for (top, name) in [
+        (true, t!("board_bar.to_top")),
+        (false, t!("board_bar.to_bottom")),
+    ] {
+        if ui.button(name).clicked() {
+            acts.push(UiAction::MoveToEdge { top });
+            ui.close();
+        }
+    }
+    ui.separator();
+    for (id, name) in others {
+        if ui.button(name).clicked() {
+            acts.push(UiAction::MoveTo(*id));
+            ui.close();
+        }
+    }
+}
+
+/// The pencil at the far right of a banner.
+fn edit_button(
+    ui: &mut egui::Ui,
+    tokens: &Tokens,
+    row: Rect,
+    id: ksched_core::BannerId,
+) -> egui::Response {
+    let side = row.height().min(20.0);
+    let at = row.right_center() - vec2(side / 2.0 + 4.0, 0.0);
+    let rect = Rect::from_center_size(at, vec2(side, side));
+    let resp = ui.interact(rect, Id::new(("edit-banner", id)), Sense::click());
+    ui.painter().rect_filled(rect, 3.0, tokens.panel_bg);
+    let inner = rect.shrink(side * 0.15);
+    ksched_ui::icons::paint(ui.painter(), inner, Icon::Edit, tokens.accent_ink);
+    let name = t!("board_banner.edit");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name.clone()));
+    resp.on_hover_text(&name)
 }
 
 fn remove_day_breaks(history: &mut History, board: BoardId, sub: SubBoardId) {
@@ -1766,7 +1909,12 @@ mod tests {
 
     fn strip_height(h: &Harness<'_, State>) -> f32 {
         let s = h.state().1.schedule();
-        rows::strip_height(&s.layouts()[0])
+        usual_height(&s.layouts()[0])
+    }
+
+    fn usual_height(layout: &ksched_core::design::StripLayout) -> f32 {
+        let design = layout.design(Default::default()).unwrap();
+        ksched_layout::ResolvedStrip::usual_height(&design)
     }
 
     /// The centre of the n-th row when only strips are shown.
@@ -1928,14 +2076,267 @@ mod tests {
     }
 
     #[test]
-    fn banner_shortcut_inserts_a_banner_and_opens_its_dialog() {
+    fn banner_shortcut_inserts_a_banner_and_typing_goes_into_it() {
         let mut h = harness(with_strips(2));
         click_row(&mut h, 0, Modifiers::NONE);
         h.key_press_modifiers(Modifiers::COMMAND, egui::Key::B);
         h.run_steps(3);
         let list = items(&h);
         assert!(matches!(list[1], Item::Banner(_)), "{list:?}");
-        h.get_by_label("Banner text");
+        h.key_press_modifiers(Modifiers::COMMAND, egui::Key::A);
+        for text in ["ACT", " 1"] {
+            h.event(Event::Text(text.into()));
+            h.run_steps(2);
+        }
+        assert_eq!(
+            only_banner(&h).text,
+            "ACT 1",
+            "in the schedule while typing"
+        );
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+        assert!(h.state().0.editing.is_none());
+        assert_eq!(
+            items(&h).len(),
+            3,
+            "Enter ends the editing and nothing else"
+        );
+        assert!(h.state_mut().1.undo());
+        assert_eq!(items(&h).len(), 2, "the banner and its text undo together");
+        assert!(h.state_mut().1.redo());
+        assert_eq!(only_banner(&h).text, "ACT 1");
+    }
+
+    #[test]
+    fn the_banner_editor_shows_all_of_its_lines_in_a_narrow_window() {
+        for size in [vec2(1200.0, 700.0), vec2(640.0, 480.0), vec2(420.0, 480.0)] {
+            let mut h = harness(with_strips(30));
+            h.set_size(size);
+            h.run_steps(2);
+            click_row(&mut h, 2, Modifiers::NONE);
+            h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, egui::Key::B);
+            h.run_steps(8);
+            let done = h.get_by_label("Done").rect();
+            let id = h.state().0.editing.as_ref().unwrap().id;
+            let scene = h.state().0.scene.clone().unwrap();
+            let is_it = |r: &&rows::Row| r.kind.item() == Item::Banner(id);
+            let row = scene.rows.iter().find(is_it).unwrap();
+            let bottom = h.state().0.list_origin.y + row.offset + row.height;
+            assert!(done.bottom() <= bottom, "{size}: {done} below {bottom}");
+            assert!(h.ctx.content_rect().contains_rect(done), "{size}: {done}");
+        }
+    }
+
+    fn only_banner(h: &Harness<'_, State>) -> ksched_core::Banner {
+        let board = &h.state().1.schedule().boards()[0];
+        assert_eq!(board.banners.len(), 1);
+        board.banners.values().next().unwrap().clone()
+    }
+
+    fn unit_names(h: &Harness<'_, State>) -> Vec<String> {
+        let s = h.state().1.schedule();
+        let category = s.header_category(ksched_core::HeaderKey::Unit).unwrap().id;
+        let of_unit = s.elements().filter(|e| e.category == category);
+        of_unit.map(|e| e.name.clone()).collect()
+    }
+
+    /// Opens the menu of a row and clicks an entry; `sub` opens the entry's own menu first.
+    fn context(h: &mut Harness<'_, State>, row: usize, sub: Option<&str>, entry: &str) {
+        let pos = row_centre(h, row);
+        h.event(Event::PointerMoved(pos));
+        h.run_steps(2);
+        for pressed in [true, false] {
+            h.event(Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            h.run_steps(2);
+        }
+        if let Some(sub) = sub {
+            h.get_by_label_contains(sub).click();
+            h.run_steps(4);
+        }
+        h.get_by_label(entry).click();
+        h.run_steps(4);
+    }
+
+    #[test]
+    fn a_unit_banner_names_a_unit_and_choosing_another_leaves_nothing_behind() {
+        let mut h = harness(with_strips(3));
+        click_row(&mut h, 0, Modifiers::NONE);
+        h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, egui::Key::B);
+        h.run_steps(3);
+        assert!(only_banner(&h).is_unit());
+        assert_eq!(unit_names(&h), ["Main Unit"], "made with the banner");
+        // The name is ready to be typed over.
+        h.key_press_modifiers(Modifiers::COMMAND, egui::Key::A);
+        h.event(Event::Text("Splinter Unit".into()));
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        assert_eq!(unit_names(&h), ["Splinter Unit"]);
+        let (screen, history, _) = h.state();
+        let (board, sub) = screen.current().unwrap();
+        let calendar = shoot_calendar(history.schedule(), board, sub).unwrap();
+        assert_eq!(calendar.units[&only_banner(&h).id].totals.strips, 2);
+        history.schedule().check_invariants().unwrap();
+        assert!(h.state_mut().1.undo());
+        assert!(unit_names(&h).is_empty(), "one step, unit included");
+        assert_eq!(items(&h).len(), 3);
+    }
+
+    #[test]
+    fn day_breaks_and_banners_go_above_or_below_the_clicked_strip() {
+        let mut h = harness(with_strips(3));
+        let strips = items(&h);
+        context(&mut h, 1, Some("Insert Daybreak"), "Above");
+        let list = items(&h);
+        assert!(matches!(list[1], Item::DayBreak(_)), "{list:?}");
+        assert_eq!(list[2], strips[1]);
+        assert!(h.state_mut().1.undo());
+        h.run_steps(2);
+        context(&mut h, 1, Some("Insert Banner"), "Below");
+        let list = items(&h);
+        assert!(matches!(list[2], Item::Banner(_)), "{list:?}");
+    }
+
+    #[test]
+    fn a_copied_strip_gets_a_sheet_of_its_own() {
+        let mut h = harness(with_strips(3));
+        let strips = items(&h);
+        click_row(&mut h, 1, Modifiers::NONE);
+        click_row(&mut h, 0, Modifiers::COMMAND);
+        h.event(Event::Copy);
+        h.key_press_modifiers(Modifiers::COMMAND, egui::Key::C);
+        h.run_steps(2);
+        click_row(&mut h, 2, Modifiers::NONE);
+        h.key_press_modifiers(Modifiers::COMMAND, egui::Key::V);
+        h.run_steps(3);
+        let list = items(&h);
+        assert_eq!(list.len(), 5);
+        assert_eq!(list[..3], strips);
+        assert_eq!(
+            h.state().0.selected(),
+            &list[3..],
+            "the new ones are selected"
+        );
+        let s = h.state().1.schedule();
+        let scene = |i: usize| match list[i] {
+            Item::Strip(id) => s.sheet(id).unwrap().scene_number.clone(),
+            _ => panic!("not a strip"),
+        };
+        assert_eq!(
+            [scene(3), scene(4)],
+            ["1", "2"],
+            "in the order of the Board"
+        );
+        s.check_invariants().unwrap();
+        assert!(h.state_mut().1.undo());
+        assert_eq!(h.state().1.schedule().sheets().count(), 3);
+    }
+
+    #[test]
+    fn a_scene_is_split_from_its_menu() {
+        let mut h = harness(with_strips(2));
+        let Item::Strip(id) = items(&h)[0] else {
+            panic!("a strip")
+        };
+        let pages = ksched_core::PageCount::from_eighths(7);
+        let set = Command::SetSheetPages { id, pages };
+        h.state_mut().1.execute(set).unwrap();
+        h.run_steps(2);
+        context(&mut h, 0, None, "Split Scene...");
+        h.get_by_label("7/8 pages in all.");
+        h.get_by_label("Split").click();
+        h.run_steps(4);
+        let s = h.state().1.schedule();
+        let list = items(&h);
+        assert_eq!(list.len(), 3);
+        let part = |i: usize| match list[i] {
+            Item::Strip(id) => {
+                let sheet = s.sheet(id).unwrap();
+                (sheet.scene_number.clone(), sheet.pages.eighths())
+            }
+            _ => panic!("not a strip"),
+        };
+        assert_eq!(part(0), ("1 pt1".to_string(), 4));
+        assert_eq!(part(1), ("1 pt2".to_string(), 3));
+    }
+
+    #[test]
+    fn an_omitted_scene_goes_to_the_boneyard_and_stays_until_restored() {
+        let mut h = harness(with_strips(2));
+        context(&mut h, 0, None, "Mark as Omitted");
+        assert_eq!(items(&h).len(), 1);
+        pick(&mut h, "Sub-Board 1", "Boneyard");
+        assert_eq!(items(&h).len(), 1);
+        click_row(&mut h, 0, Modifiers::NONE);
+        pick(&mut h, "MOVE TO", "Sub-Board 1");
+        assert_eq!(items(&h).len(), 1, "it does not leave");
+        h.get_by_label("OK").click();
+        h.run_steps(3);
+        context(&mut h, 0, None, "Restore Omitted Scene");
+        click_row(&mut h, 0, Modifiers::NONE);
+        pick(&mut h, "MOVE TO", "Sub-Board 1");
+        assert!(items(&h).is_empty());
+        h.state().1.schedule().check_invariants().unwrap();
+    }
+
+    #[test]
+    fn strips_move_to_the_top_and_the_bottom() {
+        let mut h = harness(with_strips(4));
+        let all = items(&h);
+        click_row(&mut h, 3, Modifiers::NONE);
+        click_row(&mut h, 1, Modifiers::COMMAND);
+        pick(&mut h, "MOVE TO", "Top");
+        assert_eq!(items(&h), [all[1], all[3], all[0], all[2]]);
+        pick(&mut h, "MOVE TO", "Bottom");
+        assert_eq!(items(&h), [all[0], all[2], all[1], all[3]]);
+    }
+
+    #[test]
+    fn a_field_dragged_from_the_list_lands_on_the_strip() {
+        let mut h = harness(with_strips(1));
+        pick(&mut h, "Default", "Design");
+        let from = h.get_by_label("Location").rect().center();
+        let cell = h.get_by_label("Set, row 1, place 3").rect();
+        // On the left half of the cell: in front of it.
+        drag(&mut h, from, cell.left_center() + vec2(12.0, 0.0));
+        h.get_by_label("Location, row 1, place 3");
+        // A border gives width from one cell to the other.
+        let cell = h.get_by_label("Location, row 1, place 3").rect();
+        let border = cell.right_center();
+        drag(&mut h, border, border + vec2(60.0, 0.0));
+        let wider = h.get_by_label("Location, row 1, place 3").rect();
+        assert!(
+            (wider.width() - cell.width() - 60.0).abs() < 4.0,
+            "{wider:?}"
+        );
+        // Dragged off the strip, it is gone.
+        drag(&mut h, wider.center(), wider.center() - vec2(0.0, 260.0));
+        assert!(h.query_by_label("Location, row 1, place 3").is_none());
+        h.get_by_label("Set, row 1, place 3");
+    }
+
+    #[test]
+    fn each_kind_of_strip_has_a_design_of_its_own() {
+        let mut h = harness(with_strips(1));
+        pick(&mut h, "Default", "Design");
+        h.get_all_by_label("Day Break").last().unwrap().click();
+        h.run_steps(3);
+        h.get_by_label("Sunrise").click();
+        h.run_steps(3);
+        h.get_by_label("Save & Close").click();
+        h.run_steps(3);
+        let layout = &h.state().1.schedule().layouts()[0];
+        let own = layout.bars.day_break.as_ref().unwrap();
+        let last = own.rows[0].last().unwrap();
+        assert_eq!(last.field, ksched_core::design::FieldKind::Sunrise);
+        assert!(layout.bars.shoot_day.is_none() && layout.bars.banner.is_none());
+        assert!(h.state_mut().1.undo());
+        assert!(h.state().1.schedule().layouts()[0].bars.day_break.is_none());
     }
 
     #[test]
@@ -1999,7 +2400,7 @@ mod tests {
 
         // Back on Sub-Board 1: break the 6 pages into days of at most 2 pages.
         pick(&mut h, "Boneyard", "Sub-Board 1");
-        pick(&mut h, "More day break actions", "Automatic Day Breaks");
+        pick(&mut h, "More day break actions", "Insert by page 8ths");
         // The dialog's box is the last text input (the Board bar has a find box before it).
         h.get_all_by_role(egui::accesskit::Role::TextInput)
             .last()
@@ -2130,9 +2531,10 @@ mod tests {
         let marks = h.state().0.marks.clone().unwrap();
         // Unit 1 is shown: its strip (the first sheet) has the conflict, the other unit's is not in view.
         assert!(
-            marks.conflicts.contains_key(&sheets[0]) && !marks.conflicts.contains_key(&sheets[1])
+            marks.1.conflicts.contains_key(&sheets[0])
+                && !marks.1.conflicts.contains_key(&sheets[1])
         );
-        assert!(marks.flags.is_empty());
+        assert!(marks.1.flags.is_empty());
 
         // Hide the icon in the layout: the strip is marked only when the layout asks for it.
         let mut layout = h.state().1.schedule().layouts()[0].clone();
@@ -2166,9 +2568,9 @@ mod tests {
         h.run_steps(3);
         let first = h.state().1.schedule().sheets().next().unwrap().id;
         let marks = h.state().0.marks.clone().unwrap();
-        assert_eq!(marks.flags.get(&first), Some(&[0xC0, 0x39, 0x2B]));
+        assert_eq!(marks.1.flags.get(&first), Some(&[0xC0, 0x39, 0x2B]));
         assert!(
-            marks.conflicts.is_empty(),
+            marks.1.conflicts.is_empty(),
             "a flagged element is reported with the flags, not as a conflict"
         );
     }
@@ -2211,7 +2613,7 @@ mod tests {
             h.state().1.list_origin_for_test(),
         );
         assert!(b.x > a.x + 300.0, "two panes side by side: {a:?} {b:?}");
-        let height = rows::strip_height(&h.state().2.schedule().layouts()[0]);
+        let height = usual_height(&h.state().2.schedule().layouts()[0]);
         let from = Pos2::new(a.x + 200.0, a.y + height * 0.5);
         let to = Pos2::new(b.x + 200.0, b.y + 6.0);
         h.event(Event::PointerMoved(from));

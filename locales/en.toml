@@ -417,7 +417,18 @@ space = "Space"
 shooting_date = "Shooting Date"
 shooting_day = "Shooting Day"
 day_night = "D/N"
-element_quantity = "Element Quantity"
+element_quantity = "Element Daily Quantity"
+element_full_quantity = "Element Full Quantity"
+day_title = "Day #"
+
+# What strips and day bars say (M12).
+[strip_text]
+sunrise = "Sunrise {time}"
+sunset = "Sunset {time}"
+pages = "{pages} pages"
+estimated = "Est. time {time}"
+screen_time = "Screen time {time}"
+omitted = "OMITTED ({set})"
 
 # ---------------------------------------------------------------- board screen (M3)
 [board_screen]
@@ -507,6 +518,30 @@ rule_tod = "D/N"
 any = "Any"
 add_rule = "+ Rule"
 colors_help = "The first matching rule colours the strip."
+size_extra_small = "Extra small"
+size_medium = "Medium"
+font_size = "Font size"
+bold = "Bold"
+italic = "Italic"
+usual_color = "Use the usual colour"
+background = "Background"
+text_color = "Text colour"
+lines_vertical = "Vertical"
+lines_horizontal = "Horizontal"
+type = "TYPE:"
+usual_look = "Usual look"
+canvas_help = "Drag fields in, about, or off the strip. Drag the borders to size cells and rows."
+field_hint = "Drag it onto the strip, or click to add it after the selected cell"
+pick_a_cell = "Select a cell to change how it looks."
+remove_cell = "Remove the field"
+remove_this_row = "Remove row {row}"
+new_row_here = "drop here for a new row"
+row_height_hint = "Drag to make the row taller, double-click for its usual height"
+cell = "{field}, row {row}, place {place}"
+valign_top = "Top"
+valign_middle = "Middle"
+valign_bottom = "Bottom"
+rows_covered = "Rows covered:"
 
 # ---------------------------------------------------------------- calendar screen (M4)
 [calendar_screen]
@@ -909,6 +944,9 @@ summary = "{strips}  ·  {pages} pages  ·  {days}"
 day_count_one = "{count} day"
 day_count_other = "{count} days"
 selected = "  ·  {count} selected ({pages} pages)"
+more_banners = "More banner actions"
+to_top = "Top"
+to_bottom = "Bottom"
 
 # ---------------------------------------------------------------- title bar and Home (M10)
 [home]
@@ -941,3 +979,35 @@ not_scheduled = "Not scheduled"
 go_to_strip = "Double-click to show the strip on the Board"
 add_to = "Add to {category}: pick, or type a name and press Enter"
 remove = "Remove {name}"
+
+[board_banner]
+unit_banner = "Unit Banner"
+insert_unit = "Insert Unit Banner"
+first_unit = "Main Unit"
+unit_hint = "Pick or type a unit"
+edit = "Edit banner"
+done = "Done"
+above = "Above"
+below = "Below"
+
+[board_days]
+by_pages = "Insert by page 8ths"
+by_shoot_time = "Insert by shoot time"
+by_screen_time = "Insert by screen time"
+
+[board_split]
+menu = "Split Scene..."
+title = "Split Scene {scene}"
+help = "Each part becomes a strip with the same header and elements. The pages of the parts must add up to those of the scene. Shoot and screen times are divided the same way."
+part = "{scene} pt{part}"
+add_part = "+ Part"
+even = "Divide evenly"
+sum = "The parts have {sum} pages, the scene has {total}."
+sum_ok = "{total} pages in all."
+action = "Split"
+
+[board_omit]
+omit = "Mark as Omitted"
+restore = "Restore Omitted Scene"
+title = "Omitted scene"
+stays = "An omitted scene stays in the Boneyard. Right-click it and choose Restore Omitted Scene first."

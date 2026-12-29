@@ -6,8 +6,8 @@ use jiff::civil::Date;
 use ksched_core::command::Command;
 use ksched_core::ops::{self, SortKey};
 use ksched_core::{
-    BannerId, BannerSize, BoardCommand, BoardId, ClockTime, DayBreakId, History, Item, LayoutId,
-    PageCount, Schedule, ScreenTime, SheetId, SubBoardId, SubBoardSettings,
+    BoardCommand, BoardId, ClockTime, DayBreakId, History, Item, LayoutId, PageCount, Schedule,
+    ScreenTime, SheetId, SubBoardId, SubBoardSettings,
 };
 use ksched_engine::DayLimit;
 use ksched_i18n::t;
@@ -42,14 +42,13 @@ pub enum Dialog {
     },
     ConfirmDelete(Vec<Item>),
     ConfirmMerge(Vec<SheetId>),
-    Banner {
-        board: BoardId,
-        id: BannerId,
-        text: String,
-        size: BannerSize,
-        duration: String,
-        error: bool,
+    /// A scene to split: the number and pages of each part, as typed.
+    Split {
+        sheet: SheetId,
+        parts: Vec<(String, String)>,
     },
+    /// Something that could not be done.
+    Notice(String),
     DayLabel {
         board: BoardId,
         id: DayBreakId,
@@ -72,11 +71,21 @@ pub enum Dialog {
 }
 
 impl Dialog {
-    pub fn auto_days() -> Self {
+    pub fn auto_days(kind: LimitKind) -> Self {
         Dialog::AutoDays {
-            kind: LimitKind::Pages,
-            text: "4".into(),
+            kind,
+            text: usual_limit(kind).into(),
             error: false,
+        }
+    }
+
+    pub fn split(s: &Schedule, sheet: SheetId) -> Self {
+        match s.sheet(sheet) {
+            Some(found) => Dialog::Split {
+                sheet,
+                parts: even_parts(&found.scene_number, found.pages, 2),
+            },
+            None => Dialog::None,
         }
     }
 
@@ -113,24 +122,6 @@ impl Dialog {
         }
     }
 
-    pub fn banner(s: &Schedule, board: BoardId, id: BannerId) -> Self {
-        match s.board(board).and_then(|b| b.banner(id)) {
-            Some(b) => Dialog::Banner {
-                board,
-                id,
-                text: b.text.clone(),
-                size: b.size,
-                duration: if b.duration_minutes == 0 {
-                    String::new()
-                } else {
-                    crate::minutes_text(b.duration_minutes)
-                },
-                error: false,
-            },
-            None => Dialog::None,
-        }
-    }
-
     pub fn day_label(s: &Schedule, board: BoardId, id: DayBreakId) -> Self {
         match s.board(board).and_then(|b| b.day_break(id)) {
             Some(d) => Dialog::DayLabel {
@@ -145,6 +136,34 @@ impl Dialog {
     pub fn designer(s: &Schedule, board: BoardId, layout: LayoutId) -> Self {
         Dialog::Designer(Box::new(DesignerState::new(s, board, layout)))
     }
+}
+
+fn usual_limit(kind: LimitKind) -> &'static str {
+    match kind {
+        LimitKind::Pages => "4",
+        LimitKind::ShootTime => "10:00",
+        LimitKind::ScreenTime => "05:00",
+    }
+}
+
+/// The most parts a scene can be split into at once.
+const MAX_PARTS: usize = 8;
+
+/// `count` parts with the pages divided as evenly as eighths allow.
+fn even_parts(scene: &str, pages: PageCount, count: usize) -> Vec<(String, String)> {
+    let (each, over) = (
+        pages.eighths() / count as u32,
+        pages.eighths() as usize % count,
+    );
+    (0..count)
+        .map(|n| {
+            let eighths = each + u32::from(n < over);
+            (
+                t!("board_split.part", scene = scene, part = n + 1),
+                PageCount::from_eighths(eighths).to_string(),
+            )
+        })
+        .collect()
 }
 
 /// `H:MM` or `HH:MM` as minutes; an empty text is zero.
@@ -212,14 +231,8 @@ pub fn show(screen: &mut BoardScreen, ctx: &egui::Context, tokens: &Tokens, hist
                 screen.selected.clear();
             },
         ),
-        Dialog::Banner {
-            board,
-            id,
-            text,
-            size,
-            duration,
-            error,
-        } => banner(ctx, history, *board, *id, text, size, duration, error),
+        Dialog::Split { sheet, parts } => split(ctx, history, *sheet, parts),
+        Dialog::Notice(message) => notice(ctx, message),
         Dialog::DayLabel { board, id, text } => day_label(ctx, history, *board, *id, text),
         Dialog::Rename {
             target,
@@ -286,11 +299,7 @@ fn auto_days(
                 if ui.selectable_label(*kind == k, label).clicked() {
                     *kind = k;
                     *error = false;
-                    *text = match k {
-                        LimitKind::Pages => "4".into(),
-                        LimitKind::ShootTime => "10:00".into(),
-                        LimitKind::ScreenTime => "05:00".into(),
-                    };
+                    *text = usual_limit(k).into();
                 }
             }
         });
@@ -379,62 +388,109 @@ fn sort_key_name(k: SortKey) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn banner(
+fn notice(ctx: &egui::Context, message: &str) -> bool {
+    let mut open = true;
+    window(t!("board_omit.title")).show(ctx, |ui| {
+        ui.set_max_width(340.0);
+        ui.label(message);
+        ui.add_space(8.0);
+        let keys = [egui::Key::Escape, egui::Key::Enter];
+        let key = ui.input(|i| keys.iter().any(|k| i.key_pressed(*k)));
+        if ui.button(t!("common.ok")).clicked() || key {
+            open = false;
+        }
+    });
+    open
+}
+
+fn split(
     ctx: &egui::Context,
     history: &mut History,
-    board: BoardId,
-    id: BannerId,
-    text: &mut String,
-    size: &mut BannerSize,
-    duration: &mut String,
-    error: &mut bool,
+    sheet: SheetId,
+    parts: &mut Vec<(String, String)>,
 ) -> bool {
+    let Some(found) = history.schedule().sheet(sheet) else {
+        return false;
+    };
+    let (scene, total) = (found.scene_number.clone(), found.pages);
     let mut answer = None;
-    window(t!("board.banner")).show(ctx, |ui| {
-        ui.label(t!("board_screen.banner_text"));
-        ui.add(egui::TextEdit::singleline(text).desired_width(280.0));
-        ui.horizontal(|ui| {
-            ui.label(t!("board_screen.banner_size"));
-            ui.selectable_value(size, BannerSize::Standard, t!("board.banner_standard"));
-            ui.selectable_value(size, BannerSize::Thin, t!("board.banner_thin"));
-        });
-        ui.horizontal(|ui| {
-            ui.label(t!("board_screen.banner_duration"));
-            ui.add(egui::TextEdit::singleline(duration).desired_width(80.0));
-        });
-        if *error {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                t!("breakdown_nav.invalid_value"),
-            );
-        }
-        answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
-    });
-    match answer {
-        Some(true) => match parse_duration(duration) {
-            Some(minutes) => {
-                // The dialog edits these three; the unit and the look stay as they are.
-                let s = history.schedule();
-                if let Some(old) = s.board(board).and_then(|b| b.banner(id)) {
-                    let banner = ksched_core::Banner {
-                        text: text.clone(),
-                        size: *size,
-                        duration_minutes: minutes,
-                        ..old.clone()
-                    };
-                    let command = BoardCommand::UpdateBanner { board, banner };
-                    let _ = history.execute(Command::Board(command));
+    let mut wanted: Option<Vec<ops::ScenePart>> = None;
+    window(t!("board_split.title", scene = scene)).show(ctx, |ui| {
+        ui.set_max_width(380.0);
+        ui.label(t!("board_split.help"));
+        ui.add_space(6.0);
+        let mut remove = None;
+        egui::Grid::new("split-parts").show(ui, |ui| {
+            ui.label(t!("strip_fields.scene_number"));
+            ui.label(t!("scene_header.pages"));
+            ui.end_row();
+            let several = parts.len() > 2;
+            for (n, (number, pages)) in parts.iter_mut().enumerate() {
+                ui.add(egui::TextEdit::singleline(number).desired_width(130.0));
+                ui.add(egui::TextEdit::singleline(pages).desired_width(80.0));
+                let icon = ksched_ui::Icon::Close;
+                let name = t!("common.remove");
+                if several && ksched_ui::widgets::icon_button(ui, icon, &name).clicked() {
+                    remove = Some(n);
                 }
-                false
+                ui.end_row();
             }
+        });
+        if let Some(n) = remove {
+            parts.remove(n);
+        }
+        ui.horizontal(|ui| {
+            let more = egui::Button::new(t!("board_split.add_part"));
+            if ui.add_enabled(parts.len() < MAX_PARTS, more).clicked() {
+                let part = t!("board_split.part", scene = scene, part = parts.len() + 1);
+                parts.push((part, "0".into()));
+            }
+            if ui.button(t!("board_split.even")).clicked() {
+                *parts = even_parts(&scene, total, parts.len());
+            }
+        });
+        let parsed: Option<Vec<ops::ScenePart>> = parts
+            .iter()
+            .map(|(number, pages)| {
+                let pages = match pages.trim() {
+                    "" => PageCount::ZERO,
+                    text => text.parse().ok()?,
+                };
+                Some(ops::ScenePart {
+                    scene_number: number.clone(),
+                    pages,
+                })
+            })
+            .collect();
+        let sum = parsed.as_ref().map(|p| {
+            let eighths = p.iter().map(|p| p.pages.eighths());
+            PageCount::from_eighths(eighths.sum())
+        });
+        let error = ui.visuals().error_fg_color;
+        match sum {
             None => {
-                *error = true;
-                true
+                ui.colored_label(error, t!("breakdown_nav.invalid_value"));
             }
-        },
-        Some(false) => false,
-        None => true,
+            Some(sum) if sum != total => {
+                ui.colored_label(error, t!("board_split.sum", sum = sum, total = total));
+            }
+            Some(_) => {
+                ui.label(t!("board_split.sum_ok", total = total));
+                wanted = parsed;
+            }
+        }
+        let name = t!("board_split.action");
+        answer = ksched_ui::widgets::dialog_buttons(ui, wanted.is_some(), &name);
+    });
+    match (answer, wanted) {
+        (Some(true), Some(wanted)) => {
+            if let Ok(cmd) = ops::split_sheet(history.schedule_mut_for_ids(), sheet, &wanted) {
+                let _ = history.execute(cmd);
+            }
+            false
+        }
+        (Some(_), _) => false,
+        (None, _) => true,
     }
 }
 

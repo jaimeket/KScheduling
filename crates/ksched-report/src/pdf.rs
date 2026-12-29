@@ -92,6 +92,29 @@ pub fn write(pages: &[Page]) -> Result<Vec<u8>, PdfError> {
                     }));
                     surface.draw_path(&path);
                 }
+                Op::Mark { points, fill } => {
+                    let mut pb = PathBuilder::new();
+                    for (i, (x, y)) in points.iter().enumerate() {
+                        if i == 0 {
+                            pb.move_to(*x, *y);
+                        } else {
+                            pb.line_to(*x, *y);
+                        }
+                    }
+                    pb.close();
+                    let Some(path) = pb.finish() else { continue };
+                    surface.set_fill(Some(Fill {
+                        paint: color(*fill).into(),
+                        opacity: NormalizedF32::ONE,
+                        rule: Default::default(),
+                    }));
+                    surface.set_stroke(Some(Stroke {
+                        paint: color([0, 0, 0]).into(),
+                        width: 0.5,
+                        ..Default::default()
+                    }));
+                    surface.draw_path(&path);
+                }
                 Op::Image {
                     x, y, w, h, data, ..
                 } => {

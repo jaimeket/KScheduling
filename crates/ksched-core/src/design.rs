@@ -14,18 +14,31 @@ pub enum Align {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FontSize {
+    ExtraSmall,
     Small,
     #[default]
     Default,
+    Medium,
     Large,
     ExtraLarge,
 }
 
 impl FontSize {
+    pub const ALL: [FontSize; 6] = [
+        FontSize::ExtraSmall,
+        FontSize::Small,
+        FontSize::Default,
+        FontSize::Medium,
+        FontSize::Large,
+        FontSize::ExtraLarge,
+    ];
+
     pub fn points(self) -> f32 {
         match self {
+            FontSize::ExtraSmall => 8.5,
             FontSize::Small => 10.0,
             FontSize::Default => 12.0,
+            FontSize::Medium => 13.5,
             FontSize::Large => 15.0,
             FontSize::ExtraLarge => 19.0,
         }
@@ -64,6 +77,41 @@ pub enum FieldKind {
     Sunset,
     Synopsis,
     Comments,
+    // The rest is for the bars: Day Break, Shoot Day, Banner and Unit Banner.
+    /// `End of Day #3` on a Day Break, `Shoot Day #3` on a Shoot Day.
+    DayTitle,
+    /// The text the user gave the day.
+    DayLabel,
+    StripCount,
+    EstimatedTime,
+    /// Everything entered for the category, reuse included.
+    ElementFullQuantity(CategoryId),
+    BannerText,
+    BannerDuration,
+}
+
+impl FieldKind {
+    /// The category the field is about.
+    pub fn category(&self) -> Option<CategoryId> {
+        match self {
+            FieldKind::Element(c)
+            | FieldKind::IdList(c)
+            | FieldKind::ElementQuantity(c)
+            | FieldKind::ElementFullQuantity(c) => Some(*c),
+            _ => None,
+        }
+    }
+
+    /// The same field, about another category.
+    pub fn with_category(&self, c: CategoryId) -> FieldKind {
+        match self {
+            FieldKind::Element(_) => FieldKind::Element(c),
+            FieldKind::IdList(_) => FieldKind::IdList(c),
+            FieldKind::ElementQuantity(_) => FieldKind::ElementQuantity(c),
+            FieldKind::ElementFullQuantity(_) => FieldKind::ElementFullQuantity(c),
+            other => other.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,18 +129,27 @@ pub struct Cell {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VAlign {
-    #[default]
     Top,
+    #[default]
     Middle,
     Bottom,
 }
 
+/// Which separators a strip type has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LineStyle {
+pub enum Lines {
+    /// Between cells, between rows and between strips.
     #[default]
-    Solid,
-    Dotted,
+    All,
+    /// Between cells side by side.
+    Vertical,
+    /// Only between one strip and the next.
+    Horizontal,
     None,
+}
+
+impl Lines {
+    pub const ALL: [Lines; 4] = [Lines::None, Lines::All, Lines::Vertical, Lines::Horizontal];
 }
 
 /// The finer look of a cell.
@@ -104,11 +161,30 @@ pub struct CellStyle {
     pub valign: VAlign,
     /// How many rows below this one the cell also covers.
     pub merge_down: u8,
-    /// The line at its right edge.
-    pub line: LineStyle,
-    /// Shrink the text until it fits.
-    pub scale_to_fit: bool,
+    /// Wrap the text, and make the strip as tall as it takes to show all of it.
+    pub scale_height: bool,
     pub color: Option<[u8; 3]>,
+}
+
+/// The five kinds of strip a layout designs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum StripKind {
+    #[default]
+    Strip,
+    DayBreak,
+    ShootDay,
+    Banner,
+    UnitBanner,
+}
+
+impl StripKind {
+    pub const ALL: [StripKind; 5] = [
+        StripKind::Strip,
+        StripKind::DayBreak,
+        StripKind::ShootDay,
+        StripKind::Banner,
+        StripKind::UnitBanner,
+    ];
 }
 
 /// The design of a Day Break, Shoot Day, Banner or Unit Banner.
@@ -116,6 +192,11 @@ pub struct CellStyle {
 #[serde(default)]
 pub struct BarDesign {
     pub rows: Vec<Vec<Cell>>,
+    /// The least height of each row in points; 0 or missing is what its text needs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub heights: Vec<u16>,
+    pub lines: Lines,
+    pub dotted: bool,
     pub fill: Option<[u8; 3]>,
 }
 
@@ -153,8 +234,60 @@ pub struct StripLayout {
     /// Show the red flag icon on strips drawn with this layout.
     #[serde(default = "yes")]
     pub show_red_flags: bool,
+    /// As in [`BarDesign`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heights: Vec<u16>,
+    #[serde(default)]
+    pub lines: Lines,
+    #[serde(default)]
+    pub dotted: bool,
     #[serde(default)]
     pub bars: BarDesigns,
+}
+
+impl StripLayout {
+    /// The design of one kind of strip. `None` for a bar with the usual look.
+    pub fn design(&self, kind: StripKind) -> Option<BarDesign> {
+        match kind {
+            StripKind::Strip => Some(BarDesign {
+                rows: self.rows.clone(),
+                heights: self.heights.clone(),
+                lines: self.lines,
+                dotted: self.dotted,
+                fill: None,
+            }),
+            StripKind::DayBreak => self.bars.day_break.clone(),
+            StripKind::ShootDay => self.bars.shoot_day.clone(),
+            StripKind::Banner => self.bars.banner.clone(),
+            StripKind::UnitBanner => self.bars.unit_banner.clone(),
+        }
+    }
+
+    /// Changes one design. `None` gives a bar its usual look back; a strip always has a design.
+    pub fn set_design(&mut self, kind: StripKind, design: Option<BarDesign>) {
+        match kind {
+            StripKind::Strip => {
+                if let Some(d) = design {
+                    self.rows = d.rows;
+                    self.heights = d.heights;
+                    self.lines = d.lines;
+                    self.dotted = d.dotted;
+                }
+            }
+            StripKind::DayBreak => self.bars.day_break = design,
+            StripKind::ShootDay => self.bars.shoot_day = design,
+            StripKind::Banner => self.bars.banner = design,
+            StripKind::UnitBanner => self.bars.unit_banner = design,
+        }
+    }
+
+    /// No design has more rows than a strip may have.
+    pub fn is_valid(&self) -> bool {
+        StripKind::ALL
+            .into_iter()
+            .filter_map(|k| self.design(k))
+            .all(|d| d.rows.len() <= MAX_ROWS && d.heights.len() <= MAX_ROWS)
+    }
 }
 
 fn yes() -> bool {
@@ -170,7 +303,13 @@ pub struct ColorRule {
     pub int_ext: Option<String>,
     pub time_of_day: Option<String>,
     pub fill: [u8; 3],
+    /// The colour of the text; `None` is black or white, whichever reads better.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<[u8; 3]>,
 }
+
+/// The fill of an omitted scene.
+pub const OMITTED_COLOR: [u8; 3] = [0xA9, 0xA9, 0xAC];
 
 impl ColorRule {
     pub fn matches(&self, int_ext: &str, time_of_day: &str) -> bool {
@@ -190,11 +329,13 @@ pub fn default_color_rules() -> Vec<ColorRule> {
         int_ext: Some(ie.into()),
         time_of_day: Some(tod.into()),
         fill,
+        text: None,
     };
     let any = |tod: &str, fill: [u8; 3]| ColorRule {
         int_ext: None,
         time_of_day: Some(tod.into()),
         fill,
+        text: None,
     };
     vec![
         rule("EXT", "DAY", [0xF2, 0xD5, 0x5B]),
@@ -210,16 +351,26 @@ pub fn default_color_rules() -> Vec<ColorRule> {
             int_ext: None,
             time_of_day: None,
             fill: [0xD9, 0xD9, 0xD9],
+            text: None,
         },
     ]
 }
 
 /// The strip fill for a sheet.
 pub fn strip_color(rules: &[ColorRule], int_ext: &str, time_of_day: &str) -> [u8; 3] {
+    strip_colors(rules, int_ext, time_of_day).0
+}
+
+/// The strip fill for a sheet, and the text colour if the rule sets one.
+pub fn strip_colors(
+    rules: &[ColorRule],
+    int_ext: &str,
+    time_of_day: &str,
+) -> ([u8; 3], Option<[u8; 3]>) {
     rules
         .iter()
         .find(|r| r.matches(int_ext, time_of_day))
-        .map_or([0xD9, 0xD9, 0xD9], |r| r.fill)
+        .map_or(([0xD9, 0xD9, 0xD9], None), |r| (r.fill, r.text))
 }
 
 /// The two-row layout a new schedule starts with.
@@ -248,6 +399,9 @@ pub fn default_layout(id: LayoutId, name: &str, cast: Option<CategoryId>) -> Str
         rows: vec![first, second],
         show_conflicts: true,
         show_red_flags: true,
+        heights: Vec::new(),
+        lines: Lines::default(),
+        dotted: false,
         bars: BarDesigns::default(),
     }
 }

@@ -47,6 +47,8 @@ pub enum CommandError {
     HeaderElement,
     #[error("an omitted scene stays in the Boneyard")]
     Omitted,
+    #[error("the parts of a scene must add up to its pages")]
+    InvalidSplit,
 }
 
 /// The free-text fields of a sheet header.
@@ -439,6 +441,8 @@ pub struct History {
     saved_at: Option<usize>,
     /// Counts every change to the document (execute, undo, redo).
     revision: u64,
+    /// What the last command was part of, if more of it may follow (see [`History::extend`]).
+    open_step: Option<String>,
 }
 
 impl History {
@@ -449,6 +453,7 @@ impl History {
             redo: Vec::new(),
             saved_at: Some(0),
             revision: 0,
+            open_step: None,
         }
     }
 
@@ -468,12 +473,33 @@ impl History {
 
     pub fn execute(&mut self, command: Command) -> Result<(), CommandError> {
         let inverse = command.apply(&mut self.schedule)?;
+        self.open_step = None;
         self.undo.push(inverse);
         self.redo.clear();
         self.revision += 1;
         if self.saved_at.is_some_and(|n| n >= self.undo.len()) {
             self.saved_at = None;
         }
+        Ok(())
+    }
+
+    /// Like [`History::execute`], but commands that follow each other with the same `step` undo
+    /// together. For changes that go into the document while the user is still typing.
+    pub fn extend(&mut self, step: &str, command: Command) -> Result<(), CommandError> {
+        // What was saved must stay reachable, so a step never grows across a save.
+        let grows = self.open_step.as_deref() == Some(step)
+            && self.saved_at != Some(self.undo.len())
+            && self.redo.is_empty();
+        self.execute(command)?;
+        if grows && let (Some(new), Some(old)) = (self.undo.pop(), self.undo.pop()) {
+            let mut all = vec![new];
+            match old {
+                Command::Compound(more) => all.extend(more),
+                one => all.push(one),
+            }
+            self.undo.push(Command::Compound(all));
+        }
+        self.open_step = Some(step.to_string());
         Ok(())
     }
 
@@ -489,6 +515,7 @@ impl History {
         let Some(inverse) = self.undo.pop() else {
             return false;
         };
+        self.open_step = None;
         match inverse.apply(&mut self.schedule) {
             Ok(redo) => {
                 self.redo.push(redo);
@@ -596,6 +623,33 @@ mod tests {
         assert_eq!(r, Err(CommandError::NoSheet));
         assert_eq!(h.schedule().elements().count(), before.elements().count());
         assert_eq!(h.schedule(), &before);
+    }
+
+    #[test]
+    fn a_step_that_grows_undoes_at_once_but_never_across_a_save() {
+        let (mut h, _, el, _) = sample();
+        let before = h.schedule().clone();
+        let name = |n: &str| Command::RenameElement {
+            id: el,
+            name: n.into(),
+        };
+        for n in ["A", "AN", "ANN"] {
+            h.extend("typing", name(n)).unwrap();
+        }
+        h.mark_saved();
+        h.extend("typing", name("ANNA")).unwrap();
+        assert!(h.is_dirty());
+        assert!(h.undo());
+        assert_eq!(h.schedule().element(el).unwrap().name, "ANN");
+        assert!(!h.is_dirty(), "back at what was saved");
+        assert!(h.undo());
+        assert_eq!(h.schedule(), &before, "all three at once");
+        assert!(h.redo());
+        assert_eq!(h.schedule().element(el).unwrap().name, "ANN");
+        h.extend("typing", name("B")).unwrap();
+        h.extend("other", name("C")).unwrap();
+        assert!(h.undo());
+        assert_eq!(h.schedule().element(el).unwrap().name, "B");
     }
 
     #[test]

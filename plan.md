@@ -314,7 +314,7 @@ and a build to try.
   saved reports, header layouts and labels, banner styles and the bar designs, and the commands to omit a
   scene or add a Unit Banner.
 
-### M12: The Board (L)
+### M12: The Board (L): built, awaiting owner's review
 
 - **Unit Banners** with segment totals.
 - Banner styling and in-place editing. Insert above or below for banners and day breaks.
@@ -325,7 +325,7 @@ and a build to try.
   dragged borders, font styles and colours, live preview.
 - Print All and Print Selected from the Board.
 - **Done when:** the layouts in the Board screenshot and the MMS 6 screenshot can both be rebuilt in the
-  designer, and the PDF matches the screen.
+  designer, and the PDF matches the screen. A test builds both and compares what is drawn.
 
 ### M13: Calendar, DOOD, Elements, Red Flags (M)
 
@@ -478,10 +478,11 @@ session waits for a licence.
 
 ## 8. Immediate next steps
 
-M9, M10 and M11 are built. Next:
+M9 to M12 are built. Next:
 
 1. Owner tries the new look in both themes, and opens a copy of a real schedule to check that nothing is missing.
-2. The Board (M12).
+2. Owner tries the Board: Strip Designer, banners, split and omitted scenes, a printed page.
+3. Calendar, DOOD, Elements and Red Flags (M13).
 
 ---
 

@@ -54,6 +54,14 @@ fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
         compact,
         ..Default::default()
     });
+    let shot = |h: &mut Harness<'_, Shell>, name: &str| {
+        if let Some(dir) = &dir {
+            let image = h.render().expect("drawn");
+            image
+                .save(dir.join(format!("{prefix}-{name}.png")))
+                .expect("saved");
+        }
+    };
     let mut last = None;
     for name in TABS {
         h.get_all_by_label(name).next().expect("a tab").click();
@@ -61,13 +69,35 @@ fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
         let tab = h.state().active_tab();
         assert_ne!(last, Some(tab), "{name} did not open");
         last = Some(tab);
-        if let Some(dir) = &dir {
-            let image = h.render().expect("drawn");
-            image
-                .save(dir.join(format!("{prefix}-{name}.png")))
-                .expect("saved");
+        shot(&mut h, name);
+        if name == "Board" {
+            board_tools(&mut h, &shot);
         }
     }
+}
+
+/// The banner editor and the Strip Designer, with nothing left open.
+fn board_tools(h: &mut Harness<'_, Shell>, shot: &dyn Fn(&mut Harness<'_, Shell>, &str)) {
+    use egui::{Key, Modifiers};
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run_steps(4);
+    shot(h, "Board-unit-banner");
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+    h.get_by_label_contains("Default").click();
+    h.run_steps(4);
+    h.get_by_label("Design").click();
+    h.run_steps(4);
+    shot(h, "Board-designer");
+    h.get_by_label("Shoot Day").click();
+    h.run_steps(4);
+    shot(h, "Board-designer-shoot-day");
+    // The buttons are inside the window, whatever the scale.
+    let save = h.get_by_label("Save & Close").rect();
+    assert!(h.ctx.content_rect().contains_rect(save), "{save:?}");
+    h.get_by_label("Cancel").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Cancel").is_none(), "the designer closes");
 }
 
 #[test]

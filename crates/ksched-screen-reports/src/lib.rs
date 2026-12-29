@@ -5,19 +5,19 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Align2, Color32, FontId, Frame, Rect, RichText, Sense, Stroke, vec2};
+use egui::{Align2, Color32, Frame, Rect, RichText, Sense, Stroke, vec2};
 use jiff::civil::Date;
 use ksched_core::command::Command;
 use ksched_core::{
     BoardId, CategoryId, History, Item, ProductionInfo, Schedule, SubBoardId, WeekStart,
 };
 use ksched_i18n::{t, tr};
-use ksched_report::page::{LineMode, Op, Page, Paper};
+use ksched_report::page::{LineMode, Page, Paper};
 use ksched_report::{
     Document, GroupBy, PageBreak, QuantityMode, ReportDef, ReportError, ReportFont, ReportKind,
     ReportSettings, build_report, kind_title, paginate, pdf, xlsx,
 };
-use ksched_ui::{ImageCache, Tokens, fonts};
+use ksched_ui::{ImageCache, Tokens};
 
 type Built = Result<(Document, Vec<Page>), ReportError>;
 
@@ -764,77 +764,7 @@ fn paint_page(
         Stroke::new(1.0, Color32::from_gray(150)),
         egui::StrokeKind::Outside,
     );
-    let to = |x: f32, y: f32| rect.min + vec2(x * scale, y * scale);
-    let col = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
-    for op in &page.ops {
-        match op {
-            Op::Rect { x, y, w, h, fill } => {
-                painter.rect_filled(
-                    Rect::from_min_size(to(*x, *y), vec2(w * scale, h * scale)),
-                    0.0,
-                    col(*fill),
-                );
-            }
-            Op::Line {
-                x1,
-                y1,
-                x2,
-                y2,
-                color,
-                width,
-                dotted,
-            } => {
-                let stroke = Stroke::new((width * scale).max(0.5), col(*color));
-                if *dotted {
-                    let shapes =
-                        egui::Shape::dashed_line(&[to(*x1, *y1), to(*x2, *y2)], stroke, 2.0, 2.0);
-                    painter.extend(shapes);
-                } else {
-                    painter.line_segment([to(*x1, *y1), to(*x2, *y2)], stroke);
-                }
-            }
-            Op::Image {
-                x,
-                y,
-                w,
-                h,
-                key,
-                data,
-            } => {
-                let at = Rect::from_min_size(to(*x, *y), vec2(w * scale, h * scale));
-                match pictures.texture(painter.ctx(), key, data) {
-                    Some(tex) => {
-                        let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                        painter.image(tex.id(), at, whole, Color32::WHITE);
-                    }
-                    None => {
-                        painter.rect_stroke(
-                            at,
-                            0.0,
-                            Stroke::new(1.0, Color32::from_gray(160)),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                }
-            }
-            Op::Text {
-                x,
-                y,
-                text,
-                size,
-                bold,
-                color,
-                ..
-            } => {
-                let font = if *bold {
-                    FontId::new(size * scale, fonts::semibold())
-                } else {
-                    FontId::proportional(size * scale)
-                };
-                painter.text(to(*x, *y), Align2::LEFT_BOTTOM, text, font, col(*color));
-            }
-        }
-    }
+    ksched_ui::draw::paint(painter, rect.min, scale, &page.ops, Some(pictures));
 }
 
 #[cfg(test)]
@@ -929,7 +859,7 @@ mod tests {
             .build_ui_state(
                 move |ui, (screen, history, ready): &mut State| {
                     if !*ready {
-                        fonts::install(ui.ctx());
+                        ksched_ui::fonts::install(ui.ctx());
                         *ready = true;
                         return;
                     }

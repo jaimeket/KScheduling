@@ -5,10 +5,12 @@ use std::collections::BTreeSet;
 use crate::board::{Banner, Board, DayBreak, Event, Item, SubBoard};
 use crate::board_cmds::BoardCommand;
 use crate::command::{Command, CommandError};
+use crate::header::{HeaderKey, same_name};
 use crate::ids::{BoardId, CategoryId, ElementId, RedFlagTypeId, SheetId, SubBoardId};
 use crate::model::{
     Assignment, Element, ElementLink, Image, RedFlag, Schedule, Sheet, SheetStatus,
 };
+use crate::values::{ClockTime, PageCount, ScreenTime};
 
 /// The next whole-number Board ID for a category: one more than the largest numeric ID in use.
 pub fn next_board_number(s: &Schedule, category: CategoryId) -> u64 {
@@ -185,6 +187,142 @@ pub fn set_omitted(s: &Schedule, id: SheetId, omitted: bool) -> Result<Command, 
     }
     commands.push(Command::UpdateSheet(sheet));
     Ok(Command::Compound(commands))
+}
+
+/// One part of a scene that is split.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScenePart {
+    pub scene_number: String,
+    pub pages: PageCount,
+}
+
+/// Splits a scene into parts that follow each other on every Board. The first part is the sheet itself;
+/// the others are new sheets with the same header, elements and texts. The pages must add up to
+/// those of the scene; the shoot and screen times are divided as the pages are.
+pub fn split_sheet(
+    s: &mut Schedule,
+    id: SheetId,
+    parts: &[ScenePart],
+) -> Result<Command, CommandError> {
+    let sheet = s.sheet(id).ok_or(CommandError::NoSheet)?.clone();
+    let total: u32 = parts.iter().map(|p| p.pages.eighths()).sum();
+    if parts.len() < 2 || total != sheet.pages.eighths() {
+        return Err(CommandError::InvalidSplit);
+    }
+    // Shares of a number, by pages (or equal without any), that add up to it exactly.
+    let count = parts.len() as u64;
+    let share = |whole: u32, n: usize| {
+        let upto = |n: usize| {
+            let whole = u64::from(whole);
+            match u64::from(total) {
+                0 => whole * n as u64 / count,
+                total => {
+                    let pages = parts[..n].iter().map(|p| u64::from(p.pages.eighths()));
+                    whole * pages.sum::<u64>() / total
+                }
+            }
+        };
+        (upto(n + 1) - upto(n)) as u32
+    };
+    let item = Item::Strip(id);
+    let places: Vec<_> = s
+        .boards()
+        .iter()
+        .filter_map(|b| b.locate(item).map(|(sub, index)| (b.id, sub, index)))
+        .collect();
+    let mut commands = Vec::new();
+    for (n, part) in parts.iter().enumerate() {
+        let mut piece = Sheet {
+            scene_number: part.scene_number.trim().to_string(),
+            pages: part.pages,
+            shoot_time: sheet.shoot_time.and_then(|t| {
+                let minutes = share(u32::from(t.hour()) * 60 + u32::from(t.minute()), n) as u16;
+                ClockTime::new(minutes / 60, minutes % 60).ok()
+            }),
+            screen_time: sheet
+                .screen_time
+                .map(|t| ScreenTime::from_seconds(share(t.seconds(), n))),
+            ..sheet.clone()
+        };
+        if n == 0 {
+            commands.push(Command::UpdateSheet(piece));
+            continue;
+        }
+        piece.id = s.new_sheet_id();
+        let new = Item::Strip(piece.id);
+        commands.push(Command::InsertSheet(piece));
+        for (board, sub, index) in &places {
+            commands.push(Command::Board(BoardCommand::MoveItem {
+                board: *board,
+                item: new,
+                sub: *sub,
+                index: index + n,
+            }));
+        }
+    }
+    Ok(Command::Compound(commands))
+}
+
+/// A new sheet like `copied` (which may be from before other changes): what no longer exists is left
+/// out, and header elements have the names they have now.
+pub fn copy_sheet(s: &mut Schedule, copied: &Sheet) -> Sheet {
+    let mut sheet = copied.clone();
+    sheet.id = s.new_sheet_id();
+    sheet.elements.retain(|a| s.element(a.element).is_some());
+    sheet.images.retain(|hash| s.image(hash).is_some());
+    let known = |id| s.revisions().iter().any(|r| r.id == id);
+    sheet.revision = sheet.revision.filter(|r| known(*r));
+    for (key, id) in sheet.header.clone() {
+        if let Some(e) = s.element(id) {
+            *sheet.header_text_mut(key) = e.name.clone();
+        }
+    }
+    sheet
+}
+
+/// Puts items at the top or the bottom of the Sub-Board they are in, in the order they have.
+pub fn move_to_edge(
+    s: &Schedule,
+    board: BoardId,
+    sub: SubBoardId,
+    moving: &[Item],
+    top: bool,
+) -> Result<Command, CommandError> {
+    let items = &s
+        .board(board)
+        .ok_or(CommandError::NoBoard)?
+        .sub_board(sub)
+        .ok_or(CommandError::NoSubBoard)?
+        .items;
+    let (mut picked, mut rest): (Vec<Item>, Vec<Item>) =
+        items.iter().partition(|i| moving.contains(i));
+    let items = if top {
+        picked.append(&mut rest);
+        picked
+    } else {
+        rest.append(&mut picked);
+        rest
+    };
+    Ok(Command::Board(BoardCommand::SetItems { board, sub, items }))
+}
+
+/// The element named `name` in a header category, whatever the case. The second part adds it if there
+/// is none yet.
+pub fn header_element(
+    s: &mut Schedule,
+    key: HeaderKey,
+    name: &str,
+) -> Result<(ElementId, Option<Command>), CommandError> {
+    let name = name.trim();
+    let category = s.header_category(key).ok_or(CommandError::NoCategory)?.id;
+    let found = s
+        .elements()
+        .find(|e| e.category == category && same_name(&e.name, name));
+    if let Some(e) = found {
+        return Ok((e.id, None));
+    }
+    let element = new_element(s, category, name, None)?;
+    Ok((element.id, Some(Command::InsertElement(element))))
 }
 
 /// Renumbers the Board IDs of a category from `start`, in the order of `elements` (the caller's
@@ -1536,5 +1674,81 @@ mod tests {
             h.execute(Command::UpdateCategory(c)),
             Err(CommandError::Builtin)
         );
+    }
+
+    #[test]
+    fn a_split_scene_keeps_its_pages_and_times_and_its_place_on_every_board() {
+        let mut s = Schedule::with_builtin_categories("T");
+        let second = new_board(&mut s, "Second").unwrap();
+        let mut h = crate::command::History::new(s);
+        let run = |h: &mut crate::command::History, c| h.execute(c).unwrap();
+        run(
+            &mut h,
+            Command::Board(BoardCommand::InsertBoard {
+                index: 1,
+                board: second,
+            }),
+        );
+        let (board, sub) = {
+            let b = &h.schedule().boards()[0];
+            (b.id, b.sub_boards[0].id)
+        };
+        let mut ids = Vec::new();
+        for n in 1..=2 {
+            let sheet = Sheet {
+                id: h.schedule_mut_for_ids().new_sheet_id(),
+                scene_number: n.to_string(),
+                set: "BRIDGE".into(),
+                pages: PageCount::from_eighths(11),
+                shoot_time: ClockTime::new(4, 0).ok(),
+                screen_time: Some(ScreenTime::from_seconds(100)),
+                ..Default::default()
+            };
+            let after = ids.last().map(|id| Item::Strip(*id));
+            ids.push(sheet.id);
+            let add = add_sheet(h.schedule(), sheet, board, sub, after).unwrap();
+            run(&mut h, add);
+        }
+        let before = h.schedule().clone();
+        let part = |n: &str, eighths| ScenePart {
+            scene_number: n.into(),
+            pages: PageCount::from_eighths(eighths),
+        };
+        let wrong = [part("1A", 5), part("1B", 5)];
+        let ids_of = h.schedule_mut_for_ids();
+        assert_eq!(
+            split_sheet(ids_of, ids[0], &wrong),
+            Err(CommandError::InvalidSplit)
+        );
+        let parts = [part("1A", 5), part("1B", 5), part("1C", 1)];
+        let cmd = split_sheet(h.schedule_mut_for_ids(), ids[0], &parts).unwrap();
+        run(&mut h, cmd);
+        h.schedule().check_invariants().unwrap();
+        for b in h.schedule().boards() {
+            let all: Vec<&str> = b
+                .sub_boards
+                .iter()
+                .flat_map(|sb| &sb.items)
+                .filter_map(|i| match i {
+                    Item::Strip(id) => h.schedule().sheet(*id),
+                    _ => None,
+                })
+                .map(|s| s.scene_number.as_str())
+                .collect();
+            assert_eq!(all, ["1A", "1B", "1C", "2"], "{}", b.name);
+        }
+        let of_one: Vec<&Sheet> = h
+            .schedule()
+            .sheets()
+            .filter(|s| s.scene_number != "2")
+            .collect();
+        let sum = |f: &dyn Fn(&Sheet) -> u32| of_one.iter().map(|s| f(s)).sum::<u32>();
+        assert_eq!(sum(&|s| s.pages.eighths()), 11);
+        assert_eq!(sum(&|s| s.screen_time.unwrap().seconds()), 100);
+        let minutes = |t: ClockTime| u32::from(t.hour()) * 60 + u32::from(t.minute());
+        assert_eq!(sum(&|s| minutes(s.shoot_time.unwrap())), 240);
+        assert!(of_one.iter().all(|s| s.set == "BRIDGE"));
+        assert!(h.undo());
+        assert_eq!(h.schedule(), &before);
     }
 }

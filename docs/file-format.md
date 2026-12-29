@@ -33,7 +33,7 @@ than it knows. Older versions are migrated on load, and the first save over one 
 | `production` | `title`, `company`, `producer`, `director`, `first_ad`, `prepared_by` |
 | `images` | `hash -> {hash, name, ext}`. The bytes are in the `images/` entries |
 | `red_flag_types`, `red_flags` | Kinds with a colour, and `element` x `date` x `kind` x `note` |
-| `layouts`, `color_rules` | Strip layouts (rows of cells, and `bars`: the designs of day breaks, shoot days, banners and unit banners) and the strip colours by I/E and time of day |
+| `layouts`, `color_rules` | Strip layouts (rows of cells, and `bars`: the designs of day breaks, shoot days, banners and unit banners) and the strip colours by I/E and time of day, with an optional `text` colour. See below |
 | `revisions` | Script revisions: `{id, name, color, date}`. A sheet's `revision` is the last one that changed it |
 | `saved_reports` | `{name, settings}`, with the settings of a `.ksreport` file |
 | `header_layouts` | `{name, left, center, right}`: lines of text at the top of a report page |
@@ -59,6 +59,12 @@ A banner is `{id, text, size, duration_minutes, unit, style}`. One with a `unit`
 
 Elements and sheets refer to each other by ID, never by name.
 
+**Layouts.** A layout and each of its `bars` have `rows` (up to four rows of cells), `heights` (the least
+height of each row in points, 0 for what its text needs), `lines` (`All`, `Vertical`, `Horizontal`,
+`None`) and `dotted`; a bar also has `fill`. A cell is `{field, weight, align, size, style}`, with `weight`
+its relative width and `style` made of `bold`, `italic`, `valign`, `merge_down` (how many rows below
+it also covers), `scale_height` and `color`.
+
 ### Version 1 and 2
 
 | Version 1 | Version 2 |
@@ -74,8 +80,8 @@ the Boards emptied. Categories, layouts, strip colours, Board and Sub-Board name
 
 ## `.kslayout`: a strip layout
 
-JSON. `{"format_version", "kind": "strip-layout", "name", "rows", "show_conflicts",
-"show_red_flags", "day_break", "shoot_day", "banner", "unit_banner"}`, the last four optional. Fields that depend on a category (`Element`, `IdList`, `ElementQuantity`)
+JSON. `{"format_version", "kind": "strip-layout", "name", "rows", "heights", "lines", "dotted",
+"show_conflicts", "show_red_flags", "day_break", "shoot_day", "banner", "unit_banner"}`, the last four optional. Fields that depend on a category (`Element`, `IdList`, `ElementQuantity`)
 name it by `{"builtin": key | null, "name"}` instead of an ID, so the file works in another
 schedule. On import a missing category leaves its cell empty and is reported.
 

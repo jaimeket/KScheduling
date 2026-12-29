@@ -1,6 +1,7 @@
 //! KScheduling app shell pieces: theme tokens, fonts, brand artwork, header and tab bar.
 
 pub mod brand;
+pub mod draw;
 pub mod fonts;
 pub mod icons;
 pub mod images;

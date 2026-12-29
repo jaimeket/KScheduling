@@ -368,6 +368,9 @@ summary = "{strips}  ·  {pages} páginas  ·  {days}"
 day_count_one = "{count} día"
 day_count_other = "{count} días"
 selected = "  ·  {count} seleccionadas ({pages} páginas)"
+more_banners = "Más acciones de rótulos"
+to_top = "Arriba del todo"
+to_bottom = "Abajo del todo"
 
 # ---------------------------------------------------------------- barra de título e Inicio (M10)
 [home]
@@ -431,3 +434,74 @@ off = "LIBRE"
 
 [elements_screen]
 name_taken = "Ese nombre ya existe aquí. Para unir los dos, usa «Fusionar con»."
+
+[designer]
+size_extra_small = "Muy pequeña"
+size_medium = "Mediana"
+font_size = "Tamaño de letra"
+bold = "Negrita"
+italic = "Cursiva"
+usual_color = "Usar el color habitual"
+background = "Fondo"
+text_color = "Color del texto"
+lines_vertical = "Verticales"
+lines_horizontal = "Horizontales"
+type = "TIPO:"
+usual_look = "Aspecto habitual"
+canvas_help = "Arrastra campos a la tira, dentro de ella o fuera. Arrastra los bordes para dar tamaño a celdas y filas."
+field_hint = "Arrástralo a la tira, o haz clic para añadirlo tras la celda seleccionada"
+pick_a_cell = "Selecciona una celda para cambiar su aspecto."
+remove_cell = "Quitar el campo"
+remove_this_row = "Quitar la fila {row}"
+new_row_here = "suelta aquí para una fila nueva"
+row_height_hint = "Arrastra para hacer la fila más alta; doble clic para su altura habitual"
+cell = "{field}, fila {row}, posición {place}"
+valign_top = "Arriba"
+valign_middle = "Centro"
+valign_bottom = "Abajo"
+rows_covered = "Filas que ocupa:"
+
+[strip_fields]
+element_quantity = "Cantidad diaria de elementos"
+element_full_quantity = "Cantidad total de elementos"
+day_title = "Día #"
+
+[strip_text]
+sunrise = "Amanecer {time}"
+sunset = "Atardecer {time}"
+pages = "{pages} páginas"
+estimated = "Tiempo est. {time}"
+screen_time = "Tiempo en pantalla {time}"
+omitted = "OMITIDA ({set})"
+
+[board_banner]
+unit_banner = "Rótulo de unidad"
+insert_unit = "Insertar rótulo de unidad"
+first_unit = "Unidad principal"
+unit_hint = "Elige o escribe una unidad"
+edit = "Editar rótulo"
+done = "Listo"
+above = "Encima"
+below = "Debajo"
+
+[board_days]
+by_pages = "Insertar por octavos de página"
+by_shoot_time = "Insertar por tiempo de rodaje"
+by_screen_time = "Insertar por tiempo en pantalla"
+
+[board_split]
+menu = "Dividir escena..."
+title = "Dividir la escena {scene}"
+help = "Cada parte es una tira con la misma cabecera y los mismos elementos. Las páginas de las partes deben sumar las de la escena. Los tiempos de rodaje y en pantalla se dividen igual."
+part = "{scene} pt{part}"
+add_part = "+ Parte"
+even = "Dividir por igual"
+sum = "Las partes tienen {sum} páginas y la escena {total}."
+sum_ok = "{total} páginas en total."
+action = "Dividir"
+
+[board_omit]
+omit = "Marcar como omitida"
+restore = "Recuperar escena omitida"
+title = "Escena omitida"
+stays = "Una escena omitida se queda en el Boneyard. Antes haz clic derecho en ella y elige Recuperar escena omitida."

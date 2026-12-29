@@ -64,15 +64,26 @@ New scenes sit in the Boneyard. Select them (Cmd+A in the Boneyard), then **Move
 |---|---|
 | Select | Click; Cmd-click toggles; Shift-click selects a range; arrow keys move, Shift+arrow extends |
 | Reorder | Drag with the mouse (a line shows where it will land) |
-| Cut, copy, paste | Cmd+X, C, V. Paste lands below the selected strip. Only banners and day breaks can be copied |
+| Cut, copy, paste | Cmd+X, C, V. Paste lands below the selected strip. A copied strip gets a breakdown sheet of its own |
 | Delete | Delete or Backspace. Deleting a strip deletes the scene from every Board, after a warning |
-| Add a banner | Cmd+B |
-| Make shooting days | **New Day Break** for one, or **Automatic Day Breaks** (in the arrow menu beside it) by pages, shoot time or screen time |
+| Send strips to an end | **Move To > Top** or **Bottom** |
+| Add a banner | Cmd+B, then type. Right-click a strip for **Insert Banner > Above** or **Below** |
+| Change a banner | Its pencil, or a double-click: text, duration, size, font, colour. **Done** or Enter closes it |
+| Mark the start of a unit | Shift+Cmd+B: a **Unit Banner** totals the strips down to the next one or the end of the day |
+| Make shooting days | **New Day Break** for one, or the arrow menu beside it to insert them by page 8ths, shoot time or screen time, or to remove all |
+| Split a scene over two days | Right-click > **Split Scene**: name the parts and divide the pages |
+| Omit a scene | Right-click > **Mark as Omitted**. It stays in the Boneyard, in grey, and counts for nothing until **Restore Omitted Scene** |
 | Sort | **Sort**: up to three header fields. Banners stay on top, day breaks are removed |
 | Find | Cmd+F: the search box highlights and steps through matches |
 | Change column widths | Drag the marks on the ruler above the strips |
 | Open the sheet | Double-click a strip, or press Enter |
-| Design the strip | **Layout** menu: rows, fields, widths, colours, import and export of layouts |
+| Design the strips | **Layout** menu > **Design** (below) |
+
+The **Strip Designer** has a design for each type: Strip, Day Break, Shoot Day, Banner and Unit Banner.
+Drag a field from the list onto the strip, drag a cell to move it, or drag it off to remove it. Drag
+the borders to size cells and rows. Select a cell to set its font, colour, alignment, how many rows it
+covers, and whether the strip grows to show all of its text. **Strip Colors** has the colours by I/E and
+time of day. The preview uses your own scenes, and reports print the strip as you see it.
 
 Each **Board** is a whole arrangement of the same strips (for example two units, or an episode
 block). Each Board has **Sub-Boards**; the Boneyard holds the unscheduled ones. A strip appears
@@ -176,6 +187,7 @@ has a file after a five-second pause.
 | Cmd+P | Print |
 | Cmd+, | Preferences |
 | Cmd+X, C, V, A, B | Board: cut, copy, paste, select all, insert banner |
+| Shift+Cmd+B | Board: insert Unit Banner |
 | Arrows, Home, End, Page keys | Board: move the selection (Shift extends) |
 | Enter, Esc | Board: open the strip, clear the selection |
 | Delete | Board: delete the selection |

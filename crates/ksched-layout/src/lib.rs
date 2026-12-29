@@ -1,23 +1,148 @@
-//! Turns a [`StripLayout`] and a sheet into rows of text cells (plan §3.7). The Board paints
-//! these on screen; reports will paint the same cells on paper.
+//! Turns a [`StripLayout`] and a sheet, a day or a banner into rows of text cells (plan §3.7), and
+//! those into a draw list. The Board paints it on screen, the reports on paper.
 
-use ksched_core::design::{Align, FieldKind, FontSize, StripLayout, strip_color};
+mod bars;
+pub mod draw;
+pub mod fonts;
+
+use ksched_core::design::{
+    Align, BarDesign, Cell, FieldKind, Lines, OMITTED_COLOR, StripKind, StripLayout, VAlign,
+    strip_colors,
+};
 use ksched_core::{CategoryId, Schedule, Sheet};
 use ksched_engine::DayInfo;
+use ksched_engine::quantity::Quantity;
 use ksched_i18n::{t, tr};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+pub use bars::{Bar, default_design, resolve_bar};
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedCell {
     pub text: String,
     pub weight: u32,
     pub align: Align,
-    pub size: FontSize,
+    pub valign: VAlign,
+    /// Text size in points.
+    pub pt: f32,
+    pub bold: bool,
+    pub italic: bool,
+    /// How many rows below its own the cell also covers.
+    pub merge_down: u8,
+    /// Wrap, and make the strip as tall as that needs.
+    pub wrap: bool,
+    /// `None` is the ink of the strip.
+    pub color: Option<[u8; 3]>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedStrip {
     pub fill: [u8; 3],
+    /// The colour of the text.
+    pub ink: [u8; 3],
     pub rows: Vec<Vec<ResolvedCell>>,
+    /// The least height of each row.
+    pub heights: Vec<f32>,
+    pub lines: Lines,
+    pub dotted: bool,
+    /// Room above and below the text.
+    pub pad: f32,
+    /// The text size an empty row is as tall as.
+    pub usual_pt: f32,
+    pub conflict: bool,
+    /// The colour of a red flag.
+    pub flag: Option<[u8; 3]>,
+}
+
+/// The usual room above and below a row's text.
+const PAD_Y: f32 = 3.8;
+
+impl ResolvedStrip {
+    fn new(
+        design: &BarDesign,
+        fill: [u8; 3],
+        ink: Option<[u8; 3]>,
+        text: impl Fn(&Cell) -> String,
+    ) -> Self {
+        let cell = |cell: &Cell| ResolvedCell {
+            text: text(cell),
+            weight: cell.weight.max(1),
+            align: cell.align,
+            valign: cell.style.valign,
+            pt: cell.size.points(),
+            bold: cell.style.bold,
+            italic: cell.style.italic,
+            merge_down: cell.style.merge_down,
+            wrap: cell.style.scale_height,
+            color: cell.style.color,
+        };
+        let rows = design.rows.iter();
+        let mut rows: Vec<Vec<ResolvedCell>> = rows.map(|r| r.iter().map(cell).collect()).collect();
+        if rows.is_empty() {
+            rows.push(Vec::new());
+        }
+        ResolvedStrip {
+            fill,
+            ink: ink.unwrap_or_else(|| text_color_for(fill)),
+            rows,
+            heights: design.heights.iter().map(|h| f32::from(*h)).collect(),
+            lines: design.lines,
+            dotted: design.dotted,
+            pad: PAD_Y,
+            usual_pt: 12.0,
+            conflict: false,
+            flag: None,
+        }
+    }
+
+    /// A design with other texts in its cells, for the designer.
+    pub fn with_texts(design: &BarDesign, text: impl Fn(&Cell) -> String) -> Self {
+        ResolvedStrip::new(design, [0xFF; 3], None, text)
+    }
+
+    /// The height of a strip of this design when no text of it wraps.
+    pub fn usual_height(design: &BarDesign) -> f32 {
+        let blank = ResolvedStrip::new(design, [0; 3], None, |_| String::new());
+        draw::strip_height(&blank, 10_000.0, 1.0)
+    }
+
+    /// Half the height: rows without room above and below, and text to match.
+    fn into_thin(mut self) -> Self {
+        let thin = |pt: f32| (pt * 1.2 + 2.0 * PAD_Y) / 2.4;
+        for cell in self.rows.iter_mut().flatten() {
+            cell.pt = thin(cell.pt);
+        }
+        for h in &mut self.heights {
+            *h /= 2.0;
+        }
+        self.usual_pt = thin(self.usual_pt);
+        self.pad = 0.0;
+        self
+    }
+}
+
+/// `H:MM`.
+pub fn minutes_text(minutes: u32) -> String {
+    format!("{}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// The name of a category in the user's language.
+pub fn category_name(schedule: &Schedule, id: CategoryId) -> String {
+    schedule
+        .category(id)
+        .map(|c| match &c.builtin {
+            Some(key) => tr(&format!("categories.{key}")),
+            None => c.name.clone(),
+        })
+        .unwrap_or_default()
+}
+
+/// `Cast Members (8)`. Nothing for a category that no longer exists.
+fn quantity_text(schedule: &Schedule, category: CategoryId, quantity: &Quantity) -> String {
+    let name = category_name(schedule, category);
+    if name.is_empty() {
+        return name;
+    }
+    format!("{name} ({})", quantity.text())
 }
 
 /// The text of one field for a sheet. `day` is the shooting day the strip is scheduled on.
@@ -70,13 +195,33 @@ pub fn field_text(
             .unwrap_or_default(),
         FieldKind::ShootingDay => day.map(|d| d.number.to_string()).unwrap_or_default(),
         FieldKind::DayNight => sheet.time_of_day.clone(),
-        FieldKind::ElementQuantity(c) => {
-            ksched_engine::quantity::daily(schedule, *c, [sheet]).text()
-        }
-        FieldKind::Sunrise => time(sheet.sunrise),
-        FieldKind::Sunset => time(sheet.sunset),
+        FieldKind::ElementQuantity(c) => quantity_text(
+            schedule,
+            *c,
+            &ksched_engine::quantity::daily(schedule, *c, [sheet]),
+        ),
+        FieldKind::ElementFullQuantity(c) => quantity_text(
+            schedule,
+            *c,
+            &ksched_engine::quantity::full(schedule, *c, [sheet]),
+        ),
+        FieldKind::Sunrise => sheet
+            .sunrise
+            .map(|t| t!("strip_text.sunrise", time = t))
+            .unwrap_or_default(),
+        FieldKind::Sunset => sheet
+            .sunset
+            .map(|t| t!("strip_text.sunset", time = t))
+            .unwrap_or_default(),
         FieldKind::Synopsis => sheet.description.clone(),
         FieldKind::Comments => sheet.comments.clone(),
+        // These belong on the bars.
+        FieldKind::DayTitle
+        | FieldKind::DayLabel
+        | FieldKind::StripCount
+        | FieldKind::EstimatedTime
+        | FieldKind::BannerText
+        | FieldKind::BannerDuration => String::new(),
     }
 }
 
@@ -100,30 +245,26 @@ pub fn format_date(date: jiff::civil::Date) -> String {
     date_format().format(date)
 }
 
-/// A sheet laid out for a strip: fill colour and the text of every cell.
+/// A sheet laid out for a strip: colours and the text of every cell.
 pub fn resolve_strip(
     layout: &StripLayout,
     sheet: &Sheet,
     schedule: &Schedule,
     day: Option<&DayInfo>,
 ) -> ResolvedStrip {
-    ResolvedStrip {
-        fill: strip_color(schedule.color_rules(), &sheet.int_ext, &sheet.time_of_day),
-        rows: layout
-            .rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| ResolvedCell {
-                        text: field_text(&cell.field, sheet, schedule, day),
-                        weight: cell.weight.max(1),
-                        align: cell.align,
-                        size: cell.size,
-                    })
-                    .collect()
-            })
-            .collect(),
-    }
+    let rules = schedule.color_rules();
+    let (fill, ink) = match sheet.is_omitted() {
+        true => (OMITTED_COLOR, None),
+        false => strip_colors(rules, &sheet.int_ext, &sheet.time_of_day),
+    };
+    let design = layout.design(StripKind::Strip).unwrap_or_default();
+    ResolvedStrip::new(&design, fill, ink, |cell| {
+        let text = field_text(&cell.field, sheet, schedule, day);
+        if sheet.is_omitted() && cell.field == FieldKind::Set {
+            return t!("strip_text.omitted", set = text);
+        }
+        text
+    })
 }
 
 /// Black or white text, whichever reads better on `fill` (WCAG relative luminance).
@@ -147,21 +288,21 @@ pub fn text_color_for(fill: [u8; 3]) -> [u8; 3] {
 
 /// The name of a field for the designer's field list.
 pub fn field_label(field: &FieldKind, schedule: &Schedule) -> String {
-    let category = |c: &CategoryId| {
-        schedule
-            .category(*c)
-            .map(|c| match &c.builtin {
-                Some(key) => tr(&format!("categories.{key}")),
-                None => c.name.clone(),
-            })
-            .unwrap_or_default()
-    };
+    let name = field_name(field);
+    match field.category() {
+        Some(c) => format!("{name}: {}", category_name(schedule, c)),
+        None => name,
+    }
+}
+
+/// The same, without the category.
+pub fn field_name(field: &FieldKind) -> String {
     match field {
         FieldKind::SceneNumber => t!("strip_fields.scene_number"),
         FieldKind::IntExt => t!("scene_header.interior_exterior"),
         FieldKind::Set => t!("scene_header.set"),
-        FieldKind::Element(c) => format!("{}: {}", t!("elements.element"), category(c)),
-        FieldKind::IdList(c) => format!("{}: {}", t!("strip_fields.id_list"), category(c)),
+        FieldKind::Element(_) => t!("elements.element"),
+        FieldKind::IdList(_) => t!("strip_fields.id_list"),
         FieldKind::CustomText(_) => t!("strip_fields.custom_text"),
         FieldKind::ScriptDay => t!("scene_header.script_day"),
         FieldKind::Pages => t!("scene_header.pages"),
@@ -177,9 +318,14 @@ pub fn field_label(field: &FieldKind, schedule: &Schedule) -> String {
         FieldKind::ShootingDate => t!("strip_fields.shooting_date"),
         FieldKind::ShootingDay => t!("strip_fields.shooting_day"),
         FieldKind::DayNight => t!("strip_fields.day_night"),
-        FieldKind::ElementQuantity(c) => {
-            format!("{}: {}", t!("strip_fields.element_quantity"), category(c))
-        }
+        FieldKind::ElementQuantity(_) => t!("strip_fields.element_quantity"),
+        FieldKind::ElementFullQuantity(_) => t!("strip_fields.element_full_quantity"),
+        FieldKind::DayTitle => t!("strip_fields.day_title"),
+        FieldKind::DayLabel => t!("board_screen.day_label"),
+        FieldKind::StripCount => t!("board.total_strips"),
+        FieldKind::EstimatedTime => t!("board.estimated_time"),
+        FieldKind::BannerText => t!("board_screen.banner_text"),
+        FieldKind::BannerDuration => t!("board.duration"),
         FieldKind::Sunrise => t!("scene_header.sunrise"),
         FieldKind::Sunset => t!("scene_header.sunset"),
         FieldKind::Synopsis => t!("scene_header.synopsis"),
@@ -187,9 +333,46 @@ pub fn field_label(field: &FieldKind, schedule: &Schedule) -> String {
     }
 }
 
-/// Every field a designer offers. Category-based fields appear once per category.
-pub fn available_fields(schedule: &Schedule) -> Vec<FieldKind> {
-    let mut fields = vec![
+/// The fields the designer offers for a kind of strip. Those about a category appear once, with the
+/// first category.
+pub fn available_fields(kind: StripKind, schedule: &Schedule) -> Vec<FieldKind> {
+    use FieldKind::*;
+    let first = schedule.categories().next().map(|c| c.id);
+    let with = |fields: &[fn(CategoryId) -> FieldKind]| -> Vec<FieldKind> {
+        first
+            .iter()
+            .flat_map(|c| fields.iter().map(|f| f(*c)))
+            .collect()
+    };
+    let quantities = with(&[ElementQuantity, ElementFullQuantity]);
+    let totals = vec![
+        Pages,
+        StripCount,
+        EstimatedTime,
+        ScreenTime,
+        Sunrise,
+        Sunset,
+    ];
+    let texts = vec![CustomText(String::new()), Space];
+    match kind {
+        StripKind::Strip => {
+            let elements = with(&[Element, IdList, ElementQuantity]);
+            [strip_fields(), elements, texts].concat()
+        }
+        StripKind::DayBreak | StripKind::ShootDay => {
+            let day = vec![DayTitle, ShootingDate, ShootingDay, DayLabel];
+            [day, totals, quantities, texts].concat()
+        }
+        StripKind::Banner => [vec![BannerText, BannerDuration], texts].concat(),
+        StripKind::UnitBanner => {
+            let unit = vec![Unit, BannerText, BannerDuration];
+            [unit, totals, quantities, texts].concat()
+        }
+    }
+}
+
+fn strip_fields() -> Vec<FieldKind> {
+    vec![
         FieldKind::SceneNumber,
         FieldKind::IntExt,
         FieldKind::Set,
@@ -210,15 +393,7 @@ pub fn available_fields(schedule: &Schedule) -> Vec<FieldKind> {
         FieldKind::ShootingDay,
         FieldKind::Synopsis,
         FieldKind::Comments,
-        FieldKind::CustomText(String::new()),
-        FieldKind::Space,
-    ];
-    for c in schedule.categories() {
-        fields.push(FieldKind::Element(c.id));
-        fields.push(FieldKind::IdList(c.id));
-        fields.push(FieldKind::ElementQuantity(c.id));
-    }
-    fields
+    ]
 }
 
 #[cfg(test)]
@@ -271,12 +446,15 @@ mod tests {
         );
         assert_eq!(
             field_text(&FieldKind::ElementQuantity(cast), &sheet, s, None),
-            "2"
+            "Cast Members (2)"
         );
         let mut passengers = sheet.clone();
         passengers.elements[0].quantity = Some(35);
         let extras = FieldKind::ElementQuantity(cast);
-        assert_eq!(field_text(&extras, &passengers, s, None), "36");
+        assert_eq!(
+            field_text(&extras, &passengers, s, None),
+            "Cast Members (36)"
+        );
         assert_eq!(field_text(&FieldKind::Page8th, &sheet, s, None), "11");
         assert_eq!(field_text(&FieldKind::ShootingDay, &sheet, s, None), "");
         let day = DayInfo {
@@ -327,8 +505,10 @@ mod tests {
     #[test]
     fn every_field_has_a_label() {
         let (h, _) = history();
-        for f in available_fields(h.schedule()) {
-            assert!(!field_label(&f, h.schedule()).is_empty());
+        for kind in StripKind::ALL {
+            for f in available_fields(kind, h.schedule()) {
+                assert!(!field_label(&f, h.schedule()).is_empty());
+            }
         }
     }
 }

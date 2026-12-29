@@ -45,7 +45,7 @@ pub struct Banner {
 }
 
 /// How a Banner looks. The defaults are the usual orange banner (teal for a Unit Banner).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BannerStyle {
     pub bold: bool,
@@ -53,6 +53,18 @@ pub struct BannerStyle {
     pub size: FontSize,
     pub align: Align,
     pub color: Option<[u8; 3]>,
+}
+
+impl Default for BannerStyle {
+    fn default() -> Self {
+        BannerStyle {
+            bold: false,
+            italic: false,
+            size: FontSize::Default,
+            align: Align::Center,
+            color: None,
+        }
+    }
 }
 
 pub const BANNER_COLOR: [u8; 3] = [0xF2, 0xA6, 0x5A];

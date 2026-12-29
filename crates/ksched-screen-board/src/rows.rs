@@ -2,9 +2,11 @@
 
 use std::collections::HashMap;
 
-use ksched_core::design::{MAX_ROWS, StripLayout};
-use ksched_core::{Banner, BannerId, BannerSize, Board, DayBreakId, Item, SheetId, SubBoard};
+use ksched_core::design::{BarDesign, StripKind, StripLayout};
+use ksched_core::{BannerId, Board, DayBreakId, Item, Schedule, SheetId, SubBoard};
 use ksched_engine::Calendar;
+use ksched_layout::draw::strip_height;
+use ksched_layout::{Bar, ResolvedStrip, resolve_bar, resolve_strip};
 
 /// Which parts of the Board are shown (View menu).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,38 +51,39 @@ pub struct Row {
     pub height: f32,
 }
 
-pub const DAY_BREAK_H: f32 = 28.0;
-pub const SHOOT_DAY_H: f32 = 28.0;
-const BANNER_H: f32 = 30.0;
-const THIN_BANNER_H: f32 = 16.0;
-const MIN_STRIP_H: f32 = 26.0;
-
-/// Height of a strip for `layout`: each layout row is as tall as its largest font plus padding.
-pub fn strip_height(layout: &StripLayout) -> f32 {
-    let total: f32 = layout
-        .rows
-        .iter()
-        .take(MAX_ROWS)
-        .map(|row| row.iter().map(|c| c.size.points()).fold(12.0, f32::max) + 10.0)
-        .sum();
-    total.max(MIN_STRIP_H)
+/// What the rows are built from.
+pub struct Source<'a> {
+    pub schedule: &'a Schedule,
+    pub board: &'a Board,
+    pub sub: &'a SubBoard,
+    pub layout: &'a StripLayout,
+    pub calendar: &'a Calendar,
+    /// The width the strips are drawn in: text that wraps needs it.
+    pub width: f32,
+    /// The banner being edited, and how tall its editor is.
+    pub editing: Option<(BannerId, f32)>,
 }
 
-pub fn banner_height(b: &Banner) -> f32 {
-    match b.size {
-        BannerSize::Standard => BANNER_H,
-        BannerSize::Thin => THIN_BANNER_H,
-    }
+fn wraps(design: &BarDesign) -> bool {
+    design.rows.iter().flatten().any(|c| c.style.scale_height)
 }
 
 /// All rows of a Sub-Board in order, and their total height.
-pub fn build_rows(
-    board: &Board,
-    sub: &SubBoard,
-    layout: &StripLayout,
-    view: &ViewOptions,
-) -> (Vec<Row>, f32) {
-    let strip_h = strip_height(layout);
+pub fn build_rows(from: &Source, view: &ViewOptions) -> (Vec<Row>, f32) {
+    let Source {
+        schedule: s,
+        board,
+        sub,
+        layout,
+        calendar,
+        width,
+        editing,
+    } = *from;
+    let strip = layout.design(StripKind::Strip).unwrap_or_default();
+    let usual = ResolvedStrip::usual_height(&strip);
+    let wrapped = wraps(&strip);
+    let day_of = day_index(calendar);
+    let bar = |bar: Bar| strip_height(&resolve_bar(layout, &bar, s), width, 1.0);
     let mut rows = Vec::with_capacity(sub.items.len() + 8);
     let mut y = 0.0;
     let mut push = |kind, height: f32| {
@@ -93,18 +96,36 @@ pub fn build_rows(
     };
     for item in &sub.items {
         match item {
-            Item::Strip(id) => push(RowKind::Strip(*id), strip_h),
+            Item::Strip(id) => {
+                let height = match s.sheet(*id) {
+                    Some(sheet) if wrapped => {
+                        let day = day_of.get(id).map(|i| &calendar.days[*i]);
+                        strip_height(&resolve_strip(layout, sheet, s, day), width, 1.0)
+                    }
+                    _ => usual,
+                };
+                push(RowKind::Strip(*id), height);
+            }
             Item::Banner(id) => {
-                if view.banners {
-                    let h = board.banner(*id).map_or(BANNER_H, banner_height);
-                    push(RowKind::Banner(*id), h);
-                }
+                let Some(banner) = board.banner(*id).filter(|_| view.banners) else {
+                    continue;
+                };
+                let segment = calendar.units.get(id);
+                let height = match editing {
+                    Some((edited, height)) if edited == *id => height,
+                    _ => bar(Bar::Banner { banner, segment }),
+                };
+                push(RowKind::Banner(*id), height);
             }
             Item::DayBreak(id) => {
+                let Some(day) = calendar.day_for_break(*id) else {
+                    continue;
+                };
+                let label = board.day_break(*id).map_or("", |d| d.label.as_str());
                 if view.shoot_days {
-                    push(RowKind::ShootDay(*id), SHOOT_DAY_H);
+                    push(RowKind::ShootDay(*id), bar(Bar::ShootDay { day, label }));
                 }
-                push(RowKind::DayBreak(*id), DAY_BREAK_H);
+                push(RowKind::DayBreak(*id), bar(Bar::DayBreak { day, label }));
             }
         }
     }
@@ -171,12 +192,17 @@ mod tests {
         .unwrap();
         let b = h.schedule().board(board).unwrap();
         let layout = h.schedule().layout(b.layout).unwrap();
-        let (rows, total) = build_rows(
-            b,
-            b.sub_board(sub).unwrap(),
+        let calendar = ksched_engine::shoot_calendar(h.schedule(), board, sub).unwrap();
+        let source = Source {
+            schedule: h.schedule(),
+            board: b,
+            sub: b.sub_board(sub).unwrap(),
             layout,
-            &ViewOptions::default(),
-        );
+            calendar: &calendar,
+            width: 900.0,
+            editing: None,
+        };
+        let (rows, total) = build_rows(&source, &ViewOptions::default());
         // strip, strip, shoot day, day break, strip
         assert_eq!(rows.len(), 5);
         assert!(
@@ -184,9 +210,9 @@ mod tests {
                 && matches!(rows[3].kind, RowKind::DayBreak(_))
         );
         assert_eq!(rows[2].kind.item(), rows[3].kind.item());
-        let h0 = strip_height(layout);
+        let h0 = ResolvedStrip::usual_height(&layout.design(StripKind::Strip).unwrap());
         assert_eq!(rows[1].offset, h0);
-        assert_eq!(total, 3.0 * h0 + SHOOT_DAY_H + DAY_BREAK_H);
+        assert!((total - 3.0 * h0 - rows[2].height - rows[3].height).abs() < 0.01);
         assert_eq!(row_at(&rows, 0.0), Some(0));
         assert_eq!(row_at(&rows, h0 + 1.0), Some(1));
         assert_eq!(row_at(&rows, total - 0.1), Some(4));
@@ -196,7 +222,7 @@ mod tests {
             shoot_days: false,
             ..Default::default()
         };
-        let (rows, _) = build_rows(b, b.sub_board(sub).unwrap(), layout, &hidden);
+        let (rows, _) = build_rows(&source, &hidden);
         assert_eq!(rows.len(), 4);
     }
 }

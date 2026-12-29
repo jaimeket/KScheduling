@@ -143,6 +143,34 @@ pub fn red_flag_hits(s: &Schedule, board: BoardId, sub: SubBoardId) -> Vec<RedFl
     out
 }
 
+/// What to mark on the strips of one Sub-Board.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StripMarks {
+    /// The double-booked elements of each strip.
+    pub conflicts: HashMap<SheetId, Vec<ElementId>>,
+    /// The colour of the first red flag that hits each strip.
+    pub flags: HashMap<SheetId, [u8; 3]>,
+}
+
+pub fn strip_marks(s: &Schedule, board: BoardId, sub: SubBoardId) -> StripMarks {
+    let mut marks = StripMarks::default();
+    for ((unit, sheet), elements) in conflicts_by_strip(&conflicts(s, board)) {
+        if unit == sub {
+            marks.conflicts.insert(sheet, elements);
+        }
+    }
+    for hit in red_flag_hits(s, board, sub) {
+        let color = s
+            .red_flag(hit.flag)
+            .and_then(|f| s.red_flag_type(f.kind))
+            .map_or([0xC0, 0x39, 0x2B], |k| k.color);
+        for sheet in hit.sheets {
+            marks.flags.entry(sheet).or_insert(color);
+        }
+    }
+    marks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

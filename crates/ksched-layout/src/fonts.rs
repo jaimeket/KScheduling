@@ -35,8 +35,8 @@ pub fn font_bytes(bold: bool, italic: bool) -> &'static [u8] {
     }
 }
 
-/// The width of `text` on one line, in points.
-pub fn width(text: &str, pt: f32, bold: bool, italic: bool) -> f32 {
+/// The width of one character, for a style and size.
+fn advance(pt: f32, bold: bool, italic: bool) -> impl Fn(char) -> f32 {
     let face = match (bold, italic) {
         (false, false) => &FACES.regular,
         (true, false) => &FACES.bold,
@@ -47,26 +47,31 @@ pub fn width(text: &str, pt: f32, bold: bool, italic: bool) -> f32 {
     let em = face.units_per_em().unwrap_or(2048.0);
     let scale = ab_glyph::PxScale::from(pt * face.height_unscaled() / em);
     let scaled = face.as_scaled(scale);
-    text.chars()
-        .map(|c| scaled.h_advance(scaled.glyph_id(c)))
-        .sum()
+    move |c| scaled.h_advance(scaled.glyph_id(c))
+}
+
+/// The width of `text` on one line, in points.
+pub fn width(text: &str, pt: f32, bold: bool, italic: bool) -> f32 {
+    text.chars().map(advance(pt, bold, italic)).sum()
 }
 
 /// `text` shortened with an ellipsis so that it fits `max` points.
 pub fn truncate(text: &str, max: f32, pt: f32, bold: bool, italic: bool) -> String {
-    if width(text, pt, bold, italic) <= max {
-        return text.to_string();
-    }
-    let mut out = String::new();
-    for c in text.chars() {
-        let candidate = format!("{out}{c}…");
-        if width(&candidate, pt, bold, italic) > max {
-            break;
+    let advance = advance(pt, bold, italic);
+    let dots = advance('…');
+    let mut used = 0.0;
+    // How much of the text still leaves room for the ellipsis.
+    let mut keep = 0;
+    for (at, c) in text.char_indices() {
+        used += advance(c);
+        if used > max {
+            return format!("{}…", &text[..keep]);
         }
-        out.push(c);
+        if used + dots <= max {
+            keep = at + c.len_utf8();
+        }
     }
-    out.push('…');
-    out
+    text.to_string()
 }
 
 /// `text` broken into lines of at most `max` points. Newlines always break; words that are

@@ -5,9 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Strip layouts resolved to text cells: one model for the Board on screen and, later, reports."
+description = "Strip layouts resolved to a draw list: one for the Board on screen and the reports."
 
 [dependencies]
+ab_glyph.workspace = true
 ksched-core.workspace = true
 jiff.workspace = true
 ksched-engine.workspace = true

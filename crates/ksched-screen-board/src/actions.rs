@@ -3,14 +3,14 @@
 
 use ksched_core::command::{Command, CommandError};
 use ksched_core::{
-    Banner, BannerId, BoardCommand, BoardId, DayBreak, DayBreakId, History, Item, Schedule,
-    SheetId, SubBoardId, ops,
+    Banner, BannerId, BoardCommand, BoardId, DayBreak, DayBreakId, HeaderKey, History, Item,
+    Schedule, Sheet, SheetId, SheetStatus, SubBoardId, ops,
 };
 
-/// A banner or day break held on the clipboard by Copy (strips cannot be copied: every sheet
-/// has exactly one strip per Board).
+/// What Copy holds, as it was then. A pasted strip gets a sheet of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Copied {
+    Strip(Box<Sheet>),
     Banner(Banner),
     DayBreak(DayBreak),
 }
@@ -146,28 +146,43 @@ pub fn paste_cut(
     Ok(Command::Compound(commands))
 }
 
-/// Paste of copied banners and day breaks: new ones with fresh IDs, below `after`.
+/// Paste of what Copy holds, below `after`: new strips (each with a new sheet), banners and day breaks,
+/// and the command that adds them.
 pub fn paste_copied(
     h: &mut History,
     board: BoardId,
     sub: SubBoardId,
     copied: &[Copied],
     after: Option<Item>,
-) -> Result<Command, CommandError> {
-    let items = &h
+) -> Result<(Vec<Item>, Command), CommandError> {
+    let target = h
         .schedule()
         .board(board)
         .ok_or(CommandError::NoBoard)?
         .sub_board(sub)
-        .ok_or(CommandError::NoSubBoard)?
-        .items;
-    let start = after
-        .and_then(|a| items.iter().position(|i| *i == a))
-        .map_or(items.len(), |p| p + 1);
+        .ok_or(CommandError::NoSubBoard)?;
+    let boneyard = target.boneyard;
+    let start = index_at(&target.items, after, Side::Below);
     let mut commands = Vec::new();
+    let mut new = Vec::new();
     for (n, c) in copied.iter().enumerate() {
         let index = start + n;
-        commands.push(Command::Board(match c {
+        let command = match c {
+            Copied::Strip(sheet) => {
+                let mut sheet = ops::copy_sheet(h.schedule_mut_for_ids(), sheet);
+                if !boneyard {
+                    // Pasting a scene that was cut from the script into a day puts it back in.
+                    sheet.status = SheetStatus::Active;
+                }
+                let item = Item::Strip(sheet.id);
+                commands.push(Command::InsertSheet(sheet));
+                BoardCommand::MoveItem {
+                    board,
+                    item,
+                    sub,
+                    index,
+                }
+            }
             Copied::Banner(b) => BoardCommand::InsertBanner {
                 board,
                 sub,
@@ -186,12 +201,29 @@ pub fn paste_copied(
                     ..d.clone()
                 },
             },
-        }));
+        };
+        new.push(match &command {
+            BoardCommand::MoveItem { item, .. } => *item,
+            BoardCommand::InsertBanner { banner, .. } => Item::Banner(banner.id),
+            BoardCommand::InsertDayBreak { day_break, .. } => Item::DayBreak(day_break.id),
+            _ => continue,
+        });
+        commands.push(Command::Board(command));
     }
-    Ok(Command::Compound(commands))
+    Ok((new, Command::Compound(commands)))
 }
 
-/// What Copy puts on the clipboard from a selection: only banners and day breaks.
+/// The selected items as they follow each other on the Board.
+pub fn in_order(s: &Schedule, board: BoardId, sub: SubBoardId, items: &[Item]) -> Vec<Item> {
+    let all = s.board(board).and_then(|b| b.sub_board(sub));
+    all.map(|sb| {
+        let picked = sb.items.iter().filter(|i| items.contains(i));
+        picked.copied().collect()
+    })
+    .unwrap_or_default()
+}
+
+/// What Copy puts on the clipboard from a selection.
 pub fn copy_items(s: &Schedule, board: BoardId, items: &[Item]) -> Vec<Copied> {
     let Some(b) = s.board(board) else {
         return Vec::new();
@@ -201,7 +233,7 @@ pub fn copy_items(s: &Schedule, board: BoardId, items: &[Item]) -> Vec<Copied> {
         .filter_map(|i| match i {
             Item::Banner(id) => b.banner(*id).cloned().map(Copied::Banner),
             Item::DayBreak(id) => b.day_break(*id).cloned().map(Copied::DayBreak),
-            Item::Strip(_) => None,
+            Item::Strip(id) => s.sheet(*id).map(|s| Copied::Strip(Box::new(s.clone()))),
         })
         .collect()
 }
@@ -244,19 +276,47 @@ pub fn move_to_sub(board: BoardId, sub: SubBoardId, items: &[Item]) -> Command {
     )
 }
 
-/// The index in `items` just below `after` (or the end).
-fn index_below(items: &[Item], after: Option<Item>) -> usize {
-    after
-        .and_then(|a| items.iter().position(|i| *i == a))
-        .map_or(items.len(), |p| p + 1)
+/// Which side of a strip something new goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Above,
+    Below,
 }
 
-/// A single Day Break below `after`.
+/// The index in `items` beside `at` (or the end).
+fn index_at(items: &[Item], at: Option<Item>, side: Side) -> usize {
+    let position = at.and_then(|a| items.iter().position(|i| *i == a));
+    match (position, side) {
+        (Some(p), Side::Above) => p,
+        (Some(p), Side::Below) => p + 1,
+        (None, _) => items.len(),
+    }
+}
+
+/// Marks scenes as omitted, or brings them back (one undo step).
+pub fn omit(s: &Schedule, strips: &[SheetId], omitted: bool) -> Result<Command, CommandError> {
+    let each = strips.iter().map(|id| ops::set_omitted(s, *id, omitted));
+    Ok(Command::Compound(each.collect::<Result<_, _>>()?))
+}
+
+/// The name a Unit Banner has until the user gives another: the first unit there is.
+pub fn usual_unit(s: &Schedule, fallback: &str) -> String {
+    s.header_category(HeaderKey::Unit)
+        .and_then(|c| {
+            ops::elements_in_order(s, c.id)
+                .first()
+                .map(|e| e.name.clone())
+        })
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+/// A single Day Break beside `at`.
 pub fn insert_day_break(
     h: &mut History,
     board: BoardId,
     sub: SubBoardId,
-    after: Option<Item>,
+    at: Option<Item>,
+    side: Side,
 ) -> Result<(DayBreakId, Command), CommandError> {
     let items = &h
         .schedule()
@@ -265,7 +325,7 @@ pub fn insert_day_break(
         .sub_board(sub)
         .ok_or(CommandError::NoSubBoard)?
         .items;
-    let index = index_below(items, after);
+    let index = index_at(items, at, side);
     let id = h.schedule_mut_for_ids().new_day_break_id();
     Ok((
         id,
@@ -281,13 +341,16 @@ pub fn insert_day_break(
     ))
 }
 
-/// A new banner below `after`.
+/// A new banner beside `at`; a Unit Banner if it names a unit, which is added if there is none of that
+/// name yet.
 pub fn insert_banner(
     h: &mut History,
     board: BoardId,
     sub: SubBoardId,
-    after: Option<Item>,
+    at: Option<Item>,
+    side: Side,
     text: &str,
+    unit: Option<&str>,
 ) -> Result<(BannerId, Command), CommandError> {
     let items = &h
         .schedule()
@@ -296,22 +359,26 @@ pub fn insert_banner(
         .sub_board(sub)
         .ok_or(CommandError::NoSubBoard)?
         .items;
-    let index = index_below(items, after);
+    let index = index_at(items, at, side);
     let id = h.schedule_mut_for_ids().new_banner_id();
-    let banner = Banner {
+    let mut commands = Vec::new();
+    let mut banner = Banner {
         id,
         text: text.to_string(),
         ..Default::default()
     };
-    Ok((
-        id,
-        Command::Board(BoardCommand::InsertBanner {
-            board,
-            sub,
-            index,
-            banner,
-        }),
-    ))
+    if let Some(name) = unit {
+        let (unit, new) = ops::header_element(h.schedule_mut_for_ids(), HeaderKey::Unit, name)?;
+        commands.extend(new);
+        banner.unit = Some(unit);
+    }
+    commands.push(Command::Board(BoardCommand::InsertBanner {
+        board,
+        sub,
+        index,
+        banner,
+    }));
+    Ok((id, Command::Compound(commands)))
 }
 
 /// Merges the selected strips into the first one (in display order).
@@ -476,21 +543,61 @@ mod tests {
     }
 
     #[test]
-    fn copy_paste_makes_new_banners_and_day_breaks_but_never_copies_strips() {
+    fn copy_paste_makes_new_strips_banners_and_day_breaks() {
         let mut h = history();
         let (board, sub, items) = strips(&mut h, 2);
-        let (banner, cmd) = insert_banner(&mut h, board, sub, Some(items[0]), "ACT 1").unwrap();
+        let (banner, cmd) = insert_banner(
+            &mut h,
+            board,
+            sub,
+            Some(items[0]),
+            Side::Below,
+            "ACT 1",
+            None,
+        )
+        .unwrap();
         h.execute(cmd).unwrap();
-        let (_, cmd) = insert_day_break(&mut h, board, sub, Some(Item::Banner(banner))).unwrap();
+        let (_, cmd) =
+            insert_day_break(&mut h, board, sub, Some(Item::Banner(banner)), Side::Below).unwrap();
         h.execute(cmd).unwrap();
         let selection = items_of(&h, board, sub);
         let copied = copy_items(h.schedule(), board, &selection);
-        assert_eq!(copied.len(), 2, "banner and day break only");
-        let cmd = paste_copied(&mut h, board, sub, &copied, Some(items[1])).unwrap();
+        assert_eq!(copied.len(), 4);
+        let (new, cmd) = paste_copied(&mut h, board, sub, &copied, Some(items[1])).unwrap();
         h.execute(cmd).unwrap();
         h.schedule().check_invariants().unwrap();
         assert_eq!(h.schedule().board(board).unwrap().banners.len(), 2);
-        assert_eq!(items_of(&h, board, sub).len(), 6);
+        let all = items_of(&h, board, sub);
+        assert_eq!((all.len(), &all[4..]), (8, new.as_slice()));
+        assert_eq!(h.schedule().sheets().count(), 4);
+        h.undo();
+        assert_eq!(items_of(&h, board, sub), selection);
+    }
+
+    #[test]
+    fn a_pasted_strip_does_without_what_was_deleted_meanwhile() {
+        let mut h = history();
+        let (board, sub, items) = strips(&mut h, 1);
+        let cast = h.schedule().categories().next().unwrap().id;
+        let ana = ops::new_element(h.schedule_mut_for_ids(), cast, "ANA", None).unwrap();
+        let Item::Strip(id) = items[0] else {
+            panic!("a strip")
+        };
+        h.execute(Command::InsertElement(ana.clone())).unwrap();
+        h.execute(Command::AttachElement {
+            sheet: id,
+            element: ana.id.into(),
+            index: 0,
+        })
+        .unwrap();
+        let copied = copy_items(h.schedule(), board, &items);
+        h.execute(Command::RemoveElement(ana.id)).unwrap();
+        h.execute(Command::RemoveSheet(id)).unwrap();
+        let (new, cmd) = paste_copied(&mut h, board, sub, &copied, None).unwrap();
+        h.execute(cmd).unwrap();
+        assert_eq!(items_of(&h, board, sub), new);
+        assert!(h.schedule().sheets().next().unwrap().elements.is_empty());
+        h.schedule().check_invariants().unwrap();
     }
 
     #[test]

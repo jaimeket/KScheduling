@@ -4,6 +4,10 @@
 use crate::doc::{Align, Cell, Document, Rgb, Row, RowKind, Section};
 use crate::fonts;
 
+use ksched_core::design::Lines;
+use ksched_layout::draw;
+pub use ksched_layout::draw::Op;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Paper {
     #[default]
@@ -48,45 +52,6 @@ impl Default for PageStyle {
             dotted: false,
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Op {
-    Rect {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        fill: Rgb,
-    },
-    Line {
-        x1: f32,
-        y1: f32,
-        x2: f32,
-        y2: f32,
-        color: Rgb,
-        width: f32,
-        dotted: bool,
-    },
-    /// `y` is the baseline, measured from the top of the page.
-    Text {
-        x: f32,
-        y: f32,
-        text: String,
-        size: f32,
-        bold: bool,
-        italic: bool,
-        color: Rgb,
-    },
-    /// A PNG or JPEG drawn in the box.
-    Image {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        key: String,
-        data: std::sync::Arc<Vec<u8>>,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -160,6 +125,9 @@ fn cell_widths(line: &[Cell], total: f32) -> Vec<f32> {
 
 /// The height of a row at a content width.
 pub fn row_height(row: &Row, total: f32) -> f32 {
+    if let Some(art) = &row.art {
+        return draw::strip_height(&art.strip, total, art.scale);
+    }
     row.lines
         .iter()
         .map(|line| {
@@ -175,6 +143,15 @@ pub fn row_height(row: &Row, total: f32) -> f32 {
 }
 
 fn draw_row(ops: &mut Vec<Op>, row: &Row, x0: f32, y0: f32, total: f32, style: &PageStyle) -> f32 {
+    if let Some(art) = &row.art {
+        // The layout says which lines a strip has. The report can take them away, or dot them.
+        let mut strip = art.strip.clone();
+        if style.lines == LineMode::None {
+            strip.lines = Lines::None;
+        }
+        strip.dotted |= style.dotted;
+        return draw::strip(ops, &strip, (x0, y0), total, art.scale);
+    }
     let height = row_height(row, total);
     if let Some(fill) = row.fill {
         ops.push(Op::Rect {

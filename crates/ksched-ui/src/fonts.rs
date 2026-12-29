@@ -15,6 +15,20 @@ pub fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
 
+/// The fonts of the reports and the PDF, for strips and page previews.
+pub fn print_family(bold: bool, italic: bool) -> FontFamily {
+    FontFamily::Name(print_name(bold, italic).into())
+}
+
+fn print_name(bold: bool, italic: bool) -> &'static str {
+    match (bold, italic) {
+        (false, false) => "print",
+        (true, false) => "print-bold",
+        (false, true) => "print-italic",
+        (true, true) => "print-bold-italic",
+    }
+}
+
 /// Font definitions with the brand fonts first and egui's defaults as fallbacks (symbols,
 /// emoji).
 pub fn definitions() -> FontDefinitions {
@@ -41,8 +55,17 @@ pub fn definitions() -> FontDefinitions {
         .or_default()
         .insert(0, "jetbrains-mono".into());
     let mut semi = vec!["inter-semibold".to_string()];
-    semi.extend(fallbacks);
+    semi.extend(fallbacks.iter().cloned());
     defs.families.insert(semibold(), semi);
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        let name = print_name(bold, italic);
+        let data = ksched_layout::fonts::font_bytes(bold, italic);
+        defs.font_data
+            .insert(name.into(), Arc::new(FontData::from_static(data)));
+        let mut family = vec![name.to_string()];
+        family.extend(fallbacks.iter().cloned());
+        defs.families.insert(print_family(bold, italic), family);
+    }
     defs
 }
 

@@ -5,7 +5,6 @@ pub mod defs;
 pub mod doc;
 #[cfg(test)]
 mod fixture;
-pub mod fonts;
 pub mod page;
 pub mod pdf;
 pub mod xlsx;
@@ -16,4 +15,5 @@ pub use defs::{
     ReportKind, ReportSettings,
 };
 pub use doc::Document;
+pub use ksched_layout::fonts;
 pub use page::{LineMode, Page, PageStyle, Paper, paginate};

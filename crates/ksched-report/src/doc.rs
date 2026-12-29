@@ -1,7 +1,8 @@
 //! The intermediate document every report builds: sections of rows of cells. The page layout,
 //! the Excel export and the test dump all read it.
 
-pub type Rgb = [u8; 3];
+use ksched_layout::ResolvedStrip;
+pub use ksched_layout::draw::Rgb;
 
 /// A picture inside a cell (a headshot, a location photo). It sits under the cell's text.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,10 +127,20 @@ pub enum RowKind {
     Heading,
 }
 
+/// A strip as the Strip Designer made it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StripArt {
+    pub strip: ResolvedStrip,
+    /// 1.0 is the size on the Board.
+    pub scale: f32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     /// Each entry is a line of cells; a row has one or more lines.
     pub lines: Vec<Vec<Cell>>,
+    /// Drawn instead of the lines, which are then for Excel and the tests.
+    pub art: Option<StripArt>,
     pub fill: Option<Rgb>,
     pub kind: RowKind,
     pub page_break_before: bool,
@@ -140,6 +151,32 @@ impl Row {
     pub fn single(cells: Vec<Cell>) -> Self {
         Row {
             lines: vec![cells],
+            ..Default::default()
+        }
+    }
+
+    /// A strip or a day bar.
+    pub fn strip(strip: ResolvedStrip, scale: f32) -> Self {
+        let cell = |c: &ksched_layout::ResolvedCell| {
+            let mut cell = Cell::new(c.text.clone(), c.weight as f32, c.pt * scale);
+            cell.bold = c.bold;
+            cell.italic = c.italic;
+            cell.color = Some(c.color.unwrap_or(strip.ink));
+            cell.align = match c.align {
+                ksched_core::design::Align::Left => Align::Left,
+                ksched_core::design::Align::Center => Align::Center,
+                ksched_core::design::Align::Right => Align::Right,
+            };
+            cell
+        };
+        Row {
+            lines: strip
+                .rows
+                .iter()
+                .map(|r| r.iter().map(cell).collect())
+                .collect(),
+            fill: Some(strip.fill),
+            art: Some(StripArt { strip, scale }),
             ..Default::default()
         }
     }

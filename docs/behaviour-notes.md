@@ -28,11 +28,11 @@ marked **unverified** until a scheduler or a real MMS install confirms it (plan 
 | Day date | Day 1 is the start date if it is a working day, else the next working day. Day N is the Nth working day (week days, off days and holidays skipped). The Boneyard has no dates. | unverified |
 | Estimated time | The sum of the strips' Shoot Time read as a duration, plus banner durations. | unverified |
 | Sort | Up to 3 keys. Banners stay on top in their order, day breaks are removed, empty values last, digit runs compare as numbers (EP9 before EP10). | per manual |
-| Paste | Cut items land below the selected item. Copy works for banners and day breaks only (a sheet has exactly one strip per Board). | per manual |
+| Paste | Cut items land below the selected item. For copies, see M12. | per manual |
 | Delete strip | Deletes the sheet from every Board, after a warning. | per manual |
 | Merge strips | The first selected strip (in board order) absorbs the others, after a warning. | unverified |
 | Strip colours | I/E x time-of-day rules, first match wins, editable. Defaults: ext/day yellow, ext/night green, int/day white, int/night blue. Text colour is chosen for contrast. | conventional |
-| Designer | Rows (max 4), cells with field, width, alignment, size; strip colours; layouts can be created, duplicated and deleted. Not yet: cell merging, line modes and styles, drag-resizing of borders, separate Day Break, Shoot Day and Banner designs, scale-to-content. | partial |
+| Designer | Replaced in M12 (below). | replaced |
 | Deviations | Board Find highlights and steps through matches but searches only the text fields listed in `find_matches`. Board print and export are part of M5. Conflict and red-flag icons are M6. | gap |
 
 ## M4: Calendar and Day-Out-of-Days
@@ -139,6 +139,27 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | No number entered | The element counts once a day in *Daily* and once a scene in *Full*. If only some sheets of the day give a number, those numbers count. | unverified |
 | Category with "Use in Daily Quantity" off | The Breakdown shows no quantities or boxes for it. Its totals stay the same, without `*`. | per manual |
 | Element Quantity on a strip | The same count for that one scene. | unverified |
-| Omitted scenes | They stay in the Boneyard and count for nothing: days, totals, Day-Out-of-Days, conflicts, flags. The command to omit one comes in M12. | per manual |
+| Omitted scenes | They stay in the Boneyard and count for nothing: days, totals, Day-Out-of-Days, conflicts, flags. The command to omit one is in the strip's menu since M12. | per manual |
 | Unit Banner | A Banner that names a Unit element. It totals the strips down to the next one or the Day Break; the Day Break still totals the whole day. Made and shown on the Board from M12. | per manual |
-| Stored, not shown yet | Script revisions, saved reports, header layouts, renamed labels, category colour and order, banner style, and the designs of day breaks and banners are in the file from now on, so that it does not have to change again. Their screens come in M12 to M15. | gap |
+| Stored, not shown yet | Script revisions, saved reports, header layouts, renamed labels, category colour and order, banner style, and the designs of day breaks and banners are in the file from now on, so that it does not have to change again. Banner styles and bar designs have their screens since M12; the rest come in M13 to M15. | gap |
+
+## M12: The Board
+
+| Area | Choice | Status |
+|---|---|---|
+| Copied strips | Pasting makes a new sheet with the same number, header, elements and quantities. It also lands at the end of the Boneyard of every other Board. The clipboard lasts until another Board is shown. | per manual, scene number unverified |
+| Split Scene | Parts are named `12 pt1`, `12 pt2` and can be renamed. Their pages must add up to the scene's. Shoot time and screen time are divided in proportion to the pages; everything else is copied to every part. | unverified |
+| Mark as Omitted | The strip goes to the Boneyard of every Board, turns grey and reads `OMITTED (set)`. It cannot leave until it is restored. | per manual, look unverified |
+| Above and Below | Counted from the strip whose menu is open, or the last one selected. The buttons in the toolbar insert below. | per manual |
+| Editing a banner | On the strip itself: the pencil, or a double-click. Changes are in the schedule as they are typed, and one Undo takes back the whole edit. A new banner and its first texts undo together. | per manual, undo by design |
+| Unit Banner | A new one takes the first unit in the Elements list, or "Main Unit" if there is none. Naming a unit that does not exist makes the element. | unverified |
+| Day bars | The Shoot Day is above its Day Break, not at the start of the day. | per manual |
+| Shape of the End of Day | Without a design of its own it shows number, date, strips, pages, estimated time, Cast Members and Background Actors. | unverified |
+| Sunrise and Sunset of a day | The earliest sunrise and the latest sunset of its scenes, `00:00` when none is entered. | per manual |
+| Merged cells | A cell says how many rows it covers ("Rows covered"). The cells below share the room that is left. | by design |
+| Lines | All, Vertical, Horizontal (only between strips) or None (no border either), solid or dotted, for each strip type. | per manual |
+| Scale Height to Content | Wraps the text and makes that strip taller, at the width it is drawn at. | per manual |
+| Thin banners | Half the height, with smaller text. | per manual, text size unverified |
+| Print | The Board, the designer, the report preview and the PDF draw the same list of operations. On paper the strip is scaled to the report's font size: 12 pt on the Board is 9 pt in a report of the usual size. | by design |
+| Report lines | The report can remove the layout's lines or dot them. It does not add lines the layout does not have. | by design |
+| Print Selected | Selected day breaks print too, with the totals of their whole day. | unverified |

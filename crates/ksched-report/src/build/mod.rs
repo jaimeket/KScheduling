@@ -340,6 +340,227 @@ mod tests {
         def.only_items = Some(vec![items[0], items[1]]);
         let rows = &doc(&f, &def).sections[0].rows;
         assert_eq!(rows.len(), 2);
+
+        // A selected day break prints, with the numbers of its whole day.
+        def.only_items = Some(vec![items[1], items[2]]);
+        let d = doc(&f, &def);
+        let text = d.dump();
+        assert!(text.contains("End of Day #1"), "{text}");
+        assert!(text.contains("2 strips"), "{text}");
+    }
+
+    #[test]
+    fn strips_print_with_the_marks_and_the_lines_the_layout_and_the_report_ask_for() {
+        use crate::page::{LineMode, Op};
+        let mut f = production();
+        with_double_booking(&mut f);
+        let def = ReportDef::new(ReportKind::OneLine);
+        let count = |f: &Fixture, style: &PageStyle| {
+            let pages = paginate(&doc(f, &def), style);
+            let ops = pages.iter().flat_map(|p| &p.ops);
+            let marks = ops.clone().filter(|o| matches!(o, Op::Mark { .. })).count();
+            let lines = ops.filter(|o| matches!(o, Op::Line { .. })).count();
+            (marks, lines)
+        };
+        let usual = PageStyle::default();
+        let (marks, lines) = count(&f, &usual);
+        assert_eq!(marks, 1, "ANA is on two units on the first day");
+        let bare = PageStyle {
+            lines: LineMode::None,
+            ..usual
+        };
+        assert!(count(&f, &bare).1 < lines);
+
+        let mut layout = f.history.schedule().layouts()[0].clone();
+        layout.show_conflicts = false;
+        let change = BoardCommand::UpdateLayout(layout);
+        f.history
+            .execute(ksched_core::Command::Board(change))
+            .unwrap();
+        assert_eq!(count(&f, &usual).0, 0);
+    }
+
+    /// The layouts of the two reference pictures: Movie Magic Scheduling 10's Board (four rows, a
+    /// Shoot Day of four rows) and version 6's (a scene number over two rows, INT over D/N).
+    fn reference_layouts(s: &Schedule) -> [ksched_core::design::StripLayout; 2] {
+        use ksched_core::design::{BarDesign, Cell, FieldKind as F, FontSize, StripLayout};
+        let cats: Vec<CategoryId> = s.categories().map(|c| c.id).collect();
+        let mut all = s.categories();
+        let extras = all.find(|c| c.builtin.as_deref() == Some("background_actors"));
+        let (cast, extras) = (cats[0], extras.unwrap().id);
+        let cell = Cell::new;
+        let text = |t: &str| F::CustomText(t.into());
+        let below = |mut c: Cell| {
+            c.style.merge_down = 1;
+            c.style.bold = true;
+            c
+        };
+        let quantities = vec![
+            cell(F::ElementQuantity(cast), 2),
+            cell(F::ElementQuantity(extras), 3),
+        ];
+        let light = vec![cell(F::Sunrise, 2), cell(F::Sunset, 3)];
+        let mut modern = StripLayout {
+            rows: vec![
+                vec![
+                    cell(F::SceneNumber, 6),
+                    cell(F::IntExt, 6),
+                    cell(F::Set, 20),
+                    cell(F::DayNight, 18),
+                    cell(text("Cast"), 10),
+                    cell(F::IdList(cast), 20),
+                ],
+                vec![
+                    cell(F::Space, 6),
+                    cell(F::Synopsis, 44),
+                    cell(F::Location, 20),
+                    cell(F::ScreenTime, 10),
+                ],
+                light.clone(),
+                quantities.clone(),
+            ],
+            ..s.layouts()[0].clone()
+        };
+        modern.bars.shoot_day = Some(BarDesign {
+            rows: vec![
+                vec![cell(F::DayTitle, 2), cell(F::ShootingDate, 3)],
+                light,
+                quantities,
+            ],
+            fill: Some([0x22; 3]),
+            ..Default::default()
+        });
+        let mut legacy = StripLayout {
+            rows: vec![
+                vec![
+                    below(cell(F::SceneNumber, 8)),
+                    cell(F::IntExt, 6),
+                    cell(F::Set, 40),
+                    cell(text("Pag:"), 5),
+                    cell(F::Pages, 6),
+                    below(cell(F::IdList(cast), 14)),
+                    below(cell(F::Location, 21)),
+                ],
+                vec![
+                    cell(F::DayNight, 6),
+                    cell(F::Synopsis, 40),
+                    cell(text("Est:"), 5),
+                    cell(F::ShootTime, 6),
+                ],
+            ],
+            ..s.layouts()[0].clone()
+        };
+        for c in legacy.rows.iter_mut().flatten() {
+            c.size = FontSize::Small;
+        }
+        [modern, legacy]
+    }
+
+    #[test]
+    fn the_reference_layouts_can_be_made_and_print_as_the_board_shows_them() {
+        use crate::page::Op;
+        use ksched_core::{Command, Item};
+        let mut f = production();
+        let mut layouts = reference_layouts(f.history.schedule());
+        let of_day_one = [
+            vec![
+                "Shoot Day #1",
+                "Sunrise 00:00",
+                "Sunset 00:00",
+                "Cast Members (2)",
+                "Background Actors (0)",
+                "Synopsis of scene 1.",
+            ],
+            vec!["KITCHEN", "Pag:", "Est:", "02:00", "Synopsis of scene 1."],
+        ];
+        for (layout, wanted) in layouts.iter_mut().zip(of_day_one) {
+            let change = BoardCommand::UpdateLayout(layout.clone());
+            f.history.execute(Command::Board(change)).unwrap();
+            let s = f.history.schedule();
+            let style = PageStyle::default();
+            let page = &paginate(&doc(&f, &ReportDef::new(ReportKind::OneLine)), &style)[0];
+            for text in wanted {
+                assert!(page.texts().contains(&text), "{text}: {:?}", page.texts());
+            }
+
+            // What the Board draws, one strip below the other, at its own size.
+            let board = s.board(f.board).unwrap();
+            let sub = board.sub_board(f.sub).unwrap();
+            let calendar = ksched_engine::shoot_calendar(s, f.board, f.sub).unwrap();
+            let scale = ReportDef::new(ReportKind::OneLine).font.points() / 12.0;
+            let width = (page.width - 2.0 * style.margin) / scale;
+            let (mut screen, mut y) = (Vec::new(), 0.0);
+            let mut put = |strip: &ksched_layout::ResolvedStrip| {
+                y += ksched_layout::draw::strip(&mut screen, strip, (0.0, y), width, 1.0);
+            };
+            for item in &sub.items[..3] {
+                match item {
+                    Item::Strip(id) => {
+                        let day = Some(&calendar.days[0]);
+                        let sheet = s.sheet(*id).unwrap();
+                        put(&ksched_layout::resolve_strip(layout, sheet, s, day));
+                    }
+                    Item::DayBreak(_) => {
+                        let (day, label) = (&calendar.days[0], "");
+                        let shoot = ksched_layout::Bar::ShootDay { day, label };
+                        put(&ksched_layout::resolve_bar(layout, &shoot, s));
+                        let end = ksched_layout::Bar::DayBreak { day, label };
+                        put(&ksched_layout::resolve_bar(layout, &end, s));
+                    }
+                    Item::Banner(_) => unreachable!("the first day has none"),
+                }
+            }
+            assert!(screen.len() > 20);
+            // The same operations on paper, moved and scaled. The page's own heading is first.
+            let is_rect = |o: &Op| matches!(o, Op::Rect { .. });
+            let printed = &page.ops[page.ops.iter().position(is_rect).unwrap()..];
+            assert!(printed.len() >= screen.len());
+            let (Op::Rect { x: x0, y: y0, .. }, Op::Rect { .. }) = (&printed[0], &screen[0]) else {
+                panic!("a strip starts with its colour");
+            };
+            let on_paper = |x: f32, y: f32| (x0 + x * scale, y0 + y * scale);
+            let near = |a: (f32, f32), b: (f32, f32)| {
+                assert!(
+                    (a.0 - b.0).abs() < 0.1 && (a.1 - b.1).abs() < 0.1,
+                    "{a:?} {b:?}"
+                );
+            };
+            for (a, b) in screen.iter().zip(printed) {
+                match (a, b) {
+                    (
+                        Op::Text {
+                            x, y, text, color, ..
+                        },
+                        Op::Text {
+                            x: px,
+                            y: py,
+                            text: printed,
+                            color: ink,
+                            ..
+                        },
+                    ) => {
+                        assert_eq!((text, color), (printed, ink));
+                        near(on_paper(*x, *y), (*px, *py));
+                    }
+                    (
+                        Op::Rect { x, y, fill, .. },
+                        Op::Rect {
+                            x: px,
+                            y: py,
+                            fill: printed,
+                            ..
+                        },
+                    ) => {
+                        assert_eq!(fill, printed);
+                        near(on_paper(*x, *y), (*px, *py));
+                    }
+                    (Op::Line { x2, y2, .. }, Op::Line { x2: px, y2: py, .. }) => {
+                        near(on_paper(*x2, *y2), (*px, *py))
+                    }
+                    _ => panic!("{a:?} is printed as {b:?}"),
+                }
+            }
+        }
     }
 
     #[test]
@@ -458,7 +679,8 @@ mod tests {
         let mut def = ReportDef::new(ReportKind::ShootingSchedule);
         def.categories = vec![f.history.schedule().categories().nth(6).unwrap().id];
         let text = doc(&f, &def).dump();
-        assert!(text.contains("Props\tGUN") && !text.contains("Cast Members"));
+        // The names of the cast; the End of Day still counts them.
+        assert!(text.contains("Props\tGUN") && !text.contains("Cast Members\t"));
     }
 
     #[test]

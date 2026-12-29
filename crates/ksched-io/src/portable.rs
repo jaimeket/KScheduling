@@ -6,7 +6,8 @@
 //! warning).
 
 use ksched_core::design::{
-    Align, BarDesign, BarDesigns, Cell, CellStyle, FieldKind, FontSize, MAX_ROWS, StripLayout,
+    Align, BarDesign, BarDesigns, Cell, CellStyle, FieldKind, FontSize, Lines, MAX_ROWS,
+    StripLayout,
 };
 use ksched_core::{CategoryId, LayoutId, Schedule};
 use serde::{Deserialize, Serialize};
@@ -69,6 +70,13 @@ enum PortableField {
     Sunset,
     Synopsis,
     Comments,
+    DayTitle,
+    DayLabel,
+    StripCount,
+    EstimatedTime,
+    ElementFullQuantity(CategoryRef),
+    BannerText,
+    BannerDuration,
 }
 
 fn to_portable(s: &Schedule, f: &FieldKind) -> PortableField {
@@ -101,6 +109,15 @@ fn to_portable(s: &Schedule, f: &FieldKind) -> PortableField {
         FieldKind::Sunset => PortableField::Sunset,
         FieldKind::Synopsis => PortableField::Synopsis,
         FieldKind::Comments => PortableField::Comments,
+        FieldKind::DayTitle => PortableField::DayTitle,
+        FieldKind::DayLabel => PortableField::DayLabel,
+        FieldKind::StripCount => PortableField::StripCount,
+        FieldKind::EstimatedTime => PortableField::EstimatedTime,
+        FieldKind::ElementFullQuantity(c) => {
+            cat(c).map_or(PortableField::Space, PortableField::ElementFullQuantity)
+        }
+        FieldKind::BannerText => PortableField::BannerText,
+        FieldKind::BannerDuration => PortableField::BannerDuration,
     }
 }
 
@@ -142,6 +159,13 @@ fn from_portable(s: &Schedule, f: &PortableField, missing: &mut Vec<String>) -> 
         PortableField::Sunset => FieldKind::Sunset,
         PortableField::Synopsis => FieldKind::Synopsis,
         PortableField::Comments => FieldKind::Comments,
+        PortableField::DayTitle => FieldKind::DayTitle,
+        PortableField::DayLabel => FieldKind::DayLabel,
+        PortableField::StripCount => FieldKind::StripCount,
+        PortableField::EstimatedTime => FieldKind::EstimatedTime,
+        PortableField::ElementFullQuantity(r) => cat(r, FieldKind::ElementFullQuantity),
+        PortableField::BannerText => FieldKind::BannerText,
+        PortableField::BannerDuration => FieldKind::BannerDuration,
     }
 }
 
@@ -161,6 +185,12 @@ struct PortableCell {
 struct PortableBar {
     rows: Vec<Vec<PortableCell>>,
     #[serde(default)]
+    heights: Vec<u16>,
+    #[serde(default)]
+    lines: Lines,
+    #[serde(default)]
+    dotted: bool,
+    #[serde(default)]
     fill: Option<[u8; 3]>,
 }
 
@@ -174,6 +204,12 @@ struct LayoutFile {
     show_conflicts: bool,
     #[serde(default = "yes")]
     show_red_flags: bool,
+    #[serde(default)]
+    heights: Vec<u16>,
+    #[serde(default)]
+    lines: Lines,
+    #[serde(default)]
+    dotted: bool,
     #[serde(default)]
     day_break: Option<PortableBar>,
     #[serde(default)]
@@ -234,6 +270,9 @@ pub fn export_layout(s: &Schedule, layout: &StripLayout) -> Result<Vec<u8>, IoEr
     let bar = |b: &Option<BarDesign>| {
         b.as_ref().map(|b| PortableBar {
             rows: export_rows(s, &b.rows),
+            heights: b.heights.clone(),
+            lines: b.lines,
+            dotted: b.dotted,
             fill: b.fill,
         })
     };
@@ -244,6 +283,9 @@ pub fn export_layout(s: &Schedule, layout: &StripLayout) -> Result<Vec<u8>, IoEr
         rows: export_rows(s, &layout.rows),
         show_conflicts: layout.show_conflicts,
         show_red_flags: layout.show_red_flags,
+        heights: layout.heights.clone(),
+        lines: layout.lines,
+        dotted: layout.dotted,
         day_break: bar(&layout.bars.day_break),
         shoot_day: bar(&layout.bars.shoot_day),
         banner: bar(&layout.bars.banner),
@@ -272,6 +314,9 @@ pub fn import_layout(s: &Schedule, bytes: &[u8], id: LayoutId) -> Result<Importe
     let mut bar = |b: &Option<PortableBar>| {
         b.as_ref().map(|b| BarDesign {
             rows: import_rows(s, &b.rows, &mut missing),
+            heights: b.heights.iter().take(MAX_ROWS).copied().collect(),
+            lines: b.lines,
+            dotted: b.dotted,
             fill: b.fill,
         })
     };
@@ -288,6 +333,9 @@ pub fn import_layout(s: &Schedule, bytes: &[u8], id: LayoutId) -> Result<Importe
             rows,
             show_conflicts: file.show_conflicts,
             show_red_flags: file.show_red_flags,
+            heights: file.heights.into_iter().take(MAX_ROWS).collect(),
+            lines: file.lines,
+            dotted: file.dotted,
             bars,
         },
         missing,
@@ -391,8 +439,13 @@ mod tests {
         };
         layout.bars.unit_banner = Some(BarDesign {
             rows: vec![vec![Cell::new(FieldKind::ElementQuantity(cast), 5)]],
+            heights: vec![30],
+            lines: Lines::Horizontal,
+            dotted: true,
             fill: Some([9, 8, 7]),
         });
+        layout.lines = Lines::Vertical;
+        layout.heights = vec![0, 40];
         let bytes = export_layout(h.schedule(), &layout).unwrap();
         let id = h.schedule_mut_for_ids().new_layout_id();
         let imported = import_layout(h.schedule(), &bytes, id).unwrap();

@@ -7,7 +7,7 @@ use jiff::civil::Date;
 
 use crate::board::{Banner, Board, DayBreak, DoodRule, Event, Item, SubBoard, SubBoardSettings};
 use crate::command::{Command, CommandError};
-use crate::design::{ColorRule, MAX_ROWS, StripLayout};
+use crate::design::{ColorRule, StripLayout};
 use crate::ids::{
     BannerId, BoardId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId, RedFlagTypeId,
     SubBoardId,
@@ -181,7 +181,7 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 fn check_layout(l: &StripLayout) -> Result<(), CommandError> {
-    if l.rows.len() > MAX_ROWS {
+    if !l.is_valid() {
         return Err(CommandError::InvalidBoard);
     }
     Ok(())
