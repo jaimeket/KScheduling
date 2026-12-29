@@ -7,7 +7,7 @@ default-members = ["crates/*", "apps/*"]
 version = "1.0.0-rc.1"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.89"
 authors = ["Ketcom"]
 
 [workspace.dependencies]

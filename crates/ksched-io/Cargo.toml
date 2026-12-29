@@ -8,6 +8,7 @@ publish = false
 description = "KScheduling file formats: .ksched / .kstemplate (ZIP of JSON), atomic save, backups."
 
 [dependencies]
+jiff.workspace = true
 ksched-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

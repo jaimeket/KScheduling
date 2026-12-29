@@ -100,3 +100,15 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Keyboard | Board: arrows, Home, End and Page keys move the selection (Shift extends), Enter opens a strip, Esc clears. Cmd/Ctrl+1 to 6 switch tabs. Icon-only buttons have accessible names. | by design |
 | Performance | Measured on a 600-scene feature and a 10 x 60 series: every screen under 6 ms a frame, a 600-page PDF in 140 ms, in a debug build (`crates/ksched-testkit/tests/perf.rs`, `apps/kscheduling/tests/perf_ui.rs`). | measured |
 | Command line | `ksched-cli validate`, `import` (scripts, optionally from a template) and `report` (PDF or Excel). | by design |
+
+## M9: Safety net
+
+| Area | Choice | Status |
+|---|---|---|
+| Recovery copy | Written on a background thread after a 1 s pause, 5 s at most, to `Recovery/`. A lock file held by each running app tells a live copy from an abandoned one. Removed on save, on undo back to the saved state, when another schedule is opened, and on a normal quit. Text still being typed in a field is not covered until the field is left. | by design |
+| If the system closes the app with unsaved changes | The copy stays and is offered at the next start. | by design |
+| Restore | Opens with its original file if that folder still exists, marked unsaved. The abandoned copy is deleted only after the new one is on disk. | by design |
+| Backups | Made on save: the file about to be replaced, then the result. Skipped when identical to the newest. A failed backup is reported and does not stop the save. Kept: newest 10, then hourly for a day, daily for 30 days, weekly after that with no end. | by design |
+| Automatic saving to the user's file | Off by default. Backed up before the first write and at most every 10 minutes. | by design |
+| Unsaved-changes question | Also asked before the sample, a template, a recent file, a backup or recovered work replaces the open schedule. | by design |
+| Drop minimum | *Midnight Express* showed that our default (Cast Members: drops on, minimum 0 days) turns a one-day gap into `SWD PWF` as soon as holds are allowed. The manual gives no default. To be settled in M11. | unverified |

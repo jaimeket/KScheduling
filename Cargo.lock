@@ -2423,6 +2423,7 @@ dependencies = [
  "blake3",
  "dirs",
  "image",
+ "jiff",
  "ksched-core",
  "roxmltree 0.21.1",
  "serde",
@@ -2637,6 +2638,7 @@ dependencies = [
  "ksched-testkit",
  "ksched-ui",
  "rfd",
+ "tempfile",
  "tracing-subscriber",
 ]
 

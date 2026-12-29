@@ -1,73 +1,118 @@
-# KScheduling: Implementation Plan (`plan.md`)
+# KScheduling: Implementation Plan, phase 2 (`plan.md`)
 
-Step 2 of `idea.md`. It turns the research in [program.md](program.md) into a build order: tools, architecture, milestones, and testing. Feature names and priorities (P0/P1/P2) refer to `program.md` §3. Decisions already made (program.md §9) are treated as fixed:
+Phase 1 (milestones M0 to M8) is built: a working app with boards, breakdown, calendar, DOOD, red
+flags, reports, PDF/Excel export and a macOS package. This plan covers **phase 2: making it
+professional**. It has three goals:
 
-- Rust, **MIT** license, open source.
-- GUI, colors and logos follow **KDCP** (`../KDCP`).
-- Keep **MMS terminology and shortcuts**.
-- **English first**, with all text in [locales/en.toml](locales/en.toml).
-- **No multi-user editing.**
-- **`.mmsx` import is a future feature** (no sample files yet), so we use our own open file format.
+1. **Work and look like MMS**, so an assistant director who knows MMS can sit down and use it.
+2. **Close the feature gaps** against MMS 10.16, the current version.
+3. **Be safe to run a real production on**: autosave, backups, templates, printing, signed releases.
+
+The phase 1 plan is in git history (`git show 25dc8ed:plan.md`). Section numbers §2.3, §3.2 to §3.8
+and §5.2 keep their meaning, because code comments cite them.
+
+Decisions that stay fixed: Rust, MIT, our own open file format, MMS terminology and shortcuts,
+English first with all text in `locales/`, single user (no multi-user editing), and no EP code, artwork,
+text or logos.
+
+---
+
+## 0. Starting point
+
+### 0.1 What the reference material is worth
+
+| Source | What it is | How far to trust it |
+|---|---|---|
+| Official MMS manual (`utils/mms-docs/`, 10.15a; live site, 10.16) | EP's own documentation | **Authoritative.** Wins every disagreement. |
+| `_guides etc/UI/` | Five small screenshots: Board, Breakdown, Calendar, DOOD, and MMS 6 | Authoritative for layout. Too small to read exact sizes or colours. |
+| `_guides etc/01_Guides`, `MMS27_Master_Engineering_Edition` | Unofficial, generated study notes | Good for workflow, colour conventions and media types. Wrong in places (§0.2). |
+| `04_mms_engine_simulator.py` | An unofficial model of the DOOD and conflicts | Useful as a second opinion. Not real MMS output. |
+| *Midnight Express* samples (`.sex`, CSV, JSON, PDF, XLSX) | One six-scene invented film in several formats | Good fixture: the inputs and expected totals agree with each other (12 2/8 pages, 3 days). |
+| `Midnight_Express_Schedule.mmsx` and `.sex` (comparison bundle) | From the same study kit | **Not evidence of the real formats.** The `.mmsx` claims to be made by MMS 10.16.13 but holds only a 5 KB invented-looking JSON, with no layouts, calendar settings or reports. EP's own demo file is not a ZIP at all, so this one is invented. Do not build an importer on it. |
+| `Wonderful-Life-Demo-V7.mmsx` | EP's official demo schedule | **Genuine, but not readable by us.** It starts with the signature `MMS2`; the rest is indistinguishable from random data, matches no common compression, and is almost certainly encrypted. Opened in MMS, it is our best reference schedule (§5.3). |
+| `sample-01.fdx` | A real Final Draft document, one scene | **Trustworthy.** It imports correctly today and confirms that `Length="2/8"` means pages and eighths. It has no scene number, tags or revisions, so those stay untested. |
+| MMS 10.16.13, in `/Applications` | The real program | The best way to settle open questions, by using it (§5.3). |
+
+### 0.2 Where the guides and the manual disagree
+
+| Topic | Guides say | Manual says | We do |
+|---|---|---|---|
+| Cmd/Ctrl+B | Inserts a Day Break | Inserts a **Banner** | Banner (already correct) |
+| Shift+Cmd/Ctrl+B | Banner in one guide, Unit Banner in another | **Unit Banner** (10.16) | Unit Banner |
+| Day Break shortcut | Cmd/Ctrl+B | None documented | Button, arrow menu and right-click. No invented shortcut. |
+| Where a drop goes | The single *longest* gap | The *first available slot* | **First qualifying gap.** Today we drop every qualifying gap, so this changes (§3.4). |
+| Drop days | `D` in every cell of the gap | `WD` / `SWD` on the last work day, gap not tallied | Manual (already correct) |
+| `/` holiday before start or after finish | Shown on every row | Not shown | Manual (already correct) |
+| TR, FT, R totals | Separate from Worked | Added to **Worked** | Manual (already correct). Total = Worked + Held. |
+| Element on both units | Any element conflicts | From 10.16, Int/Ext, Day/Night, Script Day, Unit, Sequence and Episode never raise conflicts. Set and Location do. | Manual, once header fields are elements (§3.2) |
+
+### 0.3 What the app lacks today
+
+Checked in the code. All 251 existing tests pass, so this is missing scope, not breakage.
+
+| Area | Gap |
+|---|---|
+| **Data safety** | No autosave, no backups, no crash recovery. Phase 1 planned them, but they were never built. |
+| **App basics** | Templates work only from the command line. No Home screen, recent files, second open schedule, Help or shortcut list. |
+| **Look** | One dark theme with faint field borders (1.3:1). Several screens hard-code colours. MMS has denser toolbars, flat tables and the same controls in the same place on every screen. |
+| **Navigation** | Red Flags is a dialog, not a tab. Split screen has no swap or collapse button. |
+| **Model** | No element **quantities** (35 passengers). No "Use in Daily Qty". Location, Unit, Episode, Script Day and Sequence are plain text, so they have no DOOD, images, links or red flags. No Omitted status. |
+| **Board** | No Unit Banners. Shoot strips cannot be copied. No designer for Day Break, Shoot Day or Banner. No cell merging, line styles, dragged borders or bold/italic. No daily element counts. |
+| **Calendar** | No strip designer and no filter by category or element. |
+| **Script import** | No script revisions. `.sex` accepts only XML, so the sample is refused ("not an XML file"). Final Draft tags are ignored. |
+| **Reports** | No header layouts, cover page or footer designer, no element filter, no multi-unit merge by date, no saved custom reports in the schedule, no print dialog. |
 
 ---
 
 ## 1. Guiding principles
 
-1. **Model first, UI second.** The scheduling logic (strips, days, DOOD, conflicts) is a pure Rust library with no UI dependency. It is testable in milliseconds and usable from a CLI.
-2. **Derived data is never edited.** Shooting days, dates, DOOD, conflicts and totals are computed from the document. The UI only changes the document through **commands**.
-3. **Every change is a command.** This gives undo/redo for free from day one. Retrofitting it later is very expensive.
-4. **Bottom-up, always runnable.** Each milestone ends with something a person can open and use. No long stretches without a working app.
-5. **One layout engine for screen and print.** The strip designer drives the Board on screen and the reports on paper. Build it once.
-6. **Match MMS behaviour, not MMS code or assets.** We work from the observed behaviour documented in `program.md`. We copy no EP text, artwork or file formats we have not been given the right to read.
-7. **Reuse KDCP.** Same workspace conventions, same `Tokens` theme structure, same brand pipeline, so the two apps feel like one family.
+1. **Model first, UI second.** Scheduling logic stays in pure crates with no UI dependency.
+2. **Derived data is never edited.** Days, dates, DOOD, conflicts and totals are computed.
+3. **Every change is a command**, so everything can be undone.
+4. **Always runnable.** Each milestone ends in an app someone can use.
+5. **One layout engine** for the Board, its designers and the reports.
+6. **Same workflow, own identity.** Match MMS's layout, terms and behaviour. Use our own icon, wording
+   and drawn icons, and **Ketcom yellow, never MMS's blue**.
+7. **The manual decides.** Anything it leaves open is recorded in `docs/behaviour-notes.md`.
+8. **Never lose work.** A crash costs the user seconds, and opening an older file never damages it.
 
 ---
 
 ## 2. Tools and dependencies
 
-### 2.1 Toolchain (same as KDCP)
+### 2.1 Toolchain
 
-| Item | Choice |
-|---|---|
-| Language | Rust stable, edition 2024, `rust-version = "1.88"`, `rust-toolchain.toml` with `rustfmt` and `clippy` |
-| Workspace | Cargo workspace, `resolver = "3"`, crates under `crates/`, binaries under `apps/`, plus an `xtask` crate |
-| License | MIT, `LICENSE` file, `license = "MIT"` in every crate |
-| CI | GitHub Actions: `fmt --check`, `clippy -D warnings`, `test`, build on macOS, Windows and Linux |
-| Lint policy | `#![forbid(unsafe_code)]` in all crates except where a dependency needs it (none planned) |
+Unchanged: Rust stable (edition 2024), Cargo workspace, `xtask`, CI on three systems.
 
-### 2.2 Dependencies (versions pinned to what KDCP already uses where it overlaps)
+### 2.2 New dependencies
 
-| Purpose | Crate | Notes |
+| Purpose | Candidate | Notes |
 |---|---|---|
-| GUI | `egui` + `eframe` (0.36) | Same as KDCP, with `persistence` for window state |
-| UI tests | `egui_kittest` (snapshot) | Same as KDCP |
-| SVG / brand art | `resvg`, `tiny-skia`, `usvg` | Same as KDCP's `brand.rs` |
-| Serialization | `serde`, `serde_json` | Document format |
-| Errors / logging | `thiserror`, `anyhow`, `tracing`, `tracing-subscriber` | As KDCP |
-| IDs | `uuid` (v4) or a small integer-ID newtype | See §3.2 |
-| Dates | `jiff` | Time zones are not needed. Civil dates and weekday math are. |
-| Container | `zip` (deflate) | `.ksched` = ZIP of JSON and images (§3.3) |
-| Images | `image` (png, jpeg) | Element and scene images |
-| Hashing | `blake3` | Content-addressed images, backup dedupe |
-| File dialogs | `rfd` | Open/save |
-| Directories | `dirs` | Locale folder, backups, preferences |
-| XML | `quick-xml` | Final Draft `.fdx` import |
-| i18n | `toml` + a small in-house loader (§3.6) | Reads `locales/*.toml` |
-| PDF | candidates: `krilla`, `pdf-writer`, `printpdf` | Decide in the M7 spike (§6) |
-| Excel | `rust_xlsxwriter` | Report export |
-| Text shaping | egui's built-in plus `ab_glyph` (as KDCP) | PDF font embedding needs a bundled font with a permissive license |
-| Property tests | `proptest` | DOOD, day-break, undo |
-| Snapshot tests | `insta` (+ `egui_kittest`) | Reports and UI |
+| Native macOS menu bar | `muda` | Spike in M10. Fallback: the in-window menu we have. |
+| Mac Roman text in `.sex` | `encoding_rs` | |
+| Print dialog | Decide in M15 | Today "Print" opens the PDF in the default viewer. |
 
-All dependencies must have MIT, Apache-2.0 or similarly permissive licenses. A `cargo-deny` check in CI enforces this.
+Licences stay MIT, Apache-2.0 or similar, checked by `cargo-deny`.
 
 ### 2.3 Assets
 
-- **Brand (decided):** two separate identities, kept in `assets/brand/`, exactly as in KDCP.
-  - **KScheduling app icon:** `kscheduling-icon.svg` (supplied by the owner, from `img/icono.svg`). It is the app's identity everywhere: Dock/taskbar and window icon, packaged app icon, header bar (as a tinted mark, derived from the same artwork and tinted with the accent so it is never black on black) and empty states. `cargo xtask icons` generates the icon set (256 px window icon on the Apple icon grid) and the cropped mark.
-  - **Ketcom logo:** `logo.svg` and `logo-simple.svg` (copied from KDCP, `color.md` alongside). Shown **only in the About page** (and credits), never as the app icon.
-- **Fonts:** one UI font and one print font, both with licenses that allow bundling (e.g. an OFL typeface). Needed for consistent PDF output.
-- **Attribution:** `ATTRIBUTION.md`, carrying forward KDCP's FilmCraft credit wherever its layout code is reused.
+- App icon and Ketcom logo are used as before.
+- **New:** a small set of our own toolbar icons (SVG, one weight, 16 and 20 px), tinted by the theme.
+- Fonts unchanged (Inter, JetBrains Mono, Liberation Sans for print).
+
+### 2.4 Repository hygiene
+
+**EP's application (124 files) and its coursebook PDF are committed to this repository**, in
+`utils/course/`. The repository is private, which limits the exposure, but it must be clean before it
+is ever shared or made public. `_guides etc/` is not committed yet and contains MMS screenshots.
+
+1. **Done:** MMS moved out of the repository, to `/Applications`.
+2. **Done:** `utils/course/` and `_guides etc/` are in `.gitignore`, and `utils/course/` is no longer
+   tracked (staged, takes effect with the next commit).
+3. The files stay in git history. Removing them means rewriting history and force-pushing. This is
+   **not scheduled**. It is required before the repository goes public (§7).
+
+We use MMS as any user would. We do not unpack or decompile it, or copy its resources.
 
 ---
 
@@ -75,240 +120,274 @@ All dependencies must have MIT, Apache-2.0 or similarly permissive licenses. A `
 
 ### 3.1 Workspace layout
 
-```
-KScheduling/
-├── Cargo.toml  rust-toolchain.toml  rustfmt.toml  LICENSE  ATTRIBUTION.md
-├── program.md  plan.md  idea.md
-├── locales/                  en.toml  (+ any user translations)
-├── assets/brand/             logos, icon, color.md, generated/
-├── apps/
-│   ├── kscheduling/          the GUI binary
-│   └── ksched-cli/           headless: import, report, validate (P1)
-├── crates/
-│   ├── ksched-core/          document model, IDs, commands, undo/redo. NO UI.
-│   ├── ksched-engine/        derived data: days, dates, DOOD, conflicts, totals
-│   ├── ksched-io/            file format, templates, .fdx/.sex import, backups
-│   ├── ksched-i18n/          locale loading, key lookup, fallback, plurals
-│   ├── ksched-layout/        strip/report layout model + rendering to a draw list
-│   ├── ksched-report/        report definitions, PDF and Excel back-ends
-│   ├── ksched-ui/            Tokens, theme, brand, shared widgets
-│   ├── ksched-screen-breakdown/   Breakdown screen
-│   ├── ksched-screen-board/       Board + strip designer
-│   ├── ksched-screen-calendar/    Calendar
-│   ├── ksched-screen-dood/        DOOD
-│   ├── ksched-screen-elements/    Elements manager
-│   ├── ksched-screen-reports/     Reports tab
-│   └── ksched-testkit/       fixtures, sample schedules, assertions
-├── testdata/                 sample scripts (.fdx), golden reports, DOOD cases
-└── xtask/                    icons, i18n key check, release packaging
-```
+The crates stay as they are. One is added: `ksched-screen-home`. `ksched-ui` grows the shared
+toolbar, table, field and dialog widgets that every screen uses. `ksched-screen-flags` becomes a full
+screen.
 
-Dependency direction (no cycles, UI is a leaf):
+### 3.2 Document model (`ksched-core`), format version 2
 
-```
-ksched-core ◄── ksched-engine ◄── ksched-layout ◄── ksched-report
-     ▲                ▲                 ▲                ▲
-     └── ksched-io    └────────── screens ──────────── apps/kscheduling
-                          ksched-ui, ksched-i18n used by all screens
-```
-
-### 3.2 Document model (`ksched-core`)
-
-Implements `program.md` §2. Key choices:
-
-- **Arena/ID model.** Each entity type has a typed ID (`SheetId`, `ElementId`, `CategoryId`, `BoardId`, `SubBoardId`, `BannerId`, `DayBreakId`, `EventId`, `RedFlagId`). Entities live in maps (`IndexMap` or sorted `Vec` + index) owned by the `Schedule`. Sheets reference elements by ID, never by name. This makes merge, rename, move-to-category and find & replace safe.
-- **Sheet is the source of truth**; a Sub-Board holds an **ordered list of items**: `Strip(SheetId) | Banner(BannerId) | DayBreak(DayBreakId)`. This mirrors MMS, where banners and day breaks are movable like strips and the Boneyard is just a Sub-Board with a flag.
-- **Header categories are elements.** Set, Location, Unit, Episode, Script Day, Sequence, I/E and TOD are stored as built-in categories whose elements carry counts, images, DOOD rows and red flags, as in MMS.
-- **Value types** with validation: `PageCount` (whole pages + eighths, rolls over past 8), `ClockTime` (HH:MM for Shoot Time, Sunrise 00–11, Sunset 12–23), `ScreenTime` (MM:SS), `BoardId` (number or alphanumeric, lockable). Unlike MMS, Shoot Time and Screen Time are **validated**.
-- **Schema versioning:** every file carries `format_version`. Migrations live in `ksched-io`.
+| Change | Detail |
+|---|---|
+| **Header fields become elements** | Set, Location, I/E, Time of Day, Unit, Script Day, Sequence and Episode become built-in header categories. Each sheet holds at most one element of each. This unlocks their DOOD rows, page and day counts, images, links and red flags. |
+| **Assignments replace the plain element list** | `Assignment { element, quantity: Option<u32>, in_daily_qty: bool }`, with `in_daily_qty` on by default. |
+| **Sheet status** | `Active` or `Omitted`. An omitted sheet keeps its number, goes to the Boneyard and counts for nothing. |
+| **Script revision** | Colour and date on the schedule, and the last revision that changed each sheet. |
+| **Unit Banner** | New `Item::UnitBanner`, naming a Unit element. |
+| **Banner style** | Font style, size, alignment and colour, beside the existing text, size and duration. |
+| **Layouts hold five designs** | Strip, Day Break, Shoot Day, Banner, Unit Banner. Plus cell merging, bold/italic, vertical alignment, borders, line mode and style, scale-to-content, font colour. |
+| **Saved reports and header layouts** | Stored in the schedule and carried by templates. |
+| **Labels** | Shoot Day label and DOOD letter codes can be renamed per schedule. |
+| **Category colour, order and element sort** | The colour is the bar on each Breakdown panel. |
 
 ### 3.3 File format (`ksched-io`)
 
-Our own open format, so it can be documented and diffed:
-
-- `.ksched` = ZIP containing `schedule.json` (the model), `images/<blake3>.<ext>` (content-addressed), and `meta.json` (format version, app version, created/saved times).
-- Pretty-printed, stable key order, so files diff cleanly in Git.
-- Templates `.kstemplate` use the same container with scenes, strips, boards, locations, sets, episodes and red flags cleared, and categories, designs and colors kept (matches `program.md` §3.1).
-- Layout files: `.kslayout` (board) and `.ksreport` (report), as JSON.
-- **Pluggable readers.** A `Format` trait (`detect`, `read`, `write`) so that future readers slot in without touching the core:
-  - `.fdx` (P0), `.sex` (P1)
-  - `.mmsx` (**future**, blocked on sample files)
-  - `.msd` (P2), `.mbl` export (P2)
-- **Autosave and backups:** write to a temp file and rename atomically. Keep N versioned local backups under the user data folder (our replacement for EP Cloud Backup).
+- `.ksched` moves to `format_version: 2`. Version 1 files migrate when opened. The first save over a
+  version 1 file keeps a copy of the original beside it.
+- Migration turns each distinct Location, Unit, and so on into one element, matched ignoring case.
+- **Autosave:** a recovery file written shortly after changes stop, outside the user's document. On the
+  next launch after a crash, the app offers to restore it. Writing over the user's own file
+  automatically is a separate preference, as in MMS.
+- **Backups:** dated copies in the user data folder, thinned with age, with a "Restore a backup" list.
 
 ### 3.4 Engine (`ksched-engine`)
 
-Pure functions of `&Schedule` (plus a cache). Outputs:
-
-| Output | Depends on |
+| Change | Detail |
 |---|---|
-| **Shoot calendar** per Sub-Board: day number and date for each Day Break | Start date, working week, off days, holidays, day break order |
-| **Day totals**: pages, estimated time, screen time, element quantities, earliest sunrise, latest sunset | Strips between day breaks |
-| **Auto day-break** proposals (by page eighths, shoot time or screen time) | Strip order, limits. Returns a *proposal* so the UI can preview it before replacing breaks. |
-| **DOOD grid** per Sub-Board and category | Shoot calendar, element rules (hold, drop/pickup), events, holidays |
-| **Conflicts** (same active element, same day, 2+ Sub-Boards of a Board) | Shoot calendars of all Sub-Boards in a Board |
-| **Red-flag hits** (flagged element scheduled on a flagged date) | Red flags, shoot calendar |
-| **Linked-element expansion** | Link graph, episode scoping, retroactive flag |
-| **Daily quantity** (Daily and Full) | Category flags, element quantities |
+| **Drop rule** | One drop per element, in the first qualifying gap. The rule is an engine parameter (`First`, `Longest`, `Every`) so that a check against real MMS is a one-line change. Not shown to users. |
+| **Unit segments** | A Unit Banner totals the strips below it, down to the next Unit Banner or Day Break. Day Breaks still total the whole day. |
+| **Daily quantity** | Day totals add quantities where "Use in Daily Qty" is on for the category and the assignment. A `*` marks a total that leaves something out. A separate *Full* quantity counts everything. |
+| **Conflicts** | Header categories follow the 10.16 rule in §0.2. |
+| **Omitted sheets** | Excluded from days, totals, DOOD and conflicts. |
+| **DOOD for header categories** | Set, Location, Unit and Episode rows, plus a Total column. |
 
-Incremental recompute: cache keyed by Sub-Board, invalidated by the commands that touch it. Start simple (recompute on change) and optimise only when a profile shows a problem. A 600-scene film should recompute in milliseconds.
+A full recompute is already fast enough (every screen draws in under 6 ms on a 600-scene film), so the
+incremental index the guides describe is not planned.
 
-### 3.5 Commands and undo (`ksched-core`)
+### 3.5 Commands and undo
 
-- `Command` trait: `apply(&mut Schedule) -> Inverse` where the inverse is itself a command (or a stored delta). Compound commands group multi-step actions (e.g. auto day-break = remove all + insert N).
-- A `History` with undo/redo stacks, and a "dirty" marker for save.
-- Every UI action goes through `Schedule::execute(cmd)`. Direct mutation from the UI is not allowed (enforced by visibility: model fields are `pub(crate)`, reads go through accessors).
-- **Property test:** for any random command sequence, applying then undoing everything returns the original document.
+Unchanged. New commands cover quantities, status, unit banners, saved reports, and revision import as
+one undo step.
 
-### 3.6 Internationalisation (`ksched-i18n`)
+### 3.6 Internationalisation
 
-Implements the decision to keep all text in editable files.
+Unchanged. All new text goes to `locales/en.toml`, with Spanish kept complete.
 
-- `locales/en.toml` is embedded in the binary (`include_str!`) as the guaranteed fallback. Other `.toml` files are discovered at runtime from `<user data dir>/KScheduling/locales/` and the app folder.
-- API: `t!("board.boneyard")`, `t!("files.import_done", count = 3)`. Keys are dotted paths (`table.key`). Named placeholders use `{name}`. Plurals pick `key_one` / `key_other` (extensible with `_zero/_few/_many`).
-- **A missing key falls back to English and logs once.** A missing English key is a build error.
-- Language picker in Preferences, with a **"Reload translations"** button so edits show without restarting, and a **"Show keys"** debug mode.
-- **`cargo xtask i18n-check`** (runs in CI):
-  - every `t!("…")` key used in the code exists in `en.toml`,
-  - no hard-coded user-facing literal in UI crates (lint),
-  - every locale's placeholders match English,
-  - reports unused and untranslated keys.
-- Strip colors, shortcuts and file extensions are *not* translated. Shortcuts stay as in MMS and are displayed with platform symbols.
+### 3.7 Layout and rendering
 
-### 3.7 Layout and rendering (`ksched-layout`, `ksched-report`)
+The draw list gains merged cells, borders, dotted lines, vertical alignment, bold/italic and wrapped
+cells. The Board switches to the same draw list as the reports, so **what is designed on screen is what
+prints**.
 
-- **Cell-grid model:** a layout is up to four rows × N columns of cells. Each cell holds a field (Scene #, Set, Element(category), ID List(category), Custom Text, …), alignment, font size and merge flags (vertical or horizontal, never both).
-- The model renders to a **draw list** (rectangles, text runs, lines, images) with absolute positions in points. Three back-ends consume it:
-  1. egui (Board and preview),
-  2. PDF,
-  3. a test back-end (text dump) for snapshot tests.
-- Shared **layout library**: Board layouts and the One-line Schedule report read and write the same set, as in MMS.
-- Report definitions (`program.md` §3.10) are data (`ReportDef`: type, board/sub-board, date range, filters, layout, header layout) and a `build(&Schedule, &ReportDef) -> Document` function. Excel export walks the same intermediate document.
+### 3.8 User interface
 
-### 3.8 UI (`ksched-ui` and screens)
+#### Themes (Preferences > Appearance)
 
-- **`Tokens`** copied from KDCP's structure with KDCP's palette (yellow `#EFC041`, black `#1A171B`, white; extras in `program.md` §7). Dark theme only for the app. A separate **print theme** (white paper, black text) for reports.
-- **Strip colors are data, not theme.** Defaults are a conventional palette (day/night × int/ext) editable by the user and stored with the schedule and templates. A contrast helper warns when a strip color is unreadable on the dark board.
-- **Screens** are separate crates implementing a small `Screen` trait (`ui(&mut self, ctx, &mut AppState)`), as KDCP's `Mode`. The app shell owns the tab bar (Breakdown, Board, Calendar, DOOD, Elements, Reports), the Board/Sub-Board selector, the global Conflicts & Red Flags flyout, and the split-screen host.
-- **Virtualised board:** only visible strips are laid out, so thousands of strips scroll smoothly.
-- **Keyboard first:** shortcuts exactly as MMS (Ctrl/Cmd+B banner, X/C/V, Delete/Backspace, N/O/S, Enter in Quick Add), kept in one table (`shortcuts.rs`) so they are testable and displayable in menus.
+Both themes use the **MMS arrangement** and **Ketcom yellow**. Neither uses blue for the interface.
+
+| Theme | Look |
+|---|---|
+| **Dark** (default, for everyone) | Black bars and panels with yellow accents, as today, rearranged like MMS. Field borders become clearly visible. |
+| **Light Grey** (option) | Light grey work area, near-black text, strong borders. Black title and tab bars keep the brand. |
+
+"Grey but clearer" is read here as *lighter and easier to read*. Theme changes apply immediately. The
+same section has **interface size** (90 to 150%) and **density** (Compact or Comfortable).
+
+| Token | Dark | Light Grey |
+|---|---|---|
+| Title bar / tab bar | `#1A171B` / `#1A171B` | `#1A171B` / `#2A262B` |
+| Work area / header band | `#1A171B` / `#1E1B1F` | `#F4F4F5` / `#DCDDDF` |
+| Field border | `#7A757B` (was `#2E2A2F`) | `#70757C` |
+| Text / secondary text | `#D1D1D1` / `#B0B0B0` | `#111214` / `#3C4046` |
+| Selected row | `#3A321C` | `#EAD9A6` |
+| **Yellow fill** (main buttons, tab underline), black text | `#EFC041` | `#EFC041`, with a `#7A5800` edge on buttons |
+| **Yellow as text, links, icons, focus** | `#EFC041` | **`#6B4D00`** (darker) |
+| Conflict and warning | `#F08A3B` (more orange, so it is not mistaken for the accent) | `#744400` |
+
+**Why two yellows.** Brand yellow is excellent on black (10.4:1) but nearly invisible on light grey
+(1.6:1). So bright yellow is only ever a *fill* with black text in the grey theme, and anything
+yellow that must be read or seen as a line uses the darker one (at least 5.6:1). `Tokens` therefore
+gets separate `accent_fill` and `accent_ink` colours.
+
+**Yellow against strips.** EXT DAY strips are yellow too, so a yellow outline would vanish on them
+(1.2:1). The selected strip gets a **double outline, yellow outside and black inside**, plus the
+margin arrow. That stays visible on every strip colour, including black day strips.
+
+Blue stays in one place: INT NIGHT strips. That is the film industry's colour code, and users can
+change it.
+
+The contrast test in `theme.rs` runs on both themes. Hard-coded colours in the Board, Calendar, DOOD,
+Find, Flags and Images screens move into `Tokens`. Report previews stay white, because they are paper.
+
+#### Window
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ [mark] KScheduling   Night Train ▾  ● edited           ⚑ 3  ▲ 1 │ ↶ ↷ │ ⚙ │ title bar
+├────────────────────────────────────────────────────────────────────────────┤
+│ BREAKDOWN  BOARD  CALENDAR  DOOD  ELEMENTS  RED FLAGS  REPORTS          ☰  │ tabs, split menu
+├────────────────────────────────────────────────────────────────────────────┤
+│ BOARD: Stripboard ▾    SUB-BOARD: 1st Unit ▾    LAYOUT: Standard ▾         │ same place on
+│ START 12 Oct ▾  VIEW ▾  OFF DAYS  MOVE TO ▾  MERGE  SORT ▾  ✂ 🗑 🔍 ⊕🔍    │ every screen
+│                                    ⭳ ⎙  [NEW BANNER ▾]  [NEW DAY BREAK ▾]  │
+├────────────────────────────────────────────────────────────────────────────┤
+│   screen                                                                   │
+├────────────────────────────────────────────────────────────────────────────┤
+│ 42 strips · 61 4/8 pages · 18 days · 3 selected (4 2/8 pages)              │ status bar
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+- The schedule name opens the **schedule switcher**. Flag and conflict counts are separate buttons.
+- The ☰ menu holds the split views. Every split has swap, collapse and a draggable divider.
+- The status bar comes from MMS 6, which showed page and day totals there.
+- Dialogs share one frame: title, content, and Cancel and Save & Close at bottom right.
+
+#### Screens
+
+| Screen | Target |
+|---|---|
+| **Breakdown** | Sheet arrows left, **New Sheet** right. Header band with labelled fields in rows. At its right, a block in the strip's colour with date and shoot day (double-click goes to the strip). Quick Add, Hide Empty and New Category in one row. Category panels flow in columns, each with a coloured bar, count, picker and numbered elements. |
+| **Board** | Full-width strips with thin cell lines and a resizable column ruler on top. Black Shoot Day and Day Break strips. A margin arrow and double outline mark the selection, and the strip keeps its colour. |
+| **Calendar** | Boards on the left rail, month grid with a black "Day N" bar and strips as small columns (scene, set, cast IDs). Actions, View, Start and Go To at the top right. |
+| **DOOD** | Frozen name and total columns (Worked, Held, Total). Weeks grouped, a row of shoot day numbers, solid cells for work days, lighter cells for holds, shaded off days. |
+| **Elements** | Categories left, table right, with checkboxes for bulk actions. Edit dialog with tabs: Details, DOOD, Links, Properties, Images, Days & Dates, Scenes, Red Flags. |
+| **Red Flags** | Element picker, calendar with multi-select, type and note, and a list with filter and export. |
+| **Reports** | Report list left (drag to reorder), page preview right, header layout and dates on top. |
+| **Home** | New, New from Template, Open, recent schedules, sample, recovered files. |
+
+#### Default strip colours
+
+| Strip | Colour |
+|---|---|
+| INT DAY / EXT DAY | White / yellow |
+| INT NIGHT / EXT NIGHT | Blue / green |
+| DAWN, DUSK, MORNING, EVENING, MAGIC HOUR | Pink to peach |
+| Banner / Unit Banner | Orange / teal |
+| Shoot Day, Day Break | Black, white text |
+| Omitted | Grey |
+
+They remain per-schedule data and never change with the theme. Existing schedules keep theirs.
+
+#### Shortcuts
+
+One table drives the shortcuts, the menus and a new **Help > Keyboard Shortcuts** window. Added to
+today's set: Shift+Cmd/Ctrl+B Unit Banner, Cmd/Ctrl+K Quick Add, Cmd/Ctrl+F Find, Cmd/Ctrl+P Print,
+Cmd/Ctrl+, Preferences, and Ctrl+Y for Redo on Windows.
 
 ---
 
 ## 4. Milestones
 
-Each milestone ends in a runnable, tested state. Sizes are relative (S ≈ days, M ≈ 1–2 weeks, L ≈ 3–5 weeks, for one full-time developer) and are estimates, to be revised after M1.
+Sizes are relative: S, M, L. Every milestone ends with green tests, updated docs and behaviour notes,
+and a build to try.
 
-### M0: Foundation (S)
+### M9: Safety net and clean repository (S): built, awaiting owner's try-out
 
-- Workspace, toolchain, CI, license, `cargo-deny`, lint rules.
-- `ksched-ui`: `Tokens` and theme ported from KDCP, brand pipeline (KScheduling icon and mark via `xtask icons`; Ketcom logo in About only).
-- `ksched-i18n` with `en.toml` embedded, `t!` macro and `xtask i18n-check`.
-- Empty app window with header bar with the KScheduling mark, tab bar, and About with the Ketcom logo. Snapshot test for the shell.
-- **Exit:** `cargo run` shows the branded shell with translated tab names. CI is green on three OSes.
+- Repository hygiene (§2.4).
+- Autosave recovery file, dated backups, restore list.
+- File menu: New from Template, Save as Template, Open Recent.
+- *Midnight Express* added to the tests as a fixture, rebuilt from the CSV/JSON.
+- **Done when:** killing the app mid-edit loses at most the last few seconds, and a test proves it.
 
-### M1: Core model, commands, file I/O (M)
+### M10: New look (L)
 
-- Entities and IDs, value types with validation (`PageCount`, `ClockTime`, `ScreenTime`, `BoardId`).
-- 24 built-in categories and built-in header categories; default Day/Night and Int/Ext elements with colors.
-- Command/undo framework with property tests.
-- `.ksched` read/write (ZIP + JSON), atomic save, autosave, local backups, `format_version`.
-- Templates (save as, new from).
-- `ksched-testkit` with a hand-built sample schedule.
-- **Exit:** a CLI test creates, edits, undoes, saves and reloads a schedule byte-for-byte.
+- `Tokens` for Dark and Light Grey, Appearance preferences, hard-coded colours removed.
+- New shell: title bar, seven tabs, shared Board/Sub-Board row, status bar, split menu.
+- Shared toolbar, table, field and dialog widgets, plus the icon set.
+- Screens rearranged to the targets above, using today's features.
+- `muda` menu bar spike. Shortcut table and Help window.
+- Screenshot tests of every screen in every theme.
+- **Done when:** the four modern screenshots in `_guides etc/UI` and ours place the same things in the
+  same places, no interface element is blue, and switching theme needs no restart. **Owner review before M11.**
 
-### M2: Script import and Breakdown (M)
+### M11: Model version 2 (L)
 
-- `.fdx` import (`quick-xml`): scene headings → sheets (I/E, Set, TOD, Scene #), speaking characters → Cast Members elements. New sheets go to the end of the Boneyard of every Board. Matching to existing elements by name (case-insensitive).
-- Breakdown screen:
-  - sheet header editor (all 17 fields, drag-reorder),
-  - category panels with Hide Empty and drag-reorder,
-  - **Quick Add** (type-ahead, "+ ADD", pick or create category),
-  - New/Duplicate/Merge/Delete sheet, previous/next/first/last.
-- Elements screen: add/edit/delete, merge, move to category, Board ID (auto, lock, renumber), per-category properties schema.
-- **Exit:** import a real screenplay and break down a few scenes by keyboard alone.
+- Everything in §3.2 and §3.3, with migration.
+- Engine changes from §3.4.
+- Choose the default minimum gap for a drop. Today it is 0 days, so a one-day gap becomes `SWD PWF`
+  once holds are on. The *Midnight Express* fixture records this.
+- Quantity and "Use in Daily Qty" in the Breakdown. Set, Location and the rest in Elements and DOOD.
+- **Done when:** phase 1 files open with no data lost, checked field by field in tests, and saved
+  schedules round-trip exactly.
 
-### M3: The Board (L)
+### M12: The Board (L)
 
-- Boards, Sub-Boards, Boneyard, board selector (add, rename, duplicate Board, delete, reorder).
-- Strips: select (single, multi), drag-drop with drop line, cut/copy/paste, Move To, Merge, Delete (cross-board warning), sort (up to 3 fields), Board Find.
-- Banners (Ctrl/Cmd+B, text, size standard/thin, duration) and Day Breaks (single and automatic with preview, remove all) with Shoot Day strips.
-- **Strip Designer v1:** field drag onto a grid, up to 4 rows, column resize, alignment, font size, lines, cell merging, strip colors by I/E and TOD. Layout create/duplicate/delete.
-- Engine: day totals and the shoot calendar (start date, working week).
-- Virtualised list, View menu (Total Strips, Banners, Shoot Day).
-- **Exit:** schedule a feature-length script into shoot days on screen, with correct day totals.
+- **Unit Banners** with segment totals.
+- Banner styling and in-place editing. Insert above or below for banners and day breaks.
+- Copy and paste of shoot strips. A pasted strip gets its own new sheet.
+- Split a scene into parts, dividing its pages. Mark as Omitted.
+- Move To > Top or Bottom, bulk day-break menu, element counts on day strips.
+- **Strip Designer v2:** five strip types, up to four rows, drag from a field list, merged cells, lines,
+  dragged borders, font styles and colours, live preview.
+- Print All and Print Selected from the Board.
+- **Done when:** the layouts in the Board screenshot and the MMS 6 screenshot can both be rebuilt in the
+  designer, and the PDF matches the screen.
 
-### M4: Calendar and DOOD (M–L)
+### M13: Calendar, DOOD, Elements, Red Flags (M)
 
-- Calendar tab: start date, working week, off days, holidays, month navigation, Today, Go-to-Date, drag strips onto dates (split view), calendar strip designer, estimated time per day.
-- Events (all six types) with date ranges, colors and elements.
-- DOOD engine with the full rule table from `program.md` §3.7 and its UI (vertical and horizontal view, sorting by up to four rules, hold and drop/pickup dialogs, category defaults).
-- **This milestone has the highest logic risk.** Build the rule engine test-first from a table of cases (§5.2).
-- **Exit:** DOOD for Cast Members matches hand-worked examples for every code (W, SW, WF, SWF, H, WD, PW, TR, FT, R, `/`, M).
+- Calendar: strip designer, category and element filter, drag strips between days, drag events,
+  scenes and pages per day, separate toggles for flags, clashes and conflicts.
+- DOOD: header categories, Total column, custom letter codes, rule editing in the grid.
+- Elements: tabbed dialog, custom sort, bulk lock, merge and move, duplicate category, image notes and
+  a chosen report image, events created from an element.
+- Red Flags tab with multi-date selection, filter and PDF export.
+- Find: page-count and screen-time ranges, scene and comment fields, a preview before replacing.
 
-### M5: Reports and printing (L)
+### M14: Scripts and revisions (M)
 
-- Spike first: choose the PDF library and font embedding (a week at most).
-- `ReportDef` and the draw-list pipeline. Reports in priority order:
-  1. One-line Schedule,
-  2. Shooting Schedule,
-  3. DOOD Report and DOOD Summary,
-  4. Daily Category Total,
-  5. Breakdown Report (by strip, by day),
-  6. Calendar Report,
-  7. Element List and Element Detail.
-- Header layouts from Production Info, line and font settings, date range, Sub-Board selection, page-break modes. PDF export and system print. Excel export for the reports that support it.
-- Board print and export (All / Selected).
-- **Exit:** a one-line schedule, shooting schedule and DOOD that a real AD would accept on paper.
+- **Import Revisions:** compare a new `.fdx` with the schedule by scene number, then show Added, Changed
+  and Removed scenes for the user to accept. Added scenes go to the Boneyard, changed scenes keep
+  their place on the Board, removed scenes become Omitted. One undo step.
+- Final Draft tags into categories, creating missing ones. Needs a tagged script (§7).
+- `.sex` as labelled text, as in the sample, in Mac Roman or UTF-8, keeping the XML reader. Marked
+  **unverified** until a real export is tested, or until MMS itself accepts the sample (§5.3).
+- CSV import with column matching, and CSV export of breakdown and DOOD.
+- Templates: Feature, Episodic, Commercial/Music Video, Vertical Series, Multi-Camera. Each sets
+  categories, layout, sort and day limits (pages, or shoot time for commercials).
 
-### M6: Multi-unit, conflicts, red flags (M)
+### M15: Reports and printing (L)
 
-- Red Flag types (add/delete/reorder, color), element × date × type × note, standard and list calendar views, multiple flags per element per day.
-- Conflict detection across Sub-Boards, the global flyout, icons on Board, Calendar and DOOD, with the visibility toggles per layout.
-- Conflict Report, Red Flag Report, and multi-Sub-Board one-line output (one PDF, unit banners).
-- Element Linking (episode scoping, retroactive), Advanced Find & Replace (split-screen), split-screen host (Breakdown/Board, Board/Board, Calendar/Board, Images).
-- **Exit:** two units shooting in parallel with a deliberately double-booked actor flagged correctly.
+- Report designer built on the Board's designer. Saved, named and reorderable reports.
+- Header layouts, cover page and footer with page number. Department filters.
+- One-line: several Sub-Boards merged by date with unit names, element filter, days with no match dropped.
+- Shooting Schedule: aligned category columns, and a day kept on one page where it fits.
+- DOOD Report with the Summary appended. DOOD per episode and for the whole block.
+- Unit Banners and quantities in every report that shows strips.
+- A real print dialog. Excel DOOD with live formulas, as in the sample workbook.
+- **Done when:** *Midnight Express* reproduces the sample one-liner, shooting schedule and DOOD, and a
+  working AD accepts the printed pages.
 
-### M7: Interchange and polish (M)
+### M16: Release 1.0 (M)
 
-- `.sex` (tagged script) import: needs a Final Draft Tagger or Final Draft export to study (§7). Falls back gracefully when the structure is unrecognized.
-- Layout files (`.kslayout`, `.ksreport`) save and load, with the missing-category warning.
-- Images: element and scene images, Breakdown/Images and Board/Images panes, Element Detail image.
-- One-line Vertical with the cast ID grid.
-- Preferences (language, week start, date format, shortcuts display), "Reload translations", accessibility pass (focus, contrast, keyboard reachability).
-- Performance pass on a 600-scene and a 10 × 60 series schedule.
-- **Exit: v1.0 release candidate.**
+- Several schedules open at once, through the switcher.
+- `.ksched` opens by double-click. Universal macOS build, Developer ID signing and notarization.
+- Accessibility pass: keyboard reach, focus, screen-reader names, contrast.
+- Guided sample project, updated user guide, "Coming from MMS" page.
+- Speed check on a 1,500-strip board with four-row strips.
+- **Done when:** one real or realistic production is scheduled from script to printed reports without
+  leaving the app.
 
-### M8: Packaging and release (S): macOS only
+### Last: check against MMS with a licence
 
-Windows and Linux packaging are moved to **Future** for now. The code and CI still build and test
-on all three systems.
+The owner plans to buy an MMS licence around the end of February 2027. We then go through §5.3 together,
+correct what differs, and decide on `.msd` and `.mbl` import. No milestone waits for this: until then the manual
+decides, and what it leaves open stays marked "unverified".
 
-- `cargo xtask package-macos`: `KScheduling.app` (icon made from the brand SVG, `Info.plist`,
-  translations, sample, license) and a `.dmg`. Ad-hoc signed by default; Developer ID signing and
-  notarization through `KSCHED_SIGN_IDENTITY` and `KSCHED_NOTARY_PROFILE`
-  ([docs/packaging.md](docs/packaging.md)).
-- `cargo xtask sample` and `cargo xtask icons`.
-- Docs: [README](README.md), [user guide](docs/user-guide.md), [file format](docs/file-format.md),
-  [translation guide](docs/translation-guide.md), [packaging](docs/packaging.md),
-  [contributing](CONTRIBUTING.md).
-- Sample schedule (*Night Train*, File > Open Sample Schedule) and a sample Spanish translation
-  that proves the pipeline end to end.
-- A release workflow for tagged builds (`.github/workflows/release.yml`).
-- **Exit:** a signed disk image that opens on a clean Mac. *Ad-hoc signing and the disk image are
-  verified here; a Developer ID build and notarization need your Apple credentials.*
+### Order
 
-### Future (not scheduled)
+M9 comes first because it protects work. M10 comes before the model change because it is what users
+see and what the owner should judge early. M11 must precede M12 to M15. After it, M13 and M14 can swap.
 
-- **Windows:** installer (MSI or MSIX, signed), `xtask package-windows`, a release job.
-- **Linux:** AppImage or Flatpak, desktop entry and icons, `xtask package-linux`, a release job.
-- **macOS extras:** a universal (arm64 + x86_64) binary, opening `.ksched` by double-click in
-  Finder (file association and the open-document event), automatic updates.
+### Later, not scheduled
 
-- **`.mmsx` import**, blocked on obtaining sample files from the project owner (see §7). Plan when samples exist: study the container, write the reader behind the `Format` trait, add golden tests built from real files, then consider export.
-- MMS 6 `.msd` import and export, `.mbl` budget export for Movie Magic Budgeting.
-- Optional, local, opt-in script auto-tagging.
-- Mobile read-only viewer.
+- **Bringing schedules over from MMS.** Direct `.mmsx` import is **dropped**: the file appears to be encrypted, and
+  reading it would mean extracting a key from EP's program, which we will not do. It comes back only if
+  EP publishes the format or gives permission. The route instead is what MMS itself exports: `.msd`
+  (File > MMS6 export) and Excel. Feasibility is decided once we have those exports (§5.3).
+- Opening an `.mmsx` shows a clear message explaining how to export it from MMS (small, can go in M14).
+- Budget export (`.mbl`). Movie Magic Screenwriter and PDF script import.
+- Local change history: a filterable list of edits, like MMS's Schedule History, without sharing.
+- Turnaround and meal checks. The guides mention them, but MMS's manual does not describe them.
+- Windows and Linux packages. Script auto-tagging. Read-only mobile viewer.
 
 ---
 
@@ -316,74 +395,96 @@ on all three systems.
 
 ### 5.1 Layers
 
-| Layer | Tool | What it covers |
-|---|---|---|
-| Unit | `cargo test` | Value types (eighths rollover, time ranges), ID handling, each command |
-| Property | `proptest` | Undo restores state, day-break auto-insert invariants (no day exceeds the limit unless a single strip does), DOOD counts (W+H+… consistent), board ordering stays a permutation |
-| Table / golden | fixtures in `testdata/` | DOOD cases, report output (text dump of draw list), `.fdx` import of sample scripts |
-| UI snapshot | `egui_kittest` | Board, Breakdown, DOOD screens in the KDCP theme |
-| i18n | `xtask i18n-check` | Keys, placeholders, no hard-coded strings |
-| Round-trip | `ksched-io` | Save → load → save is identical; old format versions migrate |
-| Performance | `criterion` | Recompute time, board scroll with 5,000 strips |
-| Manual | checklist per milestone | Compared against `program.md` features and, when possible, a real MMS install |
+Existing unit, property, golden and round-trip tests continue. New in phase 2:
+
+| Test | Covers |
+|---|---|
+| Migration | Stored version 1 files, including the shipped sample, open with identical content |
+| Screenshots | Every screen in both themes, at 100% and 150% |
+| Contrast | Text, borders, focus and the selection outline, in both themes |
+| *Midnight Express* | Days, pages, times, DOOD codes and totals against the sample outputs |
+| Crash recovery | The process is killed during edits and during saves |
+| Revision import | Added, changed, removed, renumbered and split scenes |
 
 ### 5.2 Verification against MMS
 
-Because MMS is closed, correctness comes from **the manual's described behaviour plus real use**. Concretely:
+1. The manual is the first authority, the guides the second. Disagreements go in
+   `docs/behaviour-notes.md` with the choice made.
+2. The simulator is run on the same cases as our engine. Every difference must be explained by a
+   manual rule, as in §0.2.
+3. Questions neither source settles wait for a **real MMS** (§5.3) and are marked "unverified" until then.
+4. An experienced AD reviews after M12 and after M15.
 
-1. Every rule in `program.md` §3.7 (DOOD) becomes a named test case before its code is written.
-2. Where the manual is silent (§10 of `program.md`: auto day-break, first-available-slot for drops, shoot-day numbering with banners), implement the most natural reading, document the choice in `docs/behaviour-notes.md`, and **mark it as unverified** until checked against a real MMS or by an experienced scheduler.
-3. Ask for a **review session with an experienced AD or scheduler** after M3 and again after M5. This is the cheapest way to catch semantic mistakes.
+### 5.3 Session with the installed MMS (last, once there is a licence)
+
+MMS 10.16.13 is installed, so behaviour can be observed instead of guessed. It needs a licence, an EP
+sign-in and someone at the screen, so it comes at the end of the plan (§4). We prepare one small `.fdx` whose scenes are designed to expose each rule. The
+session, in order of value:
+
+| Do this in MMS | It settles |
+|---|---|
+| Open EP's *Wonderful Life* demo. Export it as MMS6 `.msd` and budget `.mbl`, the one-line schedule as Excel and PDF, and the DOOD, shooting schedule and element list as PDF | **Reference outputs from the real program**, and samples of the formats we might import |
+| Import our `.fdx` and add day breaks and one of everything | The base for the checks below |
+| Give an actor two gaps, the second one longer, with drops allowed | Drop rule: first, longest or every gap |
+| Import the sample `.sex` | Whether that text format is real |
+| Copy and paste a shoot strip | Whether it creates a new sheet, and its scene number |
+| Automatic day breaks with a scene longer than the limit, and with banners | Day-break rules |
+| One element in two scenes on a day, "Use in Daily Qty" on and off | *Daily* and *Full* quantity |
+| Renumber with locked and lettered IDs | Renumbering |
+| Screenshot every tab and designer at full size | Exact layout. The current screenshots are only about 350 to 740 px wide. |
+
+Results go into `docs/behaviour-notes.md`, replacing "unverified". The demo and its exports are
+EP's material: they stay out of the repository, and only facts we check against them go into our tests.
+Before writing an importer for `.msd`, check EP's licence terms.
 
 ---
 
 ## 6. Risks and mitigations
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Strip and report designers are a layout engine in their own right | Schedule slip | One shared draw-list engine, built early (M3), reused by reports. Cut features (4 rows → 2) before cutting correctness. |
-| DOOD edge cases differ from production expectations | Wrong schedules | Test-first rule table, scheduler review, behaviour notes (§5.2) |
-| PDF generation in Rust is less mature than the GUI stack | M5 slip | Time-boxed spike at M5 start; keep the draw list backend-agnostic so the library can be swapped |
-| Virtualised, drag-and-drop board is hard in immediate-mode egui | Poor UX with large schedules | Prototype a 5,000-strip board in M0 or M1 as a throwaway spike. If egui cannot do it well, wrap a custom scroll widget. |
-| Legal: EP trademark, copied content | Takedown | No EP artwork or text, "compatible with" wording only, own file format. Keep `utils/mms-docs/` out of the repository (add to `.gitignore`) as it is EP-copyrighted. |
-| `.sex` and `.mmsx` formats unknown | Interchange delayed | Pluggable readers. `.fdx` first (plain XML). `.mmsx` explicitly deferred. Reverse-engineering only with lawful samples and after checking local law and license terms. |
-| Scope creep from MMS's long feature tail | Never ships | Strict P0/P1/P2 tiers. v0.1 = M0–M4 plus basic M5. |
-| Translation keys drift as UI grows | Hard-coded strings | CI `i18n-check` from M0 |
+| Risk | Mitigation |
+|---|---|
+| EP material in the repository | §2.4. Private for now, history cleaned before any publication. |
+| Yellow interface competes with yellow strips | Double selection outline, darker yellow for lines and text in the grey theme (§3.8) |
+| Generated samples taken for real formats | §0.1 marks them. Importers need a file saved by the real program. |
+| Looking too much like MMS | Same arrangement and terms, but our own palette, icons, wording and name. No EP assets. |
+| Migration damages a user's file | Original kept, field-by-field tests, version 1 fixtures stored permanently |
+| Header fields as elements touch every crate | Own milestone, with no visual work mixed in |
+| The designer grows without end | Fixed scope: the fields and options in the manual, nothing more |
+| The guides mislead us | Source order in §5.2, disagreements listed in §0.2 |
+| Changing the drop rule alters existing DOODs | Noted in the release notes and on first open of an affected schedule |
+| egui limits native feel | Early `muda` spike, with the in-window menu as fallback |
 
 ---
 
-## 7. What we need from you
+## 7. What we need from the owner
 
-1. **Sample files:** `.mmsx` (future), `.msd`, and a `.sex` or Final Draft Tagger output when you can get them. Also a couple of real `.fdx` screenplays (any script you are free to use) for import tests.
-2. **A scheduler to review** after M3 and M5, if you can arrange one.
-3. ~~App icon~~ **Done:** `assets/brand/kscheduling-icon.svg`. Still to confirm: the header mark is derived from it by cropping the artwork (as KDCP's `kdcp-mark.svg`). If you want a different header mark, supply an SVG.
-4. **Name check:** "KScheduling" in the binary, window title and `en.toml`, with "Ketcom Scheduling" in About.
+Settled: the repository is private, Dark is the default theme, yellow replaces blue, and the MMS
+session waits for a licence.
+
+1. **A review of the new look** at the end of M10's first step (§8).
+2. **Script files:** a longer `.fdx` with scene numbers, a later revision of the same script, and one
+   with tags. A `.sex` exported by Final Draft, if you can get one.
+3. **Git history:** a decision on removing EP's files, before the repository is shared or published.
+4. **An AD** to review after M12 and M15.
+5. **Apple Developer ID**, for M16.
+6. **Last: the MMS session** in §5.3, about one sitting, once the licence is bought.
 
 ---
 
 ## 8. Immediate next steps
 
-1. Create the git repo, workspace skeleton, and CI (M0).
-2. Port KDCP's `Tokens`, theme and brand pipeline into `ksched-ui`.
-3. Add `ksched-i18n` loading `locales/en.toml`, plus `xtask i18n-check`.
-4. Run the 5,000-strip virtual board spike in egui.
-5. Start `ksched-core`: IDs, value types and the command framework (M1).
+M9 is built. Next:
+
+1. Split `Tokens` into Dark and Light Grey and extend the contrast test (M10).
+2. Build the new shell and one screen, the Board, for the owner to review before the others follow.
 
 ---
 
-## 9. What changed while building (decisions and deviations)
+## 9. Decisions carried over from phase 1
 
-- **XML:** `roxmltree` instead of `quick-xml` (it resolves entities for us).
-- **PDF:** `krilla` (spike result, M5); print font Liberation Sans; text measured with `ab_glyph`
-  at the em size. Excel: `rust_xlsxwriter`. Images: `image` (PNG and JPEG only).
-- **Dates:** `jiff`, civil dates only. Date format and week start are preferences.
-- **Header categories** (Location, Unit, Sequence, Episode, Script Day) are plain text on the sheet,
-  not elements of built-in categories as in MMS. Revisit if scheduling by them is needed.
-- **Linking** is materialised (adding A to a sheet adds B), not expanded at read time.
-- **`.sex` import** reads scenes and cast only; tags need a real sample (see `docs/behaviour-notes.md`).
-- **Saved report and layout files** are `.kslayout` and `.ksreport`; saved reports are not stored
-  inside the schedule.
-- **Not built:** cell merging and line styles in the strip designer, a calendar strip designer,
-  pictures in reports other than Element Detail, an in-app print dialog (Print opens the PDF).
-- Every scheduling rule the manuals leave open is listed in `docs/behaviour-notes.md` with its
-  status. Anything marked *unverified* should be reviewed by an experienced scheduler (plan §5.2).
+- `roxmltree` for XML, `krilla` for PDF, `rust_xlsxwriter` for Excel, `jiff` civil dates.
+- Element linking adds the linked element to the sheet, rather than resolving it when read.
+- Layout and report files are `.kslayout` and `.ksreport`.
+- Shoot Time, Screen Time, Sunrise and Sunset are validated, though MMS accepts anything.
+- Replaced in phase 2: header fields as plain text (M11), the single theme (M10), and dropping
+  every qualifying gap (M11).

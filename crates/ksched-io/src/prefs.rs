@@ -19,6 +19,9 @@ pub struct Preferences {
     /// Show translation keys instead of text (for translators).
     #[serde(default)]
     pub show_keys: bool,
+    /// Also write changes to the schedule's own file, not only to the recovery copy.
+    #[serde(default)]
+    pub autosave_to_file: bool,
 }
 
 fn english() -> String {
@@ -32,6 +35,7 @@ impl Default for Preferences {
             week_start: WeekStart::default(),
             date_format: DateFormat::default(),
             show_keys: false,
+            autosave_to_file: false,
         }
     }
 }
@@ -99,9 +103,61 @@ impl Preferences {
     }
 }
 
+/// How many schedules the "Open Recent" menu remembers.
+pub const RECENT_MAX: usize = 10;
+
+pub fn recent_path() -> Option<PathBuf> {
+    app_dir().map(|d| d.join("recent.json"))
+}
+
+/// Recently opened or saved schedules, newest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentFiles(pub Vec<PathBuf>);
+
+impl RecentFiles {
+    /// Reads the list; anything missing or unreadable gives an empty one.
+    pub fn load(path: &Path) -> RecentFiles {
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), IoError> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        crate::write_atomic(path, &serde_json::to_vec_pretty(self)?)
+    }
+
+    /// Puts `file` at the top.
+    pub fn add(&mut self, file: &Path) {
+        let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+        self.0.retain(|f| *f != file);
+        self.0.insert(0, file);
+        self.0.truncate(RECENT_MAX);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_files_are_unique_newest_first_and_limited() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("recent.json");
+        let mut r = RecentFiles::load(&store);
+        for n in 0..12 {
+            r.add(&dir.path().join(format!("{n}.ksched")));
+        }
+        r.add(&dir.path().join("5.ksched"));
+        assert_eq!(r.0.len(), RECENT_MAX);
+        assert_eq!(r.0[0], dir.path().join("5.ksched"));
+        assert_eq!(r.0.iter().filter(|f| f.ends_with("5.ksched")).count(), 1);
+        r.save(&store).unwrap();
+        assert_eq!(RecentFiles::load(&store), r);
+    }
 
     #[test]
     fn translation_folders_include_the_bundle_resources() {
@@ -127,6 +183,7 @@ mod tests {
             week_start: WeekStart::Monday,
             date_format: DateFormat::Iso,
             show_keys: true,
+            autosave_to_file: true,
         };
         prefs.save(&path).unwrap();
         assert_eq!(Preferences::load(&path), prefs);

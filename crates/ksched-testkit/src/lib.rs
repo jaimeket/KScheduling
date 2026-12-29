@@ -1,6 +1,7 @@
 //! Productions to test with. [`big_production`] builds a feature film or a series of any size,
 //! deterministically, so timings are comparable from run to run.
 
+pub mod midnight_express;
 pub mod sample;
 
 use jiff::civil::date;

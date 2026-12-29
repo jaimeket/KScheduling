@@ -42,6 +42,7 @@ path = "src/main.rs"
 ksched-testkit.workspace = true
 jiff.workspace = true
 egui_kittest.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

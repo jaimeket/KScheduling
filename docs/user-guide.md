@@ -14,6 +14,22 @@ Cmd+Z), and the window title shows a dot when there are unsaved changes.
   the tags in it are not imported yet and the status line says so.
 - **Production Info...** (a button in the Reports tab) sets the title and company printed on reports.
 
+### Your work is protected
+
+- **Unsaved changes** are written to a separate recovery copy about a second after you pause, and at
+  least every five seconds while you work. Your own file is not touched. If KScheduling or the
+  computer stops, the next start lists what was not saved: **Restore** it, **Delete** it, or
+  **Decide Later**.
+- **Backups:** each save also keeps a dated copy. **File > Restore a Backup...** lists them and opens
+  one as a new, unsaved schedule. The newest ten are always kept; older ones thin out to one an
+  hour for a day, one a day for a month, then one a week.
+- **File > Open Recent** lists the last ten schedules.
+- **File > Save as Template** keeps the categories, layouts, colours and Boards of a schedule without
+  its scenes. **File > New from Template** starts from one.
+
+The copies are in `KScheduling` inside your user data folder (on a Mac,
+`~/Library/Application Support/KScheduling`), in `Recovery` and `Backups`.
+
 ## 2. Break down (Breakdown tab, Cmd+1)
 
 Pick a scene on the left. On the right:
@@ -113,7 +129,9 @@ blanks text or unlinks elements.
 ## 10. Preferences
 
 **File > Preferences**: language (translation files are read from the folders listed in the
-dialog; **Reload translations** shows edits at once), the first day of the week, the date format.
+dialog; **Reload translations** shows edits at once), the first day of the week, the date format, and
+**Save changes to my file automatically** (off at first), which also saves a schedule that already
+has a file after a five-second pause.
 
 ## Keyboard
 

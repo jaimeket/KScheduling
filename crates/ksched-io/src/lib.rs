@@ -21,6 +21,7 @@ pub mod fdx;
 pub mod images;
 pub mod portable;
 pub mod prefs;
+pub mod safety;
 pub mod script;
 
 pub const FORMAT_VERSION: u32 = 1;
@@ -153,34 +154,6 @@ pub fn new_from_template(path: &Path, name: &str) -> Result<Schedule, IoError> {
     let mut schedule = load(path)?.into_template();
     schedule.set_name(name);
     Ok(schedule)
-}
-
-/// Copies `file` into `backup_dir` as `<stem>-<stamp>.ksched` and keeps only the newest `keep`
-/// backups of that file. `stamp` is a sortable number such as Unix seconds; the caller supplies
-/// it so tests are deterministic. Returns the new backup's path.
-pub fn backup(file: &Path, backup_dir: &Path, stamp: u64, keep: usize) -> Result<PathBuf, IoError> {
-    fs::create_dir_all(backup_dir)?;
-    let stem = file
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("schedule");
-    let target = backup_dir.join(format!("{stem}-{stamp:020}.{SCHEDULE_EXT}"));
-    fs::copy(file, &target)?;
-    let prefix = format!("{stem}-");
-    let mut mine: Vec<PathBuf> = fs::read_dir(backup_dir)?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".ksched"))
-        })
-        .collect();
-    mine.sort();
-    while mine.len() > keep {
-        fs::remove_file(mine.remove(0))?;
-    }
-    Ok(target)
 }
 
 #[cfg(test)]
@@ -316,25 +289,5 @@ mod tests {
         assert_eq!(fresh.name(), "Next Film");
         assert_eq!(fresh.categories().count(), 24);
         assert_eq!(fresh.sheets().count() + fresh.elements().count(), 0);
-    }
-
-    #[test]
-    fn backups_keep_only_the_newest() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("film.ksched");
-        save(&file, &sample()).unwrap();
-        let backups = dir.path().join("backups");
-        for stamp in 1..=5 {
-            backup(&file, &backups, stamp, 3).unwrap();
-        }
-        let mut names: Vec<_> = fs::read_dir(&backups)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        assert_eq!(names.len(), 3);
-        assert!(names[0].contains("003") && names[2].contains("005"));
-        // Every backup is a loadable schedule.
-        assert!(load(&backups.join(&names[0])).is_ok());
     }
 }

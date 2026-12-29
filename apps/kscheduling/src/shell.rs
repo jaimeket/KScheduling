@@ -1,5 +1,7 @@
 //! The window: header bar, menus, tab bar, the active screen, and About.
 
+mod recovery;
+
 use std::path::{Path, PathBuf};
 
 use egui::{Key, Modifiers, RichText, vec2};
@@ -20,10 +22,18 @@ use ksched_screen_reports::ReportsScreen;
 use ksched_ui::{BrandTextures, Tab, Tokens, fonts, shell};
 
 /// Things the menus and shortcuts can ask for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Action {
     New,
+    NewFromTemplate,
     Open,
+    OpenRecent(PathBuf),
+    ClearRecent,
+    SaveAsTemplate,
+    ShowBackups,
+    OpenBackup(PathBuf),
+    /// Bring back unsaved work found at start.
+    Restore(PathBuf),
     Save,
     SaveAs,
     ImportScript,
@@ -80,6 +90,7 @@ pub struct Shell {
     pending: Option<Action>,
     close_now: bool,
     last_title: String,
+    safety: recovery::Safety,
 }
 
 impl Shell {
@@ -120,6 +131,7 @@ impl Shell {
             pending: None,
             close_now: false,
             last_title: String::new(),
+            safety: Default::default(),
         }
     }
 
@@ -131,6 +143,7 @@ impl Shell {
             shell.prefs = Preferences::load(path);
         }
         shell.apply_preferences();
+        shell.start_safety();
         shell
     }
 
@@ -162,6 +175,10 @@ impl Shell {
         }
         ksched_i18n::set_show_keys(self.prefs.show_keys);
         ksched_layout::set_date_format(self.prefs.date_format);
+        self.apply_week_start();
+    }
+
+    fn apply_week_start(&mut self) {
         let day = self.prefs.week_start.weekday();
         self.calendar.set_week_start(day);
         self.calendar2.set_week_start(day);
@@ -236,6 +253,10 @@ impl Shell {
                                     );
                                 }
                             });
+                        ui.end_row();
+                        ui.label(t!("recovery.pref_label"));
+                        ui.checkbox(&mut prefs.autosave_to_file, t!("recovery.pref_autosave"))
+                            .on_hover_text(t!("recovery.pref_autosave_tooltip"));
                         ui.end_row();
                     });
                 if let Some(dir) = locale_dirs().first() {
@@ -315,23 +336,6 @@ impl Shell {
     /// Opens a `.ksched` file (from the command line or a menu).
     pub fn open_file(&mut self, path: &Path) {
         self.open_path(path);
-    }
-
-    fn open_path(&mut self, path: &Path) {
-        if let Some(schedule) = self.report(ksched_io::load(path)) {
-            self.history = History::new(schedule);
-            self.path = Some(path.to_path_buf());
-            self.status = t!("file_actions.opened", name = file_name(path));
-        }
-    }
-
-    fn save_to(&mut self, path: PathBuf) {
-        let saved = ksched_io::save(&path, self.history.schedule());
-        if self.report(saved).is_some() {
-            self.history.mark_saved();
-            self.status = t!("file_actions.saved", name = file_name(&path));
-            self.path = Some(path);
-        }
     }
 
     fn save_dialog() -> Option<PathBuf> {
@@ -424,8 +428,7 @@ impl Shell {
     /// Replaces the open schedule (tests and the command line use this).
     #[doc(hidden)]
     pub fn load_schedule_for_test(&mut self, schedule: Schedule) {
-        self.history = History::new(schedule);
-        self.selection = None;
+        self.replace_document(schedule, None);
     }
 
     pub fn split(&self) -> Split {
@@ -499,9 +502,19 @@ impl Shell {
         self.pending = None;
     }
 
-    /// Runs `action`, but New, Open and Quit first ask about unsaved changes.
+    /// Runs `action`, but what would close the open schedule first asks about unsaved changes.
     fn request(&mut self, action: Action) {
-        let destructive = matches!(action, Action::New | Action::Open | Action::Quit);
+        let destructive = matches!(
+            action,
+            Action::New
+                | Action::NewFromTemplate
+                | Action::Open
+                | Action::OpenRecent(_)
+                | Action::OpenSample
+                | Action::OpenBackup(_)
+                | Action::Restore(_)
+                | Action::Quit
+        );
         if destructive && self.history.is_dirty() {
             self.pending = Some(action);
         } else {
@@ -510,7 +523,9 @@ impl Shell {
     }
 
     fn prompt(&mut self, ctx: &egui::Context) {
-        let Some(waiting) = self.pending else { return };
+        let Some(waiting) = self.pending.clone() else {
+            return;
+        };
         let mut answer = None;
         egui::Window::new(t!("unsaved.title"))
             .collapsible(false)
@@ -551,36 +566,31 @@ impl Shell {
             Action::Preferences => self.prefs_open = true,
             Action::OpenSample => match ksched_io::prefs::sample_schedule_path() {
                 Some(path) => {
-                    self.open_file(&path);
-                    // The sample is a read-only starting point: saving asks where to put a copy.
-                    self.path = None;
+                    if let Some(schedule) = self.report(ksched_io::load(&path)) {
+                        // The sample is a starting point: saving asks where to put a copy.
+                        self.replace_document(schedule, None);
+                        self.status = t!("file_actions.opened", name = file_name(&path));
+                    }
                 }
                 None => self.status = t!("sample.not_found"),
             },
             Action::SwitchTab(tab) => self.active = tab,
             Action::New => {
                 let name = t!("file_actions.new_name");
-                self.history = History::new(Schedule::with_builtin_categories(name));
-                self.path = None;
-                self.breakdown = Breakdown::default();
-                self.board = BoardScreen::default();
-                self.calendar = CalendarScreen::default();
-                self.dood = DoodScreen::default();
-                self.reports = ReportsScreen::default();
-                self.selection = None;
-                self.board2 = BoardScreen::default();
-                self.breakdown2 = Breakdown::default();
-                self.calendar2 = CalendarScreen::default();
-                self.find = FindScreen::default();
+                self.replace_document(Schedule::with_builtin_categories(name), None);
             }
+            Action::NewFromTemplate => self.pick_template(),
+            Action::SaveAsTemplate => self.save_as_template(),
             Action::Open => {
-                let picked = rfd::FileDialog::new()
-                    .add_filter(t!("file_actions.schedule_filter"), &[SCHEDULE_EXT])
-                    .pick_file();
-                if let Some(path) = picked {
+                if let Some(path) = Self::open_dialog() {
                     self.open_path(&path);
                 }
             }
+            Action::OpenRecent(path) => self.open_recent(&path),
+            Action::ClearRecent => self.clear_recent(),
+            Action::ShowBackups => self.show_backups(),
+            Action::OpenBackup(file) => self.open_backup(&file),
+            Action::Restore(file) => self.restore(&file),
             Action::Save => {
                 if let Some(path) = self.path.clone().or_else(Self::save_dialog) {
                     self.save_to(path);
@@ -648,20 +658,42 @@ impl Shell {
         let mut toggle_flyout = false;
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(t!("menu.file"), |ui| {
-                for (label, action) in [
-                    (t!("menu.new_schedule"), Action::New),
-                    (t!("menu.open"), Action::Open),
-                    (t!("sample.open"), Action::OpenSample),
-                    (t!("menu.save"), Action::Save),
-                    (t!("menu.save_as"), Action::SaveAs),
-                    (t!("menu.import_script"), Action::ImportScript),
-                    (t!("menu.preferences"), Action::Preferences),
-                ] {
+                let mut item = |ui: &mut egui::Ui, label: String, action: Action| {
                     if ui.button(label).clicked() {
                         picked = Some(action);
                         ui.close();
                     }
-                }
+                };
+                item(ui, t!("menu.new_schedule"), Action::New);
+                item(ui, t!("menu.new_from_template"), Action::NewFromTemplate);
+                item(ui, t!("menu.open"), Action::Open);
+                ui.menu_button(t!("recovery.open_recent"), |ui| {
+                    let recent = &self.safety.recent.0;
+                    if recent.is_empty() {
+                        ui.label(t!("recovery.no_recent"));
+                        return;
+                    }
+                    for path in recent {
+                        // The folder tells two files of the same name apart.
+                        let folder = path.parent().and_then(Path::file_name);
+                        let label = match folder {
+                            Some(f) => format!("{}  ({})", file_name(path), f.to_string_lossy()),
+                            None => file_name(path),
+                        };
+                        item(ui, label, Action::OpenRecent(path.clone()));
+                    }
+                    ui.separator();
+                    item(ui, t!("recovery.clear_recent"), Action::ClearRecent);
+                });
+                item(ui, t!("sample.open"), Action::OpenSample);
+                ui.separator();
+                item(ui, t!("menu.save"), Action::Save);
+                item(ui, t!("menu.save_as"), Action::SaveAs);
+                item(ui, t!("menu.save_as_template"), Action::SaveAsTemplate);
+                item(ui, t!("recovery.open_backup"), Action::ShowBackups);
+                ui.separator();
+                item(ui, t!("menu.import_script"), Action::ImportScript);
+                item(ui, t!("menu.preferences"), Action::Preferences);
             });
             ui.menu_button(t!("menu.edit"), |ui| {
                 if ui
@@ -770,6 +802,15 @@ fn file_name(path: &Path) -> String {
 }
 
 impl eframe::App for Shell {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Also runs while the window is hidden, when `ui` does not.
+        self.autosave(ctx);
+    }
+
+    fn on_exit(&mut self) {
+        self.end_safety();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let t = self.tokens;
         self.ensure_selection();
@@ -797,7 +838,7 @@ impl eframe::App for Shell {
             )
             .show_separator_line(false)
             .show(ui, |ui| {
-                action = self.menus(ui).or(action);
+                action = self.menus(ui).or(action.take());
             });
         egui::Panel::top("tabs")
             .exact_size(t.tab_h)
@@ -882,7 +923,11 @@ impl eframe::App for Shell {
         if let Some(action) = action {
             self.request(action);
         }
+        self.recovery_dialog(ui.ctx());
+        self.backups_dialog(ui.ctx());
         self.prompt(ui.ctx());
+        // Again after this frame's edits, so the wait for them starts now.
+        self.autosave(ui.ctx());
         if self.close_now {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }

@@ -4,3 +4,6 @@
 /utils/mms-docs/
 idea.md
 program.md
+# Third-party and EP-copyrighted reference material: never commit (plan §2.4).
+/utils/course/
+/_guides etc/
