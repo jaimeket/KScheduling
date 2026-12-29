@@ -5,13 +5,13 @@ use std::time::{Duration, Instant};
 
 use egui::{RichText, vec2};
 use jiff::Timestamp;
-use ksched_core::{History, Schedule};
 use ksched_engine::dood;
 use ksched_i18n::t;
 use ksched_io::prefs::{RecentFiles, recent_path};
 use ksched_io::safety::{self, AutoSaver, Backup, Orphan, Timing};
 use ksched_io::{SCHEDULE_EXT, TEMPLATE_EXT};
 
+use super::documents::Document;
 use super::{Action, Shell, file_name};
 
 /// With "also save to the schedule's file" on, the file is written after a pause this long.
@@ -23,7 +23,8 @@ const FILE_BACKUP_EVERY: Duration = Duration::from_secs(600);
 /// tests get that unless they ask for a folder.
 #[derive(Default)]
 pub(super) struct Safety {
-    saver: Option<AutoSaver>,
+    /// Where recovery copies go, and when.
+    recovery: Option<(PathBuf, Timing)>,
     backups: Option<PathBuf>,
     recent_path: Option<PathBuf>,
     pub(super) recent: RecentFiles,
@@ -31,9 +32,6 @@ pub(super) struct Safety {
     /// The copy whose Delete button was pressed once.
     confirm_delete: Option<PathBuf>,
     list: Option<BackupList>,
-    /// The revision waiting to go to the user's own file, and since when.
-    file_waiting: Option<(u64, Instant)>,
-    file_backed_up: Option<Instant>,
 }
 
 struct BackupList {
@@ -44,6 +42,31 @@ struct BackupList {
 fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+}
+
+impl Document {
+    /// The file to write now, if its changes have waited long enough.
+    fn due_for_its_file(&mut self, ctx: &egui::Context, now: Instant, on: bool) -> Option<PathBuf> {
+        if !on || self.path.is_none() || !self.history.is_dirty() {
+            self.file_waiting = None;
+            return None;
+        }
+        let revision = self.history.revision();
+        let since = match self.file_waiting {
+            Some((r, since)) if r == revision => since,
+            _ => now,
+        };
+        let left = FILE_PAUSE.saturating_sub(now.duration_since(since));
+        if !left.is_zero() {
+            self.file_waiting = Some((revision, since));
+            ctx.request_repaint_after(left);
+            return None;
+        }
+        // If it fails, wait the whole pause again.
+        self.file_waiting = Some((revision, now));
+        ctx.request_repaint_after(FILE_PAUSE);
+        self.path.clone()
+    }
 }
 
 impl Shell {
@@ -72,9 +95,19 @@ impl Shell {
         };
         if let Some(dir) = recovery {
             self.safety.orphans = safety::orphans(&dir);
-            match AutoSaver::start(&dir, timing) {
-                Ok(saver) => self.safety.saver = Some(saver),
-                Err(e) => self.status = t!("recovery.autosave_failed", message = e),
+            self.safety.recovery = Some((dir, timing));
+            self.doc.saver = self.new_saver();
+        }
+    }
+
+    /// Keeps the recovery copy of one more open schedule.
+    pub(super) fn new_saver(&mut self) -> Option<AutoSaver> {
+        let (dir, timing) = self.safety.recovery.clone()?;
+        match AutoSaver::start(&dir, timing) {
+            Ok(saver) => Some(saver),
+            Err(e) => {
+                self.status = t!("recovery.autosave_failed", message = e);
+                None
             }
         }
     }
@@ -114,56 +147,51 @@ impl Shell {
             return;
         }
         let now = Instant::now();
-        if let Some(saver) = &mut self.safety.saver {
-            let tick = saver.tick(now, &self.history, self.path.as_deref());
-            if let Some(e) = tick.error {
-                self.status = t!("recovery.autosave_failed", message = e);
-            }
+        let mut error = None;
+        for d in self.each_document() {
+            let Some(saver) = &mut d.saver else { continue };
+            let tick = saver.tick(now, &d.history, d.path.as_deref());
+            error = tick.error.or(error);
             if let Some(wait) = tick.again_in {
                 ctx.request_repaint_after(wait);
             }
         }
-        self.autosave_to_file(ctx, now);
+        if let Some(e) = error {
+            self.status = t!("recovery.autosave_failed", message = e);
+        }
+        // While a question is open the user is deciding what happens to these changes.
+        let on = self.prefs.autosave_to_file && self.pending.is_none();
+        let mut due = Vec::new();
+        for d in self.each_document() {
+            if let Some(path) = d.due_for_its_file(ctx, now, on) {
+                due.push((d.id, path));
+            }
+        }
+        for (id, path) in due {
+            self.save_by_itself(id, &path, now);
+        }
     }
 
     /// The optional second step: the user's own file.
-    fn autosave_to_file(&mut self, ctx: &egui::Context, now: Instant) {
-        let Some(path) = self.path.clone() else {
+    fn save_by_itself(&mut self, id: u64, path: &Path, now: Instant) {
+        let Some(d) = self.each_document().find(|d| d.id == id) else {
             return;
         };
-        // While a question is open the user is deciding what happens to these changes.
-        if !self.prefs.autosave_to_file || !self.history.is_dirty() || self.pending.is_some() {
-            self.safety.file_waiting = None;
-            return;
-        }
-        let revision = self.history.revision();
-        let since = match self.safety.file_waiting {
-            Some((r, since)) if r == revision => since,
-            _ => {
-                self.safety.file_waiting = Some((revision, now));
-                now
-            }
-        };
-        let left = FILE_PAUSE.saturating_sub(now.duration_since(since));
-        if !left.is_zero() {
-            ctx.request_repaint_after(left);
-            return;
-        }
-        // If it fails, wait the whole pause again.
-        self.safety.file_waiting = Some((revision, now));
-        ctx.request_repaint_after(FILE_PAUSE);
-        if self
-            .safety
+        let back_up = d
             .file_backed_up
-            .is_none_or(|t| now.duration_since(t) >= FILE_BACKUP_EVERY)
-        {
-            self.back_up(&path);
-            self.safety.file_backed_up = Some(now);
+            .is_none_or(|t| now.duration_since(t) >= FILE_BACKUP_EVERY);
+        if back_up {
+            d.file_backed_up = Some(now);
+            self.back_up(path);
         }
-        let saved = ksched_io::save(&path, self.history.schedule());
-        if self.report(saved).is_some() {
-            self.history.mark_saved();
+        let Some(d) = self.each_document().find(|d| d.id == id) else {
+            return;
+        };
+        let saved = ksched_io::save(path, d.history.schedule());
+        if saved.is_ok() {
+            d.history.mark_saved();
         }
+        self.report(saved);
     }
 
     /// Copies the file at `path` to the backups. A failure is shown, but never stops a save.
@@ -184,71 +212,49 @@ impl Shell {
     }
 
     pub(super) fn save_to(&mut self, path: PathBuf) {
+        if self.save_refused(&path) {
+            return;
+        }
         // What is there now first: it may have come from somewhere else.
         self.back_up(&path);
-        let saved = ksched_io::save(&path, self.history.schedule());
+        let saved = ksched_io::save(&path, self.doc.history.schedule());
         if self.report(saved).is_some() {
-            self.history.mark_saved();
+            self.doc.history.mark_saved();
             if self.back_up(&path) {
                 self.status = t!("file_actions.saved", name = file_name(&path));
             }
             self.remember(&path);
-            self.path = Some(path);
+            self.doc.path = Some(path);
         }
     }
 
     /// The app is closing. Only a normal end removes the recovery copy: if the system closes the
     /// app with unsaved changes, they are offered at the next start.
     pub(super) fn end_safety(&mut self) {
-        let Some(mut saver) = self.safety.saver.take() else {
-            return;
-        };
-        if self.close_now || !self.history.is_dirty() {
-            let _ = saver.finish();
-        } else {
-            let _ = saver.write_now(&self.history, self.path.as_deref());
+        let quitting = self.close_now;
+        for d in self.each_document() {
+            let Some(mut saver) = d.saver.take() else {
+                continue;
+            };
+            if quitting || !d.history.is_dirty() {
+                let _ = saver.finish();
+            } else {
+                let _ = saver.write_now(&d.history, d.path.as_deref());
+            }
         }
-    }
-
-    /// Puts another schedule in the window. Everything that belonged to the old one goes,
-    /// including its recovery copy: whoever calls this has asked about unsaved changes.
-    pub(super) fn replace_document(&mut self, schedule: Schedule, path: Option<PathBuf>) {
-        if let Some(saver) = &mut self.safety.saver
-            && let Err(e) = saver.clear()
-        {
-            self.status = t!("recovery.autosave_failed", message = e);
-        }
-        self.safety.file_waiting = None;
-        self.safety.file_backed_up = None;
-        self.history = History::new(schedule);
-        self.path = path;
-        self.selection = None;
-        self.flag_counts = None;
-        self.breakdown = Default::default();
-        self.board = super::main_board();
-        self.red_flags = Default::default();
-        self.home = false;
-        self.calendar = Default::default();
-        self.dood = Default::default();
-        self.reports = Default::default();
-        self.elements = Default::default();
-        self.board2 = Default::default();
-        self.breakdown2 = Default::default();
-        self.calendar2 = Default::default();
-        self.find = Default::default();
-        self.images_pane = Default::default();
-        self.importing = Default::default();
-        self.apply_week_start();
     }
 
     /// Opens a schedule, or starts a new one if `path` is a template.
     pub(super) fn open_path(&mut self, path: &Path) {
         if has_extension(path, TEMPLATE_EXT) {
             self.new_from_template(path);
+        } else if let Some(id) = self.document_with(path) {
+            self.switch_to(id);
+            self.status = t!("documents.already_open", name = file_name(path));
         } else if let Some(schedule) = self.report(ksched_io::load(path)) {
             // An actor could be dropped several times before; now it is once.
             let changed = ksched_io::is_older(path) && dood::had_more_drops(&schedule);
-            self.replace_document(schedule, Some(path.to_path_buf()));
+            self.add_document(schedule, Some(path.to_path_buf()));
             self.status = if changed {
                 t!("recovery.drop_rule_changed", name = file_name(path))
             } else {
@@ -259,9 +265,9 @@ impl Shell {
     }
 
     fn new_from_template(&mut self, path: &Path) {
-        let name = t!("file_actions.new_name");
+        let name = self.free_name();
         if let Some(schedule) = self.report(ksched_io::new_from_template(path, &name)) {
-            self.replace_document(schedule, None);
+            self.add_document(schedule, None);
             self.status = t!("recovery.from_template", name = file_name(path));
         }
     }
@@ -280,7 +286,7 @@ impl Shell {
             .add_filter(t!("recovery.template_filter"), &[TEMPLATE_EXT])
             .save_file();
         if let Some(path) = picked {
-            let saved = ksched_io::save_template(&path, self.history.schedule());
+            let saved = ksched_io::save_template(&path, self.doc.history.schedule());
             if self.report(saved).is_some() {
                 self.status = t!("file_actions.saved", name = file_name(&path));
             }
@@ -326,6 +332,7 @@ impl Shell {
             .map(safety::backups)
             .unwrap_or_default();
         let only_this = self
+            .doc
             .path
             .as_ref()
             .is_some_and(|p| all.iter().any(|b| b.original == *p));
@@ -335,8 +342,8 @@ impl Shell {
     /// Opens a backup as a new, unsaved schedule: the file it came from is not touched.
     pub(super) fn open_backup(&mut self, file: &Path) {
         if let Some(schedule) = self.report(ksched_io::load(file)) {
-            self.replace_document(schedule, None);
-            self.history.mark_unsaved();
+            self.add_document(schedule, None);
+            self.doc.history.mark_unsaved();
             self.safety.list = None;
             self.status = t!("recovery.backup_opened");
         }
@@ -355,13 +362,13 @@ impl Shell {
         let path = self.safety.orphans[i]
             .original
             .clone()
-            .filter(|p| p.parent().is_some_and(Path::is_dir));
-        self.replace_document(schedule, path);
-        self.history.mark_unsaved();
+            .filter(|p| p.parent().is_some_and(Path::is_dir) && self.document_with(p).is_none());
+        self.add_document(schedule, path);
+        self.doc.history.mark_unsaved();
         self.status = t!("recovery.restored");
         // The old copy goes only once this app has its own.
-        let written = match &mut self.safety.saver {
-            Some(saver) => saver.write_now(&self.history, self.path.as_deref()),
+        let written = match &mut self.doc.saver {
+            Some(saver) => saver.write_now(&self.doc.history, self.doc.path.as_deref()),
             None => return,
         };
         if self.report(written).is_some() {
@@ -460,7 +467,7 @@ impl Shell {
         let mut open = true;
         let mut only_this = list.only_this;
         let mut picked = None;
-        let current = self.path.as_deref();
+        let current = self.doc.path.as_deref();
         egui::Window::new(t!("recovery.backups_title"))
             .open(&mut open)
             .collapsible(false)

@@ -1,5 +1,6 @@
 //! Which elements the Calendar is about: everything, one category, or some of its elements.
 
+use ksched_ui::widgets::Named as _;
 use std::collections::BTreeSet;
 
 use egui::RichText;
@@ -65,7 +66,9 @@ impl Filter {
                     let name = category_name(s, c.id);
                     ui.selectable_value(&mut self.category, Some(c.id), name);
                 }
-            });
+            })
+            .response
+            .named(t!("calendar_screen.filter"));
         if self.category != before {
             self.elements.clear();
         }

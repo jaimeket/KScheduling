@@ -2,6 +2,7 @@
 //! editor and the Breakdown; [`ImagesUi::pane`] is the split-screen Images pane that shows a sheet
 //! and everything on it.
 
+use ksched_ui::widgets::Named as _;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -168,7 +169,7 @@ impl ImagesUi {
         }
         let hint = t!("common.note");
         let field = egui::TextEdit::singleline(text).id(id).hint_text(hint);
-        let resp = ui.add(field.desired_width(width));
+        let resp = ui.add(field.desired_width(width)).named(t!("common.note"));
         if resp.lost_focus() && text.trim() != kept {
             match text.trim() {
                 "" => e.image_notes.remove(hash),

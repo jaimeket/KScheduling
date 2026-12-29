@@ -1,0 +1,20 @@
+[package]
+name = "ksched-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Files that macOS asks the app to open (a double-click in Finder). Empty on other systems."
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+
+# The only crate with unsafe code: talking to macOS needs it. The rest of the workspace forbids it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"

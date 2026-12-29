@@ -5,6 +5,7 @@ use ksched_core::command::Command;
 use ksched_core::{Category, CategoryId, History, ops};
 use ksched_i18n::t;
 use ksched_layout::category_name;
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Icon, Tokens, fonts, widgets};
 
 pub struct CategoryDialog {
@@ -120,7 +121,8 @@ impl CategoryDialog {
         ui.checkbox(&mut c.allow_drop_pickup, t!("elements.allow_drop_pickup"));
         ui.horizontal(|ui| {
             ui.label(t!("elements.min_days_between_drop_pickup"));
-            ui.add(egui::DragValue::new(&mut c.min_days_drop_pickup).range(0..=365));
+            ui.add(egui::DragValue::new(&mut c.min_days_drop_pickup).range(0..=365))
+                .named(t!("elements.min_days_between_drop_pickup"));
         });
     }
 
@@ -155,7 +157,8 @@ impl CategoryDialog {
                 TextEdit::singleline(&mut self.new_property)
                     .hint_text(t!("elements_screen.new_property_hint"))
                     .desired_width(180.0),
-            );
+            )
+            .named(t!("elements_screen.new_property_hint"));
             let name = self.new_property.trim().to_string();
             let new = !name.is_empty() && !list.contains(&name);
             let button = egui::Button::new(t!("common.add"));

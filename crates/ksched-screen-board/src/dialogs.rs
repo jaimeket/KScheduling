@@ -12,6 +12,7 @@ use ksched_core::{
 use ksched_engine::DayLimit;
 use ksched_i18n::t;
 use ksched_ui::Tokens;
+use ksched_ui::widgets::Named as _;
 
 use crate::BoardScreen;
 use crate::actions;
@@ -324,7 +325,8 @@ fn auto_days(
                 }
             }
         });
-        ui.add(egui::TextEdit::singleline(text).desired_width(120.0));
+        ui.add(egui::TextEdit::singleline(text).desired_width(120.0))
+            .named(t!("access.day_limit"));
         if *error {
             ui.colored_label(
                 ui.visuals().error_fg_color,
@@ -363,11 +365,7 @@ fn sort(
         ui.label(t!("board_screen.sort_help"));
         for (i, key) in keys.iter_mut().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(if i == 0 {
-                    t!("board_screen.sort_by")
-                } else {
-                    t!("board_screen.then_by")
-                });
+                ui.label(sort_label(i));
                 egui::ComboBox::from_id_salt(("sort-key", i))
                     .selected_text(key.map_or_else(|| t!("board_screen.sort_none"), sort_key_name))
                     .show_ui(ui, |ui| {
@@ -375,7 +373,9 @@ fn sort(
                         for k in SortKey::ALL {
                             ui.selectable_value(key, Some(k), sort_key_name(k));
                         }
-                    });
+                    })
+                    .response
+                    .named(sort_label(i));
             });
         }
         answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
@@ -447,8 +447,10 @@ fn split(
             ui.end_row();
             let several = parts.len() > 2;
             for (n, (number, pages)) in parts.iter_mut().enumerate() {
-                ui.add(egui::TextEdit::singleline(number).desired_width(130.0));
-                ui.add(egui::TextEdit::singleline(pages).desired_width(80.0));
+                ui.add(egui::TextEdit::singleline(number).desired_width(130.0))
+                    .named(t!("strip_fields.scene_number"));
+                ui.add(egui::TextEdit::singleline(pages).desired_width(80.0))
+                    .named(t!("scene_header.pages"));
                 let icon = ksched_ui::Icon::Close;
                 let name = t!("common.remove");
                 if several && ksched_ui::widgets::icon_button(ui, icon, &name).clicked() {
@@ -525,7 +527,8 @@ fn day_label(
     let mut answer = None;
     window(t!("board.day_break")).show(ctx, |ui| {
         ui.label(t!("board_screen.day_label"));
-        ui.add(egui::TextEdit::singleline(text).desired_width(240.0));
+        ui.add(egui::TextEdit::singleline(text).desired_width(240.0))
+            .named(t!("board_screen.day_label"));
         answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
     });
     match answer {
@@ -554,7 +557,8 @@ fn rename(
 ) -> bool {
     let mut answer = None;
     window(t!("board_screen.rename")).show(ctx, |ui| {
-        ui.add(egui::TextEdit::singleline(text).desired_width(240.0));
+        ui.add(egui::TextEdit::singleline(text).desired_width(240.0))
+            .named(t!("board_screen.rename"));
         if *error {
             ui.colored_label(
                 ui.visuals().error_fg_color,
@@ -604,7 +608,8 @@ fn sub_settings(
                 egui::TextEdit::singleline(start)
                     .desired_width(110.0)
                     .hint_text(t!("board_screen.start_date_hint")),
-            );
+            )
+            .named(t!("board.start_date"));
         });
         ui.label(t!("board_screen.working_week"));
         ui.horizontal(|ui| {
@@ -641,7 +646,8 @@ fn sub_settings(
                 egui::TextEdit::singleline(new_off)
                     .desired_width(110.0)
                     .hint_text(t!("board_screen.start_date_hint")),
-            );
+            )
+            .named(t!("board_screen.add_off_day"));
             if ui.button(t!("board_screen.add_off_day")).clicked() {
                 match new_off.trim().parse::<Date>() {
                     Ok(d) => {
@@ -693,6 +699,13 @@ fn sub_settings(
         }
         Some(false) => false,
         None => true,
+    }
+}
+
+fn sort_label(i: usize) -> String {
+    match i {
+        0 => t!("board_screen.sort_by"),
+        _ => t!("board_screen.then_by"),
     }
 }
 

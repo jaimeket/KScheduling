@@ -10,6 +10,7 @@ pub mod designer;
 mod dialogs;
 pub mod rows;
 
+use ksched_ui::widgets::Named as _;
 use std::rc::Rc;
 
 use egui::{Color32, Frame, Id, Rect, RichText, Sense, Stroke, vec2};
@@ -877,11 +878,13 @@ impl BoardScreen {
         board: BoardId,
         sub: SubBoardId,
     ) {
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut self.find)
-                .hint_text(t!("board_screen.find_hint"))
-                .desired_width(170.0),
-        );
+        let resp = ui
+            .add(
+                egui::TextEdit::singleline(&mut self.find)
+                    .hint_text(t!("board_screen.find_hint"))
+                    .desired_width(170.0),
+            )
+            .named(t!("board_screen.find_hint"));
         if std::mem::take(&mut self.focus_find) {
             resp.request_focus();
         }

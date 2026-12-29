@@ -8,6 +8,7 @@ mod event_dialog;
 mod filter;
 mod month;
 
+use ksched_ui::widgets::Named as _;
 use std::collections::BTreeMap;
 
 use egui::{Color32, Frame, RichText, Stroke, vec2};
@@ -405,11 +406,13 @@ impl CalendarScreen {
         settings: &SubBoardSettings,
     ) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let go = ui.add(
-                egui::TextEdit::singleline(&mut self.goto_text)
-                    .desired_width(90.0)
-                    .hint_text(t!("board_screen.start_date_hint")),
-            );
+            let go = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.goto_text)
+                        .desired_width(90.0)
+                        .hint_text(t!("board_screen.start_date_hint")),
+                )
+                .named(t!("access.go_to_date"));
             if go.lost_focus()
                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
                 && let Ok(d) = self.goto_text.trim().parse::<Date>()
@@ -493,11 +496,13 @@ impl CalendarScreen {
         sub: SubBoardId,
         settings: &SubBoardSettings,
     ) {
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut self.start_text)
-                .desired_width(90.0)
-                .hint_text(t!("board_screen.start_date_hint")),
-        );
+        let resp = ui
+            .add(
+                egui::TextEdit::singleline(&mut self.start_text)
+                    .desired_width(90.0)
+                    .hint_text(t!("board_screen.start_date_hint")),
+            )
+            .named(t!("board.start_date"));
         if resp.lost_focus() {
             let text = self.start_text.trim().to_string();
             let parsed = if text.is_empty() {

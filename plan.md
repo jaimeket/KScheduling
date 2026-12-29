@@ -363,7 +363,7 @@ and a build to try.
 - **Done when:** *Midnight Express* reproduces the sample one-liner, shooting schedule and DOOD, and a
   working AD accepts the printed pages.
 
-### M16: Release 1.0 (M)
+### M16: Release 1.0 (M): built except signing, awaiting owner's review
 
 - Several schedules open at once, through the switcher.
 - `.ksched` opens by double-click. Universal macOS build, Developer ID signing and notarization.
@@ -372,6 +372,17 @@ and a build to try.
 - Speed check on a 1,500-strip board with four-row strips.
 - **Done when:** one real or realistic production is scheduled from script to printed reports without
   leaving the app.
+
+Built: all of the list but the Developer ID signature and notarization, which need the owner's
+certificate (`docs/packaging.md`). The "done when" is a test (`apps/kscheduling/tests/production.rs`); a real
+production is still the owner's to try. Notes:
+
+- Opening never replaces a schedule now, so only Close and Quit ask about unsaved changes.
+- Text being typed goes into the schedule before a shortcut such as Cmd+S runs. Before, it was left out.
+- Every control has a name for screen readers, in every dialog that the tests open, and Tab reaches all on the
+  seven screens. VoiceOver itself has not been tried.
+- 1,500 strips of four rows: under 20 ms a frame on every screen, without optimization.
+- The Intel half of the universal app has not run on an Intel Mac.
 
 ### Last: check against MMS with a licence
 
@@ -481,7 +492,7 @@ session waits for a licence.
 
 ## 8. Immediate next steps
 
-M9 to M15 are built. Next:
+M9 to M16 are built, but for signing. Next:
 
 1. Owner tries the new look in both themes, and opens a copy of a real schedule to check that nothing is missing.
 2. Owner tries the Board: Strip Designer, banners, split and omitted scenes, a printed page.
@@ -490,7 +501,7 @@ M9 to M15 are built. Next:
    exported by Final Draft: neither could be tested on a real file. An AD checks the limits of the five templates.
 5. Owner prints a One-line, a Shooting Schedule and a DOOD on a real printer: no test does that. An AD
    checks the printed pages, which closes M15.
-6. Release 1.0 (M16). It needs the Apple Developer ID.
+6. Owner joins the Apple Developer Program for a Developer ID; then the app is signed and notarized, and 1.0 released.
 
 ---
 

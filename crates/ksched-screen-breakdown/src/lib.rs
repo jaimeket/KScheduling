@@ -6,6 +6,7 @@
 
 mod fields;
 
+use ksched_ui::widgets::Named as _;
 use std::collections::{HashMap, HashSet};
 
 use egui::{Frame, Id, Rect, RichText, Stroke, TextEdit, vec2};
@@ -590,13 +591,15 @@ impl Breakdown {
             *buf = current.to_string();
         }
         let color = if rejected { tokens.danger } else { tokens.text };
-        let resp = ui.add(
-            TextEdit::singleline(buf)
-                .id(id)
-                .text_color(color)
-                .margin(egui::Margin::symmetric(4, 2))
-                .desired_width(width - 10.0),
-        );
+        let resp = ui
+            .add(
+                TextEdit::singleline(buf)
+                    .id(id)
+                    .text_color(color)
+                    .margin(egui::Margin::symmetric(4, 2))
+                    .desired_width(width - 10.0),
+            )
+            .named(field.label());
         if rejected {
             ui.painter().rect_stroke(
                 resp.rect,
@@ -747,7 +750,10 @@ impl Breakdown {
                     &labels,
                 );
                 let hint = t!("breakdown_bar.add_to", category = name);
-                got.response.clone().on_hover_text(hint);
+                got.response
+                    .clone()
+                    .named(hint.as_str())
+                    .on_hover_text(hint);
                 if let Some(i) = got.option {
                     if let Ok(cmd) = ops::attach_element(history.schedule(), sheet.id, free[i].0) {
                         commands.push(cmd);
@@ -911,11 +917,13 @@ impl Breakdown {
             .unwrap_or_default();
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(t!("breakdown.quick_add")).family(fonts::semibold()));
-            let resp = ui.add(
-                TextEdit::singleline(&mut self.quick_add)
-                    .hint_text(t!("breakdown_screen.quick_add_hint"))
-                    .desired_width(220.0),
-            );
+            let resp = ui
+                .add(
+                    TextEdit::singleline(&mut self.quick_add)
+                        .hint_text(t!("breakdown_screen.quick_add_hint"))
+                        .desired_width(220.0),
+                )
+                .named(t!("breakdown.quick_add"));
             if std::mem::take(&mut self.focus_quick_add) {
                 resp.request_focus();
             }
@@ -930,7 +938,9 @@ impl Breakdown {
                             category_name(c),
                         );
                     }
-                });
+                })
+                .response
+                .named(t!("breakdown_screen.in_category"));
             let go = ui.button(t!("breakdown.quick_add_new_element")).clicked()
                 || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
             if go {
@@ -950,11 +960,13 @@ impl Breakdown {
             }
             widgets::bar_end(ui, |ui| {
                 widgets::link_menu(ui, tokens, true, &t!("breakdown_bar.new_category"), |ui| {
-                    let entry = ui.add(
-                        TextEdit::singleline(&mut self.new_category)
-                            .hint_text(t!("breakdown_nav.new_category_hint"))
-                            .desired_width(180.0),
-                    );
+                    let entry = ui
+                        .add(
+                            TextEdit::singleline(&mut self.new_category)
+                                .hint_text(t!("breakdown_nav.new_category_hint"))
+                                .desired_width(180.0),
+                        )
+                        .named(t!("breakdown_bar.new_category"));
                     let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if ops::category_name_taken(history.schedule(), &self.new_category, None) {
                         ui.colored_label(tokens.danger, t!("elements_screen.category_taken"));
@@ -1321,7 +1333,9 @@ mod tests {
         let mut h = harness(with_sheets(1));
         h.run();
         for field in HeaderField::ALL {
-            h.get_by_label(&field.label());
+            // The words, and the box that they name.
+            let found = h.query_all_by_label(&field.label()).count();
+            assert!(found >= 2, "{}: {found}", field.label());
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Repo tasks. `cargo xtask i18n-check` verifies translations (plan §3.6).
 
 mod brand;
+mod guides;
 mod package;
 mod sample;
 
@@ -28,12 +29,23 @@ fn main() -> Result<()> {
             println!("wrote samples/night-train.fdx and samples/night-train.ksched");
             Ok(())
         }
+        Some("guides") => {
+            guides::write(&root(), &root().join("target/guides"))?;
+            println!("wrote target/guides");
+            Ok(())
+        }
         Some("package-macos") => {
-            let skip_build = std::env::args().any(|a| a == "--skip-build");
-            package::package_macos(&root(), &package::Options { skip_build }).map(|_| ())
+            let has = |flag: &str| std::env::args().any(|a| a == flag);
+            let options = package::Options {
+                skip_build: has("--skip-build"),
+                native: has("--native"),
+            };
+            package::package_macos(&root(), &options).map(|_| ())
         }
         _ => {
-            bail!("usage: cargo xtask <i18n-check | icons | sample | package-macos [--skip-build]>")
+            bail!(
+                "usage: cargo xtask <i18n-check | icons | sample | guides | package-macos [--native] [--skip-build]>"
+            )
         }
     }
 }

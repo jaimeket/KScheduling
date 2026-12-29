@@ -40,16 +40,20 @@ impl Shell {
                             (t!("menu.new_from_template"), Action::NewFromTemplate),
                             (t!("menu.open"), Action::Open),
                             (t!("sample.open"), Action::OpenSample),
+                            (t!("tour.title"), Action::Tour),
                             (t!("recovery.open_backup"), Action::ShowBackups),
                         ] {
                             if ui.button(label).clicked() {
                                 picked = Some(action);
                             }
                         }
-                        if self.path.is_some() || self.history.is_dirty() {
-                            ui.add_space(12.0);
-                            if ui.button(t!("home.back")).clicked() {
-                                picked = Some(Action::SwitchTab(self.active));
+                        if self.anything_open() {
+                            ui.add_space(16.0);
+                            let open = RichText::new(t!("documents.open"));
+                            ui.label(open.family(fonts::semibold()));
+                            ui.add_space(4.0);
+                            if let Some(action) = self.open_documents(ui) {
+                                picked = Some(action);
                             }
                         }
                     });

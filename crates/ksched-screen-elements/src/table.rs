@@ -1,5 +1,6 @@
 //! The table of the elements of a category: how much each is used, and in what order.
 
+use ksched_ui::widgets::Named as _;
 use std::collections::HashMap;
 
 use egui::{Id, RichText, Sense, vec2};
@@ -242,7 +243,7 @@ impl Elements {
         commands: &mut Vec<Command>,
     ) {
         let mut all = order.iter().all(|e| self.chosen.contains(e));
-        let tick = ui.checkbox(&mut all, "");
+        let tick = ui.checkbox(&mut all, "").named(t!("common.select_all"));
         if tick.on_hover_text(t!("common.select_all")).changed() {
             self.chosen.clear();
             if all {
@@ -306,11 +307,7 @@ impl Elements {
         custom: bool,
     ) {
         let mut on = self.chosen.contains(&e.id);
-        let tick = ui.checkbox(&mut on, "");
-        let name = e.name.clone();
-        tick.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name.clone())
-        });
+        let tick = ui.checkbox(&mut on, "").named(e.name.as_str());
         if tick.changed() {
             if on {
                 self.chosen.insert(e.id);
@@ -331,12 +328,24 @@ impl Elements {
                 self.clicked = Some((e.id, Tab::Details));
             }
         });
-        if let Some(v) = self.text(ui, Id::new(("el-id", e.id.0)), &e.board_id, 56.0) {
+        if let Some(v) = self.text(
+            ui,
+            Id::new(("el-id", e.id.0)),
+            t!("access.board_id_of", name = e.name),
+            &e.board_id,
+            56.0,
+        ) {
             updated.board_id = v.trim().to_string();
         }
-        ui.checkbox(&mut updated.id_locked, "");
-        if let Some(v) = self.text(ui, Id::new(("el-name", e.id.0)), &e.name, 220.0)
-            && !v.trim().is_empty()
+        ui.checkbox(&mut updated.id_locked, "")
+            .named(t!("access.lock_id_of", name = e.name));
+        if let Some(v) = self.text(
+            ui,
+            Id::new(("el-name", e.id.0)),
+            t!("access.name_of", name = e.name),
+            &e.name,
+            220.0,
+        ) && !v.trim().is_empty()
         {
             updated.name = v.trim().to_string();
         }

@@ -6,6 +6,7 @@ use ksched_core::command::Command;
 use ksched_core::{BoardCommand, HeaderLayout, History, Schedule};
 use ksched_i18n::{t, tr};
 use ksched_report::{HEADER_FIELDS, ReportDef, header_preview, new_header_layout};
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Tokens, widgets};
 
 /// A layout being edited: three texts for the top, a line each.
@@ -145,7 +146,9 @@ impl HeaderDialog {
                     for (i, d) in self.drafts.iter().enumerate() {
                         ui.selectable_value(&mut self.at, i, &d.name);
                     }
-                });
+                })
+                .response
+                .named(t!("reports_screen.header"));
             let label = ui.label(t!("headers.name"));
             let name = TextEdit::singleline(&mut self.drafts[self.at].name).desired_width(170.0);
             ui.add(name).labelled_by(label.id);

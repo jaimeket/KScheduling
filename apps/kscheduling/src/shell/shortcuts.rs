@@ -15,6 +15,13 @@ fn app_shortcuts() -> Vec<(Modifiers, Key, Action, &'static str)> {
     vec![
         (CMD, Key::N, Action::New, "menu.new_schedule"),
         (CMD, Key::O, Action::Open, "menu.open"),
+        (CMD, Key::W, Action::Close, "menu.close_schedule"),
+        (
+            Modifiers::CTRL,
+            Key::Tab,
+            Action::NextDocument,
+            "documents.next",
+        ),
         // Shift first: Cmd+S would match it too.
         (CMD_SHIFT, Key::S, Action::SaveAs, "menu.save_as"),
         (CMD, Key::S, Action::Save, "menu.save"),

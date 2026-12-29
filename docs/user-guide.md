@@ -1,13 +1,15 @@
 # KScheduling user guide
 
-A tour in the order most productions work. Every change can be undone (**Edit > Undo**, or
+A tour in the order most productions work. If you know Movie Magic, see
+[Coming from Movie Magic Scheduling](coming-from-movie-magic.md). Every change can be undone (**Edit > Undo**, or
 Cmd+Z), and the window title shows a dot when there are unsaved changes.
 
 ## 1. Start
 
 - **File > New Schedule** starts with the 24 built-in categories, one Board ("Stripboard") with
   one Sub-Board and the Boneyard.
-- **File > Open Sample Schedule** opens *Night Train*, a short sample production.
+- **Help > Guided Tour** goes through the screens with *Night Train*, a short sample production.
+  **File > Open Sample Schedule** opens it without the tour.
 - **File > New from Template...** starts from a kind of production: Feature Film, Episodic Series,
   Commercial or Music Video, Vertical Series or Multi-Camera. Each brings its categories, strip
   layout, usual sort and how much fits in a day. The sort and the day limit are only what the
@@ -16,9 +18,18 @@ Cmd+Z), and the window title shows a dot when there are unsaved changes.
   Every scene heading becomes a sheet, and every speaking character becomes a Cast Member.
   Tagged elements go to their categories, and a category that does not exist is made.
   New scenes land in the **Boneyard** of every Board. See "Script revisions and tables" below.
-- The name beside the menus shows which schedule is open. Click it for the **Home** screen or a recent
-  schedule.
+- On a Mac, a double-click on a `.ksched` file in Finder opens it.
 - **Production Info...** (a button in the Reports tab) sets the title and company printed on reports.
+
+### Several schedules at once
+
+A schedule opens beside the ones that are open already. The name next to the menus shows which one you are
+looking at: click it to change to another, to go to the **Home** screen, or to open a recent one. **Ctrl+Tab** goes to
+the next. A dot marks those with unsaved changes.
+
+Each keeps its own undo history, selection and split screen. **File > Close Schedule** (Cmd+W) closes the one you
+see. Closing it, or quitting, asks about each schedule with unsaved changes. A file can be open only
+once, and no other schedule can be saved over it.
 
 ### Your work is protected
 
@@ -269,7 +280,10 @@ has a file after a five-second pause.
 
 | Keys | Action |
 |---|---|
-| Cmd+N, O, S, Shift+S | New, open, save, save as |
+| Cmd+N, O, W, S, Shift+S | New, open, close, save, save as |
+| Ctrl+Tab | The next open schedule |
+| Tab, Shift+Tab | The next or previous box or button |
+| Arrows, Enter | In a box with a list: pick a name |
 | Cmd+Z, Shift+Cmd+Z | Undo, redo |
 | Cmd+1 to 7 | Breakdown, Board, Calendar, Day-Out-of-Days, Elements, Red Flags, Reports |
 | Cmd+K | Breakdown: Quick Add |
@@ -284,18 +298,22 @@ has a file after a five-second pause.
 
 **Help > Keyboard Shortcuts** shows this list in the app. (Ctrl replaces Cmd on other systems.)
 
+Every box and button can be reached with Tab and has a name for screen readers such as VoiceOver.
+
 ## Command line
 
 ```sh
 ksched-cli validate film.ksched
 ksched-cli import script.fdx -o film.ksched [--template base.kstemplate] [--name "My Film"]
 ksched-cli import scenes.csv -o film.ksched --template commercial
+ksched-cli import schedule.uss -o film.ksched
 ksched-cli export film.ksched -k breakdown -o scenes.csv
+ksched-cli export film.ksched -k uss -o film.uss
 ksched-cli report film.ksched -k dood -o dood.pdf [--from 2027-03-01 --to 2027-03-31] [--a4]
 ```
 
 `--template` takes a file or one of ours: feature, episodic, commercial, vertical, multi_camera.
-`export` makes `breakdown` or `dood`.
+`export` makes `breakdown` or `dood` as a table, or `sex` or `uss` for other programs.
 
 Report names: one-line, vertical, shooting, dood, dood-summary, daily-total, breakdown,
 calendar, elements, element-detail, conflicts, red-flags. The name of a report saved in the

@@ -1,7 +1,9 @@
 # Packaging (macOS)
 
 ```sh
-cargo xtask package-macos          # builds in release mode, then packages
+rustup target add aarch64-apple-darwin x86_64-apple-darwin   # once
+cargo xtask package-macos            # builds in release mode, then packages
+cargo xtask package-macos --native   # for this Mac's processor only: quicker
 cargo xtask package-macos --skip-build
 ```
 
@@ -9,12 +11,15 @@ It makes, under `target/macos/`:
 
 - `KScheduling.app`: the program, the icon (made from `assets/brand/kscheduling-icon.svg`),
   `Info.plist`, and in `Contents/Resources` the translations, the sample schedule and script,
-  the license and the attributions;
-- `KScheduling-<version>-macos-<arch>.dmg`: the app and a shortcut to `/Applications`, and the
+  the guides (from `docs/`, as web pages), the license and the attributions;
+- `KScheduling-<version>-macos-universal.dmg` (or `-<arch>` with `--native`): the app and a shortcut to `/Applications`, and the
   SHA-256 of the disk image is printed.
 
-The app is built for the machine's architecture (`aarch64` on Apple silicon). A universal binary
-is not made yet.
+The app is universal: one program with the code for Apple silicon and for Intel Macs.
+
+`Info.plist` says that `.ksched` and `.kstemplate` files belong to the app, so a double-click opens them.
+macOS learns that when the app is copied to Applications or first opened. It passes the file in an
+Apple event, which `crates/ksched-macos` receives.
 
 ## Signing
 
@@ -51,6 +56,5 @@ the runner keychain and set the two variables above as secrets. That workflow ha
 
 ## Not done yet
 
-Windows installer, Linux AppImage or Flatpak, a universal macOS binary, opening a `.ksched` by
-double-clicking it in Finder (a file named on the command line does open), and automatic updates.
+Windows installer, Linux AppImage or Flatpak, and automatic updates.
 These are listed under "Future" in `plan.md`.

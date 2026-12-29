@@ -1,5 +1,6 @@
 //! The controls for how text looks, shared by the banner editor and the Strip Designer.
 
+use crate::widgets::Named as _;
 use egui::Ui;
 use ksched_core::design::{Align, FontSize};
 use ksched_i18n::t;
@@ -35,6 +36,7 @@ pub fn size(ui: &mut Ui, id: &str, value: &mut FontSize) {
             }
         })
         .response
+        .named(t!("designer.font_size"))
         .on_hover_text(t!("designer.font_size"));
 }
 
@@ -47,7 +49,7 @@ pub fn font_style(ui: &mut Ui, bold: &mut bool, italic: &mut bool) {
 pub fn color(ui: &mut Ui, value: &mut Option<[u8; 3]>, usual: [u8; 3], name: &str) {
     let mut shown = value.unwrap_or(usual);
     ui.label(name);
-    if ui.color_edit_button_srgb(&mut shown).changed() {
+    if ui.color_edit_button_srgb(&mut shown).named(name).changed() {
         *value = Some(shown);
     }
     if value.is_some()

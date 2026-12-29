@@ -53,6 +53,7 @@ export_dood = "Day-Out-of-Days (CSV)..."
 import_universal = "Import Universal Schedule (.uss)..."
 export_sex = "Scheduling Export (.sex)..."
 export_universal = "Universal Schedule (.uss)..."
+close_schedule = "Close Schedule"
 
 # ---------------------------------------------------------------- tabs / screens
 [tabs]
@@ -454,6 +455,7 @@ scheduled = "Scheduled"
 [unsaved]
 title = "Unsaved changes"
 dont_save = "Don't Save"
+question = "{name} has unsaved changes."
 
 # ---------------------------------------------------------------- strip designer fields (M3)
 [strip_fields]
@@ -1169,6 +1171,7 @@ goldenrod = "Goldenrod"
 buff = "Buff"
 salmon = "Salmon"
 cherry = "Cherry"
+color = "Page color"
 
 [table_import]
 title = "Import Table"
@@ -1261,3 +1264,61 @@ quantities_other = "{count} quantities"
 calendars_one = "the calendar of {count} Sub-Board"
 calendars_other = "the calendars of {count} Sub-Boards"
 letters = "some letters, written more simply"
+
+[documents]
+open = "Open schedules"
+next = "Next open schedule"
+already_open = "{name} was already open."
+open_elsewhere = "{name} is open as another schedule. Choose another name, or close it first."
+
+[access]
+day_limit = "Most in a day"
+go_to_date = "Go to date"
+category = "Category"
+element = "Element"
+field = "Field"
+comparison = "Comparison"
+sort_order = "Order"
+board_id_of = "Board ID of {name}"
+name_of = "Name of {name}"
+lock_id_of = "Lock the ID of {name}"
+new_category = "New category's name"
+
+[help]
+user_guide = "User Guide"
+from_mms = "Coming from Movie Magic"
+not_found = "The guides were not found next to the app."
+
+[tour]
+title = "Guided Tour"
+step = "{number} of {total}"
+forward = "Next Step"
+back = "Previous Step"
+done = "Done"
+welcome_title = "A schedule from script to print"
+welcome_text = "This is Night Train, a short film with 18 scenes. The tour goes through the screens in the order most productions use them. It is a copy: change anything you like."
+welcome_try = "Your own film starts with File > Import Script."
+breakdown_title = "1. Break down"
+breakdown_text = "Each scene has a sheet: its heading at the top, and below it who and what it needs, by category. The arrows at the top left go from sheet to sheet."
+breakdown_try = "Try it: press Cmd+K, type LEDGER, choose Props and press Enter."
+board_title = "2. Arrange"
+board_text = "Each scene is a strip, coloured by interior or exterior and time of day. Scenes without a day wait in the Boneyard, which is in the Sub-Board menu."
+board_try = "Try it: drag a strip to another day. Cmd+Z puts it back."
+days_title = "3. Make the days"
+days_text = "A day break ends each shoot day. The arrow beside New Day Break puts them in by pages or by time, and a banner notes a company move or a meal."
+days_try = "Try it: select a strip and press Cmd+B for a banner."
+calendar_title = "4. Give it dates"
+calendar_text = "The start date and the working week turn day numbers into dates. Right-click a day for a holiday, a day off, a move, an event or a red flag."
+calendar_try = "Try it: drag a scene from one shoot day to another."
+dood_title = "5. See who works when"
+dood_text = "The Day-Out-of-Days follows from the Board by itself: SW is a start, W a work day, H a hold and WF a finish."
+dood_try = "Try it: choose another category at the top, such as Sets at the end of the list."
+elements_title = "6. Keep the lists tidy"
+elements_text = "Every person, prop and place is here once. Rename one and it changes on every sheet; merge two spellings of the same thing. The Red Flags tab has the days when someone cannot work."
+elements_try = "Try it: click the pencil beside ANA to see her days."
+reports_title = "7. Print"
+reports_text = "Choose a report on the left. What you see is what prints, and it also goes to PDF, and for most reports to Excel."
+reports_try = "Try it: open the Shooting Schedule."
+next_title = "That is all of it"
+next_text = "Help has the user guide, a page for those who know Movie Magic, and the keyboard shortcuts."
+next_try = "Close Night Train without saving, or keep it to practise."

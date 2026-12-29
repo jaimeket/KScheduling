@@ -204,6 +204,15 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | CSV export | Column names are in English in every language, so that the file can be read back. Days and dates are those of the current Board. | by design |
 | Templates | The categories, sorts and limits (4, 7, 12 and 12 pages, or 12 hours for commercials) are ours, from common practice. An AD should confirm them. | unverified |
 
+## M16: Several schedules
+
+| Area | Choice | Status |
+|---|---|---|
+| Opening | Adds a schedule. An empty one that nothing was done with gives way. | by design |
+| The same file twice | Shows the one that is open. Saving another schedule over an open file is refused. | by design |
+| A copy of unsaved work whose file is open | Is restored without its file, so that Save asks for a name. | by design |
+| Quitting | Asks about each unsaved schedule in turn, and Cancel forgets the answers given so far. | by design |
+
 ## M15: Reports and printing
 
 | Area | Choice | Status |

@@ -4,6 +4,7 @@
 mod canvas;
 pub mod looks;
 
+use crate::widgets::Named as _;
 use egui::{RichText, vec2};
 use ksched_core::Schedule;
 use ksched_core::design::{Align, BarDesign, FieldKind, Lines, MAX_ROWS, VAlign};
@@ -63,7 +64,9 @@ pub fn lines(ui: &mut egui::Ui, tokens: &Tokens, design: &mut BarDesign) {
             for lines in Lines::ALL {
                 ui.selectable_value(&mut design.lines, lines, lines_name(lines));
             }
-        });
+        })
+        .response
+        .named(t!("board.lines"));
     ui.add_enabled_ui(design.lines != Lines::None, |ui| {
         ui.selectable_value(&mut design.dotted, false, t!("board.solid"));
         ui.selectable_value(&mut design.dotted, true, t!("board.dotted"));
@@ -140,7 +143,9 @@ fn cell_options(
                             cell.field = cell.field.with_category(c.id);
                         }
                     }
-                });
+                })
+                .response
+                .named(t!("access.category"));
         }
         if let FieldKind::CustomText(text) = &mut cell.field {
             let caption = ui.label(t!("designer.custom_text"));

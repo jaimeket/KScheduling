@@ -16,6 +16,7 @@ ksched-i18n = { path = "crates/ksched-i18n" }
 ksched-ui = { path = "crates/ksched-ui" }
 ksched-core = { path = "crates/ksched-core" }
 ksched-io = { path = "crates/ksched-io" }
+ksched-macos = { path = "crates/ksched-macos" }
 ksched-engine = { path = "crates/ksched-engine" }
 ksched-layout = { path = "crates/ksched-layout" }
 ksched-report = { path = "crates/ksched-report" }

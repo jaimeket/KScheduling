@@ -2445,6 +2445,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ksched-macos"
+version = "1.0.0-rc.1"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "ksched-report"
 version = "1.0.0-rc.1"
 dependencies = [
@@ -2638,6 +2646,7 @@ dependencies = [
  "ksched-i18n",
  "ksched-io",
  "ksched-layout",
+ "ksched-macos",
  "ksched-report",
  "ksched-screen-board",
  "ksched-screen-breakdown",
@@ -2650,6 +2659,7 @@ dependencies = [
  "ksched-screen-reports",
  "ksched-testkit",
  "ksched-ui",
+ "lopdf",
  "rfd",
  "tempfile",
  "tracing-subscriber",
@@ -3164,6 +3174,7 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]

@@ -107,7 +107,7 @@ fn deleting_recovered_work_takes_two_clicks_and_later_keeps_it() {
 }
 
 #[test]
-fn a_backup_opens_as_an_unsaved_copy_after_asking() {
+fn a_backup_opens_as_an_unsaved_copy_beside_the_schedule() {
     let dir = tempfile::tempdir().unwrap();
     let film = dir.path().join("film.ksched");
     let mut h = shell(dir.path());
@@ -123,11 +123,15 @@ fn a_backup_opens_as_an_unsaved_copy_after_asking() {
     h.get_by_label("Only film.ksched");
     h.get_by_label("Open a Copy").click();
     settle(&mut h);
-    h.get_by_label("Unsaved changes");
-    assert_eq!(scenes(&h), 7, "nothing replaced yet");
+    assert!(!h.state().prompting(), "nothing is replaced");
+    assert_eq!(scenes(&h), 6);
+    assert!(h.state().is_dirty());
+    // Without saving the copy, the schedule is there as it was.
+    h.state_mut().request_close();
+    settle(&mut h);
     h.get_by_label("Don't Save").click();
     settle(&mut h);
-    assert_eq!(scenes(&h), 6);
+    assert_eq!(scenes(&h), 7);
     assert!(h.state().is_dirty());
 }
 

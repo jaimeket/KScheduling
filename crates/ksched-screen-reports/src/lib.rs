@@ -786,8 +786,9 @@ impl ReportsScreen {
                                 &mut i.prepared_by,
                             ),
                         ] {
-                            ui.label(label);
-                            ui.add(egui::TextEdit::singleline(value).desired_width(240.0));
+                            let label = ui.label(label);
+                            ui.add(egui::TextEdit::singleline(value).desired_width(240.0))
+                                .labelled_by(label.id);
                             ui.end_row();
                         }
                     });

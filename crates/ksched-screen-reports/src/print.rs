@@ -1,6 +1,7 @@
 //! The print dialog. The pages go to the system's own print command (CUPS, on macOS and Linux), which
 //! needs no more permissions than the app has. Where there is none, the PDF viewer prints.
 
+use ksched_ui::widgets::Named as _;
 use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
@@ -201,11 +202,14 @@ impl PrintDialog {
                                         let now = &mut self.printer;
                                         ui.selectable_value(now, name.clone(), name);
                                     }
-                                });
+                                })
+                                .response
+                                .named(t!("print.printer"));
                         }
                         ui.end_row();
                         ui.label(t!("print.copies"));
-                        ui.add(egui::DragValue::new(&mut self.copies).range(1..=99));
+                        ui.add(egui::DragValue::new(&mut self.copies).range(1..=99))
+                            .named(t!("print.copies"));
                         ui.end_row();
                         let label = ui.label(t!("print.pages"));
                         ui.horizontal(|ui| {

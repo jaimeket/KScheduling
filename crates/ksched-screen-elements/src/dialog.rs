@@ -18,6 +18,7 @@ use ksched_layout::{category_name, format_date};
 use ksched_screen_calendar::event_kind_name;
 use ksched_screen_flags::FlagsUi;
 use ksched_screen_images::ImagesUi;
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Icon, Tokens, fonts, widgets};
 
 use crate::{Current, refusal};
@@ -290,7 +291,8 @@ impl ElementDialog {
                     ui.checkbox(&mut rule.allow_drop, t!("elements.allow_drop_pickup"));
                     ui.horizontal(|ui| {
                         ui.label(t!("elements.min_days_between_drop_pickup"));
-                        ui.add(egui::DragValue::new(&mut rule.min_days).range(0..=365));
+                        ui.add(egui::DragValue::new(&mut rule.min_days).range(0..=365))
+                            .named(t!("elements.min_days_between_drop_pickup"));
                     });
                 });
             });
@@ -355,12 +357,15 @@ impl ElementDialog {
                     for other in s.panel_elements().filter(free).take(300) {
                         ui.selectable_value(&mut self.link_target, Some(other.id), &other.name);
                     }
-                });
+                })
+                .response
+                .named(t!("elements_links.link_pick"));
             ui.add(
                 TextEdit::singleline(&mut self.link_scope)
                     .hint_text(t!("elements_links.link_episodes_hint"))
                     .desired_width(150.0),
-            );
+            )
+            .named(t!("elements_links.link_episodes_hint"));
             ui.checkbox(&mut self.link_retroactive, t!("elements.retroactive"));
             let button = egui::Button::new(t!("elements_links.link_add"));
             if ui.add_enabled(self.link_target.is_some(), button).clicked()

@@ -1,6 +1,8 @@
 //! Every screen in every theme, both densities. The pictures need a graphics device, so they are
 //! only drawn when `KSCHED_SHOTS=<folder>` says where to keep them; the layout always runs.
 
+mod common;
+
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ksched_core::{Assignment, Command, HeaderKey, History, ops};
@@ -40,6 +42,8 @@ const TABS: [&str; 7] = [
 
 fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
     let dir = std::env::var_os("KSCHED_SHOTS").map(std::path::PathBuf::from);
+    // The tour opens the sample, which is in the folder of the source.
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(|cc| Shell::new(&cc.egui_ctx));
@@ -54,7 +58,12 @@ fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
         compact,
         ..Default::default()
     });
+    let nameless = std::cell::RefCell::new(Vec::new());
     let shot = |h: &mut Harness<'_, Shell>, name: &str| {
+        let found = common::nameless(h).into_iter();
+        nameless
+            .borrow_mut()
+            .extend(found.map(|n| format!("{name}: {n}")));
         if let Some(dir) = &dir {
             let image = h.render().expect("drawn");
             image
@@ -77,6 +86,32 @@ fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
     }
     find_and_replace(&mut h, &shot);
     imports(&mut h, &shot);
+    tour(&mut h, &shot);
+    let nameless = nameless.into_inner();
+    assert!(nameless.is_empty(), "{nameless:#?}");
+}
+
+/// The guided tour, to its end.
+fn tour(h: &mut Harness<'_, Shell>, shot: &dyn Fn(&mut Harness<'_, Shell>, &str)) {
+    h.get_by_label("Help").click();
+    h.run_steps(4);
+    h.get_by_label("User Guide");
+    h.get_by_label("Guided Tour").click();
+    h.run_steps(4);
+    shot(h, "Tour-start");
+    let mut steps = 1;
+    while let Some(next) = h.query_by_label("Next Step") {
+        next.click();
+        h.run_steps(4);
+        steps += 1;
+        if steps == 3 {
+            shot(h, "Tour-board");
+        }
+    }
+    assert_eq!(steps, 9);
+    h.get_by_label("Done").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("9 of 9").is_none());
 }
 
 /// Advanced Find & Replace with a rule, and the list of changes.
@@ -125,9 +160,11 @@ fn imports(h: &mut Harness<'_, Shell>, shot: &dyn Fn(&mut Harness<'_, Shell>, &s
     h.get_by_label("File").click();
     h.run_steps(4);
     shot(h, "File-menu");
-    h.get_by_label("New from Template...").click();
+    h.get_by_label("Close Schedule").click();
+    closes(h, "Unsaved", &["Don't Save", "Cancel"]);
+    h.get_by_label("File").click();
     h.run_steps(4);
-    h.get_by_label("Don't Save").click();
+    h.get_by_label("New from Template...").click();
     closes(h, "Templates", &["Multi-Camera", "From a file", "Cancel"]);
 
     // Every scene of the schedule but the first two, one with other pages, and new ones.

@@ -47,6 +47,40 @@ pub fn info_plist(version: &str) -> String {
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>{APP_NAME} Schedule</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>CFBundleTypeIconFile</key><string>{APP_NAME}</string>
+      <key>LSItemContentTypes</key><array><string>{BUNDLE_ID}.schedule</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>{APP_NAME} Template</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>CFBundleTypeIconFile</key><string>{APP_NAME}</string>
+      <key>LSItemContentTypes</key><array><string>{BUNDLE_ID}.template</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>{BUNDLE_ID}.schedule</string>
+      <key>UTTypeDescription</key><string>{APP_NAME} Schedule</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>ksched</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>{BUNDLE_ID}.template</string>
+      <key>UTTypeDescription</key><string>{APP_NAME} Template</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>kstemplate</string></array></dict>
+    </dict>
+  </array>
   <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 Ketcom. MIT license.</string>
 </dict>
 </plist>
@@ -83,7 +117,12 @@ fn copy_dir(from: &Path, to: &Path) -> Result<usize> {
 
 pub struct Options {
     pub skip_build: bool,
+    /// For this Mac's processor only: quicker, for trying things out.
+    pub native: bool,
 }
+
+/// Apple Silicon and Intel.
+const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
 
 #[allow(dead_code)]
 pub struct Built {
@@ -106,28 +145,43 @@ pub fn package_macos(root: &Path, options: &Options) -> Result<Built> {
         std::fs::remove_dir_all(&app).with_context(|| format!("cannot clear {}", app.display()))?;
     }
     if !options.skip_build {
+        let mut build = Command::new("cargo");
+        build.current_dir(root);
+        build.args(["build", "--release", "--locked", "-p", "kscheduling"]);
+        if !options.native {
+            build.args(TARGETS.iter().flat_map(|t| ["--target", *t]));
+        }
         run(
-            Command::new("cargo").current_dir(root).args([
-                "build",
-                "--release",
-                "-p",
-                "kscheduling",
-            ]),
-            "cargo build --release",
+            &mut build,
+            "cargo build --release (a universal app needs `rustup target add x86_64-apple-darwin aarch64-apple-darwin`, or use --native)",
         )?;
     }
-    let binary = root.join("target/release/kscheduling");
-    if !binary.is_file() {
+    let binaries: Vec<PathBuf> = match options.native {
+        true => vec![root.join("target/release/kscheduling")],
+        false => TARGETS
+            .iter()
+            .map(|t| root.join(format!("target/{t}/release/kscheduling")))
+            .collect(),
+    };
+    if let Some(missing) = binaries.iter().find(|b| !b.is_file()) {
         bail!(
             "{} not found: build first or drop --skip-build",
-            binary.display()
+            missing.display()
         );
     }
 
     let (macos, resources) = (app.join("Contents/MacOS"), app.join("Contents/Resources"));
     std::fs::create_dir_all(&macos)?;
     std::fs::create_dir_all(&resources)?;
-    std::fs::copy(&binary, macos.join(APP_NAME))?;
+    // One program with the code for each processor.
+    run(
+        Command::new("lipo")
+            .arg("-create")
+            .args(&binaries)
+            .arg("-output")
+            .arg(macos.join(APP_NAME)),
+        "lipo",
+    )?;
     std::fs::write(app.join("Contents/Info.plist"), info_plist(version))?;
     std::fs::write(app.join("Contents/PkgInfo"), "APPL????")?;
 
@@ -151,6 +205,7 @@ pub fn package_macos(root: &Path, options: &Options) -> Result<Built> {
         crate::sample::write(&samples)?;
     }
     copy_dir(&samples, &resources.join("samples"))?;
+    crate::guides::write(root, &resources.join("guides"))?;
     std::fs::copy(root.join("LICENSE"), resources.join("LICENSE"))?;
     std::fs::copy(
         root.join("ATTRIBUTION.md"),
@@ -188,7 +243,10 @@ pub fn package_macos(root: &Path, options: &Options) -> Result<Built> {
     std::os::unix::fs::symlink("/Applications", stage.join("Applications"))?;
     let dmg = out.join(format!(
         "{APP_NAME}-{version}-macos-{}.dmg",
-        std::env::consts::ARCH
+        match options.native {
+            true => std::env::consts::ARCH,
+            false => "universal",
+        }
     ));
     if dmg.exists() {
         std::fs::remove_file(&dmg)?;
@@ -266,6 +324,9 @@ mod tests {
             "<key>CFBundleIdentifier</key><string>co.ketcom.kscheduling</string>",
             "<key>CFBundleShortVersionString</key><string>1.0.0</string>",
             "<key>NSHighResolutionCapable</key><true/>",
+            "<string>co.ketcom.kscheduling.schedule</string>",
+            "<array><string>ksched</string></array>",
+            "<array><string>kstemplate</string></array>",
         ] {
             assert!(plist.contains(needle), "missing {needle}");
         }

@@ -13,6 +13,7 @@ use ksched_layout::{
     text_color_for,
 };
 use ksched_ui::strip_editor::{self, looks};
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Icon, Tokens, widgets};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -266,12 +267,15 @@ fn top(state: &mut DesignerState, ui: &mut egui::Ui, history: &mut History) {
                         state.load(history.schedule(), *id);
                     }
                 }
-            });
+            })
+            .response
+            .named(t!("board.layout"));
         ui.add(
             egui::TextEdit::singleline(&mut state.layout.name)
                 .desired_width(160.0)
                 .hint_text(t!("designer.layout_name")),
-        );
+        )
+        .named(t!("designer.layout_name"));
         if ui
             .add_enabled(
                 !in_use_by_board,
@@ -395,11 +399,12 @@ fn colors_tab(state: &mut DesignerState, ui: &mut egui::Ui, tokens: &Tokens) {
     for (i, rule) in state.colors.iter_mut().enumerate() {
         ui.horizontal(|ui| {
             ui.label(t!("designer.rule_ie"));
-            optional_text(ui, &mut rule.int_ext);
+            optional_text(ui, &mut rule.int_ext, t!("designer.rule_ie"));
             ui.label(t!("designer.rule_tod"));
-            optional_text(ui, &mut rule.time_of_day);
+            optional_text(ui, &mut rule.time_of_day, t!("designer.rule_tod"));
             ui.label(t!("designer.background"));
-            ui.color_edit_button_srgb(&mut rule.fill);
+            ui.color_edit_button_srgb(&mut rule.fill)
+                .named(t!("designer.background"));
             let usual = text_color_for(rule.fill);
             looks::color(ui, &mut rule.text, usual, &t!("designer.text_color"));
             if ksched_ui::widgets::icon_button_enabled(
@@ -449,13 +454,15 @@ fn colors_tab(state: &mut DesignerState, ui: &mut egui::Ui, tokens: &Tokens) {
 }
 
 /// A text box where empty means "any" (`None`).
-fn optional_text(ui: &mut egui::Ui, value: &mut Option<String>) {
+fn optional_text(ui: &mut egui::Ui, value: &mut Option<String>, name: String) {
     let mut text = value.clone().unwrap_or_default();
-    let resp = ui.add(
-        egui::TextEdit::singleline(&mut text)
-            .desired_width(70.0)
-            .hint_text(t!("designer.any")),
-    );
+    let resp = ui
+        .add(
+            egui::TextEdit::singleline(&mut text)
+                .desired_width(70.0)
+                .hint_text(t!("designer.any")),
+        )
+        .named(name);
     if resp.changed() {
         *value = if text.trim().is_empty() {
             None

@@ -14,6 +14,7 @@ use ksched_core::{
 use ksched_engine::conflicts::conflicts;
 use ksched_engine::dood::{self, Code, CompanyDay, Dood, DoodRow, SortRule};
 use ksched_i18n::{t, tr};
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Icon, Tokens, fonts, icons, widgets};
 
 use letters::LettersDialog;
@@ -299,7 +300,9 @@ impl DoodScreen {
                             self.category = Some(c.id);
                         }
                     }
-                });
+                })
+                .response
+                .named(t!("access.category"));
             ui.separator();
             // The order is for the elements down the side.
             let text = match self.sort.len() {
@@ -782,7 +785,8 @@ impl DoodScreen {
                     );
                     ui.horizontal(|ui| {
                         ui.label(t!("elements.min_days_between_drop_pickup"));
-                        ui.add(egui::DragValue::new(&mut dialog.rule.min_days).range(0..=365));
+                        ui.add(egui::DragValue::new(&mut dialog.rule.min_days).range(0..=365))
+                            .named(t!("elements.min_days_between_drop_pickup"));
                     });
                 });
                 ui.add_space(6.0);

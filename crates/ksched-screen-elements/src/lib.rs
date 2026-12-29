@@ -8,6 +8,7 @@ mod category;
 mod dialog;
 mod table;
 
+use ksched_ui::widgets::Named as _;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{Align2, DragAndDrop, Frame, Id, RichText, Sense, Stroke, TextEdit, vec2};
@@ -199,7 +200,8 @@ impl Elements {
         ui.separator();
         let taken = ops::category_name_taken(s, &self.new_category, None);
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut self.new_category).desired_width(120.0));
+            ui.add(TextEdit::singleline(&mut self.new_category).desired_width(120.0))
+                .named(t!("access.new_category"));
             if ui.button(t!("elements.add_category")).clicked()
                 && let Ok(new) =
                     ops::new_category(history.schedule_mut_for_ids(), &self.new_category)
@@ -259,11 +261,13 @@ impl Elements {
         commands: &mut Vec<Command>,
     ) {
         ui.horizontal_wrapped(|ui| {
-            let entry = ui.add(
-                TextEdit::singleline(&mut self.new_element)
-                    .hint_text(t!("elements_screen.new_element_hint"))
-                    .desired_width(200.0),
-            );
+            let entry = ui
+                .add(
+                    TextEdit::singleline(&mut self.new_element)
+                        .hint_text(t!("elements_screen.new_element_hint"))
+                        .desired_width(200.0),
+                )
+                .named(t!("elements_screen.new_element_hint"));
             let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if (ui.button(t!("common.add")).clicked() || enter)
                 && !self.new_element.trim().is_empty()
@@ -322,6 +326,7 @@ impl Elements {
             }
             ui.separator();
             ui.add(egui::DragValue::new(&mut self.renumber_start).range(0..=100_000))
+                .named(t!("elements_screen.renumber_from"))
                 .on_hover_text(t!("elements_screen.renumber_from"));
             if widgets::link_button(ui, tokens, true, &t!("elements_screen.renumber"))
                 .on_hover_text(t!("elements_screen.renumber_hint"))
@@ -481,17 +486,26 @@ impl Elements {
     }
 
     /// A text box over a buffer. Returns the text when it was edited and the box lost focus.
-    fn text(&mut self, ui: &mut egui::Ui, id: Id, current: &str, width: f32) -> Option<String> {
+    fn text(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: Id,
+        name: String,
+        current: &str,
+        width: f32,
+    ) -> Option<String> {
         let focused = ui.memory(|m| m.has_focus(id));
         let buf = self.buffers.entry(id).or_default();
         if !focused {
             *buf = current.to_string();
         }
         // In a table a text box is otherwise squeezed to what the column had last frame.
-        let resp = ui.add_sized(
-            vec2(width, 20.0),
-            TextEdit::singleline(buf).id(id).desired_width(width),
-        );
+        let resp = ui
+            .add_sized(
+                vec2(width, 20.0),
+                TextEdit::singleline(buf).id(id).desired_width(width),
+            )
+            .named(name);
         (resp.lost_focus() && buf.trim() != current).then(|| buf.clone())
     }
 }

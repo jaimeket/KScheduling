@@ -6,10 +6,12 @@ use ksched_i18n::t;
 use kscheduling::shell::Shell;
 
 fn main() -> anyhow::Result<()> {
-    let file: Option<std::path::PathBuf> = std::env::args_os()
-        .nth(1)
+    let files: Vec<std::path::PathBuf> = std::env::args_os()
+        .skip(1)
         .map(Into::into)
-        .filter(|p: &std::path::PathBuf| p.is_file());
+        .filter(|p: &std::path::PathBuf| p.is_file())
+        .collect();
+    ksched_macos::listen();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
@@ -34,9 +36,11 @@ fn main() -> anyhow::Result<()> {
         Box::new(move |cc| {
             let mut shell = Shell::with_saved_preferences(&cc.egui_ctx);
             // `kscheduling film.ksched` opens that file.
-            if let Some(path) = &file {
+            for path in &files {
                 shell.open_file(path);
             }
+            let ctx = cc.egui_ctx.clone();
+            ksched_macos::on_arrival(move || ctx.request_repaint());
             Ok(Box::new(shell))
         }),
     )

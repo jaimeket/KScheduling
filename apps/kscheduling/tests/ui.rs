@@ -41,18 +41,27 @@ fn imported_scene_shows_in_the_breakdown_and_undo_removes_it() {
 }
 
 #[test]
-fn new_schedule_asks_before_discarding_unsaved_changes() {
+fn a_new_schedule_opens_beside_and_closing_asks_about_unsaved_changes() {
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(|cc| Shell::new(&cc.egui_ctx));
     h.run();
-    // Clean document: New goes straight through.
+    // An empty schedule gives way to the new one.
     h.state_mut().request_new();
     assert!(!h.state().prompting());
+    assert_eq!(h.state().open_names().len(), 1);
 
     h.state_mut().import_fdx_xml(FDX);
     assert!(h.state().is_dirty());
     h.state_mut().request_new();
+    h.run();
+    assert!(!h.state().prompting(), "nothing is replaced");
+    assert_eq!(h.state().history().schedule().sheets().count(), 0);
+    let names = ["Untitled Schedule", "Untitled Schedule 2"];
+    assert_eq!(h.state().open_names(), names);
+    // Closing the clean one goes back to the first; closing that one asks.
+    h.state_mut().request_close();
+    h.state_mut().request_close();
     h.run();
     assert!(h.state().prompting());
     assert_eq!(
@@ -67,7 +76,7 @@ fn new_schedule_asks_before_discarding_unsaved_changes() {
     assert!(!h.state().prompting());
     assert_eq!(h.state().history().schedule().sheets().count(), 1);
 
-    h.state_mut().request_new();
+    h.state_mut().request_close();
     h.run();
     h.get_by_label("Don't Save").click();
     h.run();

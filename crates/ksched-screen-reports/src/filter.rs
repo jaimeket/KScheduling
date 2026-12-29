@@ -1,5 +1,6 @@
 //! Which elements a scene must have one of to be in the report.
 
+use ksched_ui::widgets::Named as _;
 use std::collections::BTreeSet;
 
 use egui::{Align2, RichText, vec2};
@@ -37,7 +38,8 @@ impl FilterDialog {
                 ui.label(RichText::new(t!("filter.help")).color(tokens.text_dim));
                 ui.horizontal(|ui| {
                     let edit = egui::TextEdit::singleline(&mut self.search);
-                    ui.add(edit.desired_width(230.0).hint_text(t!("filter.search")));
+                    ui.add(edit.desired_width(230.0).hint_text(t!("filter.search")))
+                        .named(t!("filter.search"));
                     let none = egui::Button::new(t!("filter.none"));
                     if ui.add_enabled(!self.chosen.is_empty(), none).clicked() {
                         self.chosen.clear();

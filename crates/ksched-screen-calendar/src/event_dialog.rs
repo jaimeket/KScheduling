@@ -7,6 +7,7 @@ use ksched_core::{
     BoardCommand, BoardId, ElementId, Event, EventId, EventKind, History, SubBoardId,
 };
 use ksched_i18n::t;
+use ksched_ui::widgets::Named as _;
 
 use crate::event_kind_name;
 
@@ -84,15 +85,19 @@ impl EventDialog {
                 });
                 ui.horizontal(|ui| {
                     ui.label(t!("calendar_screen.event_name"));
-                    ui.add(egui::TextEdit::singleline(&mut self.event.name).desired_width(220.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.event.name).desired_width(220.0))
+                        .named(t!("calendar_screen.event_name"));
                 });
                 ui.horizontal(|ui| {
                     ui.label(t!("calendar_screen.event_start"));
-                    ui.add(egui::TextEdit::singleline(&mut self.start).desired_width(100.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.start).desired_width(100.0))
+                        .named(t!("calendar_screen.event_start"));
                     ui.label(t!("calendar_screen.event_end"));
-                    ui.add(egui::TextEdit::singleline(&mut self.end).desired_width(100.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.end).desired_width(100.0))
+                        .named(t!("calendar_screen.event_end"));
                     ui.label(t!("calendar_screen.event_color"));
-                    ui.color_edit_button_srgb(&mut self.event.color);
+                    ui.color_edit_button_srgb(&mut self.event.color)
+                        .named(t!("calendar_screen.event_color"));
                 });
                 if self.error {
                     ui.colored_label(
@@ -181,7 +186,8 @@ impl EventDialog {
             egui::TextEdit::singleline(&mut self.search)
                 .hint_text(t!("calendar_screen.event_search"))
                 .desired_width(220.0),
-        );
+        )
+        .named(t!("calendar_screen.event_search"));
         let needle = self.search.trim().to_lowercase();
         let matches: Vec<(ElementId, String)> = s
             .bookable_elements()

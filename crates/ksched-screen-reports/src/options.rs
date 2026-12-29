@@ -7,6 +7,7 @@ use ksched_i18n::t;
 use ksched_report::page::{LineMode, Paper};
 use ksched_report::{GroupBy, PageBreak, QuantityMode, ReportFont, ReportKind};
 use ksched_screen_board::designer::DesignerState;
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Tokens, widgets};
 
 use crate::filter::FilterDialog;
@@ -148,7 +149,9 @@ impl ReportsScreen {
                                 self.def.layout = Some(l.id).filter(|id| Some(*id) != board);
                             }
                         }
-                    });
+                    })
+                    .response
+                    .named(t!("board.layout"));
                 if ui.button(t!("reports_screen.design")).clicked()
                     && let (Some((layout, _)), Some((board, _))) = (shown, self.selection)
                 {
@@ -198,7 +201,9 @@ impl ReportsScreen {
                     for name in &names {
                         ui.selectable_value(now, name.clone(), name);
                     }
-                });
+                })
+                .response
+                .named(t!("reports_screen.header"));
             if ui.button(t!("reports_screen.edit_headers")).clicked() {
                 self.headers = Some(HeaderDialog::new(s, now));
             }
@@ -278,17 +283,21 @@ impl ReportsScreen {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(t!("reports_screen.from"));
-                let a = ui.add(
-                    egui::TextEdit::singleline(&mut self.from_text)
-                        .desired_width(86.0)
-                        .hint_text(t!("reports_screen.dates_hint")),
-                );
+                let a = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.from_text)
+                            .desired_width(86.0)
+                            .hint_text(t!("reports_screen.dates_hint")),
+                    )
+                    .named(t!("reports_screen.from"));
                 ui.label(t!("reports_screen.to"));
-                let b = ui.add(
-                    egui::TextEdit::singleline(&mut self.to_text)
-                        .desired_width(86.0)
-                        .hint_text(t!("reports_screen.dates_hint")),
-                );
+                let b = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.to_text)
+                            .desired_width(86.0)
+                            .hint_text(t!("reports_screen.dates_hint")),
+                    )
+                    .named(t!("reports_screen.to"));
                 if a.lost_focus() || b.lost_focus() {
                     let parse = |text: &str| -> Result<Option<Date>, ()> {
                         if text.trim().is_empty() {
@@ -363,7 +372,9 @@ impl ReportsScreen {
                         for e in s.elements().filter(listed).take(500) {
                             ui.selectable_value(&mut self.def.element, Some(e.id), &e.name);
                         }
-                    });
+                    })
+                    .response
+                    .named(t!("access.element"));
             });
         }
         if kind == ReportKind::Breakdown {

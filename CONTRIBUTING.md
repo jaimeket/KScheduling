@@ -26,6 +26,7 @@ All four must pass before a change is merged (CI runs them on macOS, Windows and
   PDF and Excel.
 - `ksched-screen-*`: one crate per screen. `ksched-ui`: theme, fonts, shared widgets.
   `apps/kscheduling`: the window and menus. `apps/ksched-cli`: the command line.
+- `ksched-macos`: receives the files that Finder opens. The only crate where `unsafe` is allowed; keep it small.
 - `ksched-testkit`: sample and large productions for tests.
 
 ## Rules we keep

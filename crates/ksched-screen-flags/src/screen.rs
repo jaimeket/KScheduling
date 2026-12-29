@@ -1,5 +1,6 @@
 //! The Red Flags tab: elements, dates and a type to flag, and every flag of the schedule in a table.
 
+use ksched_ui::widgets::Named as _;
 use std::collections::BTreeSet;
 
 use egui::{Frame, RichText, vec2};
@@ -155,7 +156,9 @@ impl RedFlagsScreen {
                                     let text = text.color(rgb(k.color));
                                     ui.selectable_value(&mut new.kind, Some(k.id), text);
                                 }
-                            });
+                            })
+                            .response
+                            .named(t!("flags_ui.flag_type"));
                         if ui.button(t!("flags_ui.types_button")).clicked() {
                             self.dialogs.open_types();
                         }
@@ -234,7 +237,8 @@ impl RedFlagsScreen {
                 egui::TextEdit::singleline(&mut self.find)
                     .hint_text(t!("flags_ui.filter_hint"))
                     .desired_width(200.0),
-            );
+            )
+            .named(t!("flags_ui.filter_hint"));
             let types = history.schedule().red_flag_types();
             let label = self
                 .kind
@@ -247,7 +251,9 @@ impl RedFlagsScreen {
                     for k in types {
                         ui.selectable_value(&mut self.kind, Some(k.id), &k.name);
                     }
-                });
+                })
+                .response
+                .named(t!("flags_ui.flag_type"));
             ui.checkbox(&mut self.only_chosen, t!("flags_ui.only_chosen"));
             ui.checkbox(&mut self.only_hits, t!("flags_ui.only_hits"));
             ui.add_space(10.0);
@@ -297,6 +303,7 @@ impl RedFlagsScreen {
                         let mut all = flags.iter().all(|f| self.selected.contains(&f.id));
                         if ui
                             .checkbox(&mut all, "")
+                            .named(t!("common.select_all"))
                             .on_hover_text(t!("common.select_all"))
                             .changed()
                         {
@@ -322,7 +329,13 @@ impl RedFlagsScreen {
                         ui.end_row();
                         for f in flags {
                             let mut on = self.selected.contains(&f.id);
-                            if ui.checkbox(&mut on, "").changed() {
+                            let who = s.element(f.element).map_or("", |e| e.name.as_str());
+                            let date = ksched_layout::format_date(f.date);
+                            if ui
+                                .checkbox(&mut on, "")
+                                .named(format!("{who}, {date}"))
+                                .changed()
+                            {
                                 if on {
                                     self.selected.insert(f.id);
                                 } else {
@@ -409,12 +422,15 @@ impl NewFlags {
                     let name = category_name(s, c.id);
                     ui.selectable_value(&mut self.category, Some(c.id), name);
                 }
-            });
+            })
+            .response
+            .named(t!("access.category"));
         ui.add(
             egui::TextEdit::singleline(&mut self.find)
                 .hint_text(t!("flags_ui.flag_search"))
                 .desired_width(228.0),
-        );
+        )
+        .named(t!("flags_ui.flag_search"));
         let needle = self.find.trim().to_lowercase();
         let list = self.category.map(|c| ops::elements_in_order(s, c));
         let list = list.into_iter().flatten();

@@ -1,5 +1,6 @@
 //! Script revisions, tables (CSV) in and out, and the templates that come with the app.
 
+use ksched_ui::widgets::Named as _;
 use std::path::{Path, PathBuf};
 
 use egui::{Align2, Color32, RichText, Sense, vec2};
@@ -132,7 +133,9 @@ impl Revision {
                             self.color = at;
                         }
                     }
-                });
+                })
+                .response
+                .named(t!("revisions.color"));
             let (swatch, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
             ui.painter().rect(
                 swatch,
@@ -169,7 +172,9 @@ impl Revision {
                         for e in episodes {
                             choice(ui, Some(e.name.clone()), &e.name);
                         }
-                    });
+                    })
+                    .response
+                    .named(t!("revisions.episode"));
             });
         }
         again
@@ -360,7 +365,9 @@ impl TableImport {
                                             let label = column_name(s, c);
                                             ui.selectable_value(column, c.clone(), label);
                                         }
-                                    });
+                                    })
+                                    .response
+                                    .named(name.as_str());
                                 let cells = self.table.rows.iter().filter_map(|r| r.get(at));
                                 let mut cells = cells.filter(|c| !c.trim().is_empty());
                                 let sample = cells.next().map(|c| shortened(c));
@@ -397,12 +404,12 @@ impl Shell {
     pub fn open_revision(&mut self, name: &str, extension: &str, bytes: &[u8]) {
         match read_script(extension, bytes) {
             Ok(script) => {
-                let (s, seen) = (self.history.schedule(), self.history.revision());
+                let (s, seen) = (self.doc.history.schedule(), self.doc.history.revision());
                 let revision = Revision::new(s, seen, name.into(), script);
                 if revision.comparison.changes.is_empty() {
                     self.status = t!("revisions.nothing", name = name);
                 } else {
-                    self.importing = Importing::Revision(Box::new(revision));
+                    self.doc.importing = Importing::Revision(Box::new(revision));
                 }
             }
             Err(ScriptError::Unrecognized(what)) => {
@@ -416,9 +423,9 @@ impl Shell {
     pub fn open_table(&mut self, name: &str, bytes: &[u8]) {
         match csv::read(&sex::decode(bytes)) {
             Some(table) => {
-                self.importing = Importing::Table(Box::new(TableImport {
+                self.doc.importing = Importing::Table(Box::new(TableImport {
                     file: name.into(),
-                    columns: csv::guess(self.history.schedule(), &table.names),
+                    columns: csv::guess(self.doc.history.schedule(), &table.names),
                     table,
                 }));
             }
@@ -449,8 +456,8 @@ impl Shell {
     }
 
     pub(super) fn export_table(&mut self, action: &Action) {
-        let s = self.history.schedule();
-        let (name, text) = match (action, self.selection) {
+        let s = self.doc.history.schedule();
+        let (name, text) = match (action, self.doc.selection) {
             (Action::ExportDood, Some((board, sub))) => {
                 let week = self.prefs.week_start.weekday();
                 let text = ksched_report::csv::day_out_of_days(s, board, sub, week);
@@ -482,14 +489,14 @@ impl Shell {
     /// Opens a Universal Schedule as a new document: saving asks where.
     pub fn open_universal(&mut self, name: &str, bytes: &[u8]) {
         if let Some(schedule) = self.report(uss::read(bytes)) {
-            self.replace_document(schedule, None);
+            self.add_document(schedule, None);
             self.status = t!("exchange.opened", name = name);
         }
     }
 
     /// The schedule for another program, and what the file leaves out, in words.
     pub fn exchange_file(&self, universal: bool) -> Option<(Vec<u8>, String)> {
-        let s = self.history.schedule();
+        let s = self.doc.history.schedule();
         let (bytes, omitted, quantities, rest) = if universal {
             let (bytes, lost) = uss::write(s, jiff::Zoned::now().date())?;
             let rest = t!("exchange.calendars", count = lost.calendars);
@@ -520,6 +527,7 @@ impl Shell {
             false => (t!("exchange.sex_filter"), "sex"),
         };
         let name = self
+            .doc
             .history
             .schedule()
             .name()
@@ -541,37 +549,38 @@ impl Shell {
     }
 
     pub(super) fn show_templates(&mut self) {
-        self.importing = Importing::Templates;
+        self.doc.importing = Importing::Templates;
     }
 
     pub(super) fn importing_dialog(&mut self, ctx: &egui::Context) {
         let tokens = self.tokens;
-        let seen = self.history.revision();
-        match std::mem::take(&mut self.importing) {
+        let seen = self.doc.history.revision();
+        match std::mem::take(&mut self.doc.importing) {
             Importing::Nothing => {}
             Importing::Templates => self.templates_dialog(ctx),
             Importing::Revision(mut r) => {
-                match r.show(ctx, &tokens, self.history.schedule(), seen) {
-                    None => self.importing = Importing::Revision(r),
+                match r.show(ctx, &tokens, self.doc.history.schedule(), seen) {
+                    None => self.doc.importing = Importing::Revision(r),
                     Some(false) => {}
                     Some(true) => {
                         let is = (r.name.as_str(), COLORS[r.color].1, r.date().unwrap_or(None));
                         let episode = r.episode.as_deref();
                         let done = &r.comparison;
                         let count = done.changes.iter().filter(|c| c.accept).count();
-                        let made = revise::apply(&mut self.history, &r.script, done, is, episode);
+                        let made =
+                            revise::apply(&mut self.doc.history, &r.script, done, is, episode);
                         if self.report(made).is_some() {
                             self.status = t!("revisions.done", count = count, name = r.name);
                         }
                     }
                 }
             }
-            Importing::Table(mut t) => match t.show(ctx, &tokens, self.history.schedule()) {
-                None => self.importing = Importing::Table(t),
+            Importing::Table(mut t) => match t.show(ctx, &tokens, self.doc.history.schedule()) {
+                None => self.doc.importing = Importing::Table(t),
                 Some(false) => {}
                 Some(true) => {
                     let (scenes, unread) = csv::scenes(&t.table, &t.columns);
-                    let made = add_scenes(&scenes, &mut self.history);
+                    let made = add_scenes(&scenes, &mut self.doc.history);
                     if let Some(done) = self.report(made) {
                         self.status = done_text(&done);
                         if unread > 0 {
@@ -610,14 +619,14 @@ impl Shell {
             });
         });
         if let Some(kind) = picked {
-            let schedule = new_production(kind, t!("file_actions.new_name"));
-            self.replace_document(schedule, None);
+            let schedule = new_production(kind, self.free_name());
+            self.add_document(schedule, None);
             let name = tr(&format!("templates.{}", kind.key()));
             self.status = t!("recovery.from_template", name = name);
         } else if from_file {
             self.pick_template();
         } else if open {
-            self.importing = Importing::Templates;
+            self.doc.importing = Importing::Templates;
         }
     }
 }

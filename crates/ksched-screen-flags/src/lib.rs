@@ -14,6 +14,7 @@ use ksched_core::{
 };
 use ksched_engine::conflicts::{conflicts, red_flag_hits};
 use ksched_i18n::t;
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Tokens, fonts};
 
 pub fn rgb(c: [u8; 3]) -> Color32 {
@@ -178,9 +179,12 @@ impl FlagsUi {
                             ui.label(RichText::new(&kind.name).strong());
                             ui.label(RichText::new(t!("flags_ui.builtin_type")).weak());
                         } else {
-                            let resp = ui.add(
-                                egui::TextEdit::singleline(&mut edited.name).desired_width(140.0),
-                            );
+                            let resp = ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut edited.name)
+                                        .desired_width(140.0),
+                                )
+                                .named(t!("flags_ui.type_name"));
                             if resp.lost_focus()
                                 && edited.name != kind.name
                                 && !edited.name.trim().is_empty()
@@ -252,7 +256,8 @@ impl FlagsUi {
                         egui::TextEdit::singleline(&mut self.new_type)
                             .hint_text(t!("flags_ui.type_name"))
                             .desired_width(140.0),
-                    );
+                    )
+                    .named(t!("flags_ui.type_name"));
                     for (i, swatch) in SWATCHES.iter().enumerate() {
                         let button = egui::Button::new("")
                             .fill(rgb(*swatch))
@@ -327,7 +332,8 @@ impl FlagsUi {
                             egui::TextEdit::singleline(&mut dialog.search)
                                 .hint_text(t!("flags_ui.flag_search"))
                                 .desired_width(220.0),
-                        );
+                        )
+                        .named(t!("flags_ui.flag_search"));
                         let needle = dialog.search.trim().to_lowercase();
                         for e in s
                             .bookable_elements()
@@ -354,13 +360,16 @@ impl FlagsUi {
                 });
                 ui.horizontal(|ui| {
                     ui.label(t!("flags_ui.flag_from"));
-                    ui.add(egui::TextEdit::singleline(&mut dialog.from).desired_width(90.0));
+                    ui.add(egui::TextEdit::singleline(&mut dialog.from).desired_width(90.0))
+                        .named(t!("flags_ui.flag_from"));
                     ui.label(t!("flags_ui.flag_to"));
-                    ui.add(egui::TextEdit::singleline(&mut dialog.to).desired_width(90.0));
+                    ui.add(egui::TextEdit::singleline(&mut dialog.to).desired_width(90.0))
+                        .named(t!("flags_ui.flag_to"));
                 });
                 ui.horizontal(|ui| {
                     ui.label(t!("flags_ui.flag_note"));
-                    ui.add(egui::TextEdit::singleline(&mut dialog.note).desired_width(220.0));
+                    ui.add(egui::TextEdit::singleline(&mut dialog.note).desired_width(220.0))
+                        .named(t!("flags_ui.flag_note"));
                 });
                 if dialog.error {
                     ui.colored_label(ui.visuals().error_fg_color, t!("flags_ui.flag_dates"));

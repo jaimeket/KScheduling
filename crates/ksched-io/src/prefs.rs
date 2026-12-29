@@ -110,6 +110,36 @@ pub fn sample_schedule_path() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// A guide that comes with the app, as a page for the browser. In a source checkout,
+/// `cargo xtask guides` makes them.
+pub fn guide_path(name: &str) -> Option<PathBuf> {
+    resource_dirs()
+        .into_iter()
+        .map(|d| d.join("guides"))
+        .chain(std::iter::once(PathBuf::from("target/guides")))
+        .map(|d| d.join(format!("{name}.html")))
+        .find(|p| p.is_file())
+        .and_then(|p| std::path::absolute(p).ok())
+}
+
+/// The address of a file, for a browser.
+pub fn file_url(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let mut url = String::from("file://");
+    if !text.starts_with('/') {
+        url.push('/');
+    }
+    for b in text.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                url.push(char::from(b));
+            }
+            _ => url.push_str(&format!("%{b:02X}")),
+        }
+    }
+    url
+}
+
 impl Preferences {
     /// Reads preferences; anything missing or unreadable gives the defaults.
     pub fn load(path: &Path) -> Preferences {
@@ -229,5 +259,12 @@ mod tests {
             (loaded.week_start, loaded.language.as_str()),
             (WeekStart::Saturday, "en")
         );
+    }
+
+    #[test]
+    fn a_path_with_spaces_and_accents_becomes_an_address() {
+        let url = file_url(Path::new("/Applications/My Apps/guía.html"));
+        assert_eq!(url, "file:///Applications/My%20Apps/gu%C3%ADa.html");
+        assert_eq!(file_url(Path::new("C:\\a.html")), "file:///C:/a.html");
     }
 }

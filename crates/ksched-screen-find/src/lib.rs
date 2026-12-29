@@ -7,6 +7,7 @@ use ksched_core::find::{
 };
 use ksched_core::{Category, History, Schedule, SheetId};
 use ksched_i18n::{t, tr};
+use ksched_ui::widgets::Named as _;
 use ksched_ui::{Icon, Tokens, fonts, widgets};
 
 /// What the panel asks the app to do.
@@ -104,13 +105,17 @@ fn text_rule(ui: &mut egui::Ui, i: usize, row: &mut RuleRow) {
             ] {
                 ui.selectable_value(&mut row.rule.op, op, op_name(op));
             }
-        });
+        })
+        .response
+        .named(t!("access.comparison"));
     ui.add(
         egui::TextEdit::singleline(&mut row.rule.value)
             .hint_text(t!("find_screen.value_hint"))
             .desired_width(130.0),
-    );
+    )
+    .named(t!("find_screen.value_hint"));
     ui.checkbox(&mut row.replace, "")
+        .named(t!("find_screen.replace_this"))
         .on_hover_text(t!("find_screen.replace_this"));
 }
 
@@ -243,7 +248,8 @@ impl FindScreen {
                         egui::TextEdit::singleline(&mut self.replacement)
                             .hint_text(t!("find_screen.replace_hint"))
                             .desired_width(260.0),
-                    );
+                    )
+                    .named(t!("find_screen.replace_with"));
                     let can_replace = !self.chosen().is_empty() && count > 0;
                     if ui
                         .add_enabled(
@@ -309,7 +315,9 @@ impl FindScreen {
                         for f in &fields {
                             ui.selectable_value(&mut row.rule.field, *f, field_name(s, *f));
                         }
-                    });
+                    })
+                    .response
+                    .named(t!("access.field"));
                 let number = row.rule.field.is_number();
                 if number {
                     range(ui, tokens, &mut row.rule);

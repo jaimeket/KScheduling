@@ -13,6 +13,7 @@ ksched-i18n.workspace = true
 ksched-ui.workspace = true
 ksched-core.workspace = true
 ksched-io.workspace = true
+ksched-macos.workspace = true
 ksched-layout.workspace = true
 ksched-report.workspace = true
 ksched-screen-breakdown.workspace = true
@@ -44,6 +45,7 @@ ksched-testkit.workspace = true
 jiff.workspace = true
 egui_kittest.workspace = true
 tempfile.workspace = true
+lopdf.workspace = true
 
 [lints]
 workspace = true

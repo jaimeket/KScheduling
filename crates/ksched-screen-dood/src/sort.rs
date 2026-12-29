@@ -3,6 +3,7 @@
 use egui::{Align2, vec2};
 use ksched_engine::dood::{MAX_SORT, SortField, SortRule};
 use ksched_i18n::t;
+use ksched_ui::widgets::Named as _;
 
 pub struct SortDialog {
     pub rules: Vec<SortRule>,
@@ -84,11 +85,11 @@ impl SortDialog {
 
     /// One rule, or the empty one after the last.
     fn rule(&mut self, ui: &mut egui::Ui, i: usize) {
-        ui.label(if i == 0 {
-            t!("dood_screen.sort_first_by")
-        } else {
-            t!("dood_screen.sort_then_by")
-        });
+        let label = match i {
+            0 => t!("dood_screen.sort_first_by"),
+            _ => t!("dood_screen.sort_then_by"),
+        };
+        ui.label(label.as_str());
         let current = self.rules.get(i).copied();
         // The fields of the rules above are taken.
         let above: Vec<SortField> = self.rules.iter().take(i).map(|r| r.field).collect();
@@ -101,7 +102,9 @@ impl SortDialog {
                 for f in SortField::ALL.into_iter().filter(|f| !above.contains(f)) {
                     ui.selectable_value(&mut field, Some(f), field_name(f));
                 }
-            });
+            })
+            .response
+            .named(label.as_str());
         match (field, current) {
             (None, Some(_)) => {
                 self.rules.remove(i);
@@ -123,7 +126,9 @@ impl SortDialog {
                     for option in [SortRule::up(rule.field), SortRule::down(rule.field)] {
                         ui.selectable_value(rule, option, order_name(option));
                     }
-                });
+                })
+                .response
+                .named(t!("access.sort_order"));
         }
     }
 }

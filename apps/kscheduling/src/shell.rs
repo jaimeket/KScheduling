@@ -1,11 +1,15 @@
 //! The window: header bar, menus, tab bar, the active screen, and About.
 
+mod documents;
 mod home;
 mod imports;
 mod recovery;
 mod shortcuts;
+mod tour;
 
 use std::path::{Path, PathBuf};
+
+use documents::Document;
 
 use egui::{RichText, vec2};
 use ksched_core::{BoardId, History, Schedule, SheetId, SubBoardId};
@@ -14,14 +18,9 @@ use ksched_i18n::t;
 use ksched_io::prefs::{Preferences, SCALES, ThemeChoice, locale_dirs, preferences_path};
 use ksched_io::{SCHEDULE_EXT, fdx};
 use ksched_screen_board::{BoardEvent, BoardScreen};
-use ksched_screen_breakdown::{Breakdown, BreakdownEvent};
-use ksched_screen_calendar::CalendarScreen;
-use ksched_screen_dood::DoodScreen;
-use ksched_screen_elements::Elements;
-use ksched_screen_find::{FindEvent, FindScreen};
-use ksched_screen_flags::{FlagsEvent, FlyoutEvent, RedFlagsScreen, flyout};
-use ksched_screen_images::ImagesUi;
-use ksched_screen_reports::ReportsScreen;
+use ksched_screen_breakdown::BreakdownEvent;
+use ksched_screen_find::FindEvent;
+use ksched_screen_flags::{FlagsEvent, FlyoutEvent, flyout};
 use ksched_ui::{
     BrandTextures, Density, Icon, Tab, Theme, Tokens, fonts, icons, shell, theme, widgets,
 };
@@ -30,6 +29,11 @@ use ksched_ui::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Action {
     New,
+    /// Show an open schedule.
+    Show(u64),
+    NextDocument,
+    Close,
+    OpenFile(PathBuf),
     NewFromTemplate,
     Open,
     OpenRecent(PathBuf),
@@ -59,6 +63,9 @@ enum Action {
     Print,
     QuickAdd,
     Find,
+    Tour,
+    /// A guide that comes with the app, by the name of its file.
+    Guide(&'static str),
     Shortcuts,
     About,
     Quit,
@@ -85,40 +92,30 @@ pub struct Shell {
     prefs_open: bool,
     locales: Vec<LocaleInfo>,
     prefs_message: String,
-    split: Split,
-    board2: BoardScreen,
-    breakdown2: Breakdown,
-    calendar2: CalendarScreen,
-    find: FindScreen,
-    images_pane: ImagesUi,
     flyout_open: bool,
-    /// Conflicts and red flag hits, for the revision and Sub-Board they were counted for.
-    flag_counts: Option<FlagCounts>,
-    red_flags: RedFlagsScreen,
     help_open: bool,
     home: bool,
     ctx: egui::Context,
     tokens: Tokens,
     brand: BrandTextures,
-    active: Tab,
     show_about: bool,
-    history: History,
-    path: Option<PathBuf>,
+    /// The step of the guided tour.
+    tour: Option<usize>,
+    /// The schedule in the window.
+    doc: Document,
+    /// The other open ones.
+    others: Vec<Document>,
+    last_id: u64,
     status: String,
-    breakdown: Breakdown,
-    board: BoardScreen,
-    calendar: CalendarScreen,
-    dood: DoodScreen,
-    reports: ReportsScreen,
-    /// The Board and Sub-Board every screen shows: choosing one anywhere changes it everywhere.
-    selection: Option<(BoardId, SubBoardId)>,
-    elements: Elements,
-    /// A New/Open/Quit waiting for the answer to the unsaved-changes prompt.
+    /// A Close or Quit waiting for the answer to the unsaved-changes prompt.
     pending: Option<Action>,
+    /// An action that waits a frame, for the text being typed to reach the schedule.
+    after_typing: Option<Action>,
+    /// Files the system asked to open.
+    arrived: std::collections::VecDeque<PathBuf>,
     close_now: bool,
     last_title: String,
     safety: recovery::Safety,
-    importing: imports::Importing,
 }
 
 impl Shell {
@@ -132,40 +129,29 @@ impl Shell {
             prefs_open: false,
             locales: Vec::new(),
             prefs_message: String::new(),
-            split: Split::Off,
-            board2: BoardScreen::default(),
-            breakdown2: Breakdown::default(),
-            calendar2: CalendarScreen::default(),
-            find: FindScreen::default(),
-            images_pane: ImagesUi::default(),
             flyout_open: false,
-            flag_counts: None,
-            red_flags: RedFlagsScreen::default(),
             help_open: false,
             home: false,
             ctx: ctx.clone(),
             // The bars are black in every theme.
             brand: BrandTextures::load(ctx, theme::BRAND_YELLOW),
             tokens,
-            active: Tab::default(),
             show_about: false,
-            history: History::new(Schedule::with_builtin_categories(t!(
-                "file_actions.new_name"
-            ))),
-            path: None,
+            tour: None,
+            doc: Document::new(
+                0,
+                documents::new_schedule(t!("file_actions.new_name")),
+                None,
+            ),
+            others: Vec::new(),
+            last_id: 0,
             status: String::new(),
-            breakdown: Breakdown::default(),
-            board: main_board(),
-            calendar: CalendarScreen::default(),
-            dood: DoodScreen::default(),
-            reports: ReportsScreen::default(),
-            selection: None,
-            elements: Elements::default(),
             pending: None,
+            after_typing: None,
+            arrived: Default::default(),
             close_now: false,
             last_title: String::new(),
             safety: Default::default(),
-            importing: Default::default(),
         }
     }
 
@@ -227,12 +213,10 @@ impl Shell {
     }
 
     fn apply_week_start(&mut self) {
-        let day = self.prefs.week_start.weekday();
-        self.calendar.set_week_start(day);
-        self.calendar2.set_week_start(day);
-        self.dood.set_week_start(day);
-        self.red_flags.set_week_start(day);
-        self.reports.set_week_start(self.prefs.week_start);
+        let start = self.prefs.week_start;
+        for d in self.each_document() {
+            d.set_week_start(start);
+        }
     }
 
     fn preferences_dialog(&mut self, ctx: &egui::Context) {
@@ -352,11 +336,11 @@ impl Shell {
     }
 
     pub fn active_tab(&self) -> Tab {
-        self.active
+        self.doc.active
     }
 
     pub fn history(&self) -> &History {
-        &self.history
+        &self.doc.history
     }
 
     pub fn status(&self) -> &str {
@@ -375,7 +359,7 @@ impl Shell {
 
     /// Imports a script file's bytes (`fdx` or `sex`) as one undo step and says what happened.
     pub fn import_script_bytes(&mut self, extension: &str, bytes: &[u8]) {
-        match ksched_io::script::import_script(extension, bytes, &mut self.history) {
+        match ksched_io::script::import_script(extension, bytes, &mut self.doc.history) {
             Ok(done) => self.script_read(done),
             Err(ksched_io::script::ScriptError::Unrecognized(what)) => {
                 self.status = t!("script_import.unrecognized", extension = what);
@@ -386,7 +370,7 @@ impl Shell {
 
     /// Imports Final Draft XML into the open schedule (one undo step).
     pub fn import_fdx_xml(&mut self, xml: &str) {
-        let result = fdx::import(xml, &mut self.history);
+        let result = fdx::import(xml, &mut self.doc.history);
         if let Some(summary) = self.report(result) {
             self.status = t!("files.import_done", count = summary.scenes);
         }
@@ -405,12 +389,13 @@ impl Shell {
 
     /// Keeps the shared Board/Sub-Board valid (after New, Open, undo or deleting a Board).
     fn ensure_selection(&mut self) {
-        let s = self.history.schedule();
+        let s = self.doc.history.schedule();
         let valid = self
+            .doc
             .selection
             .is_some_and(|(b, sub)| s.board(b).and_then(|x| x.sub_board(sub)).is_some());
         if !valid {
-            self.selection = s.boards().first().and_then(|b| {
+            self.doc.selection = s.boards().first().and_then(|b| {
                 b.sub_boards
                     .iter()
                     .find(|x| !x.boneyard)
@@ -422,17 +407,17 @@ impl Shell {
 
     /// Shows a sheet on the Board (and in the Breakdown), whichever Sub-Board it is in.
     fn reveal_sheet(&mut self, id: SheetId) {
-        self.board.set_current(self.selection);
-        self.board.reveal(self.history.schedule(), id);
-        self.selection = self.board.current().or(self.selection);
-        self.breakdown.select(Some(id));
-        self.active = Tab::Board;
+        self.doc.board.set_current(self.doc.selection);
+        self.doc.board.reveal(self.doc.history.schedule(), id);
+        self.doc.selection = self.doc.board.current().or(self.doc.selection);
+        self.doc.breakdown.select(Some(id));
+        self.doc.active = Tab::Board;
     }
 
     /// The sheet the user is working on: the selected strip on the Board, else the Breakdown's.
     fn focused_sheet(&self) -> Option<SheetId> {
-        if self.active == Tab::Board {
-            let strip = self.board.selected().iter().rev().find_map(|i| {
+        if self.doc.active == Tab::Board {
+            let strip = self.doc.board.selected().iter().rev().find_map(|i| {
                 if let ksched_core::Item::Strip(id) = i {
                     Some(*id)
                 } else {
@@ -443,60 +428,65 @@ impl Shell {
                 return strip;
             }
         }
-        self.breakdown.selected()
+        self.doc.breakdown.selected()
     }
 
     /// The second pane of the split screen.
     fn secondary(&mut self, ui: &mut egui::Ui, t: &Tokens) {
-        match self.split {
+        match self.doc.split {
             Split::Off => {}
-            Split::Board => match self.board2.ui(ui, t, &mut self.history) {
+            Split::Board => match self.doc.board2.ui(ui, t, &mut self.doc.history) {
                 Some(BoardEvent::FindReplace) => self.set_split(Split::FindReplace),
                 Some(BoardEvent::OpenSheet(id)) => {
-                    self.breakdown.select(Some(id));
-                    self.active = Tab::Breakdown;
+                    self.doc.breakdown.select(Some(id));
+                    self.doc.active = Tab::Breakdown;
                 }
                 Some(BoardEvent::PrintReport(only)) => {
-                    if let Some(current) = self.board2.current() {
-                        self.reports.open_one_line(current, only);
-                        self.active = Tab::Reports;
+                    if let Some(current) = self.doc.board2.current() {
+                        self.doc.reports.open_one_line(current, only);
+                        self.doc.active = Tab::Reports;
                     }
                 }
                 None => {}
             },
             Split::Breakdown => {
-                let placement = self.selection;
+                let placement = self.doc.selection;
                 if let Some(BreakdownEvent::Reveal(id)) =
-                    self.breakdown2.ui(ui, t, &mut self.history, placement)
+                    self.doc
+                        .breakdown2
+                        .ui(ui, t, &mut self.doc.history, placement)
                 {
                     self.reveal_sheet(id);
                 }
             }
             Split::Calendar => {
-                self.calendar2.set_current(self.selection);
-                self.calendar2.ui(ui, t, &mut self.history);
-                self.selection = self.calendar2.current().or(self.selection);
+                self.doc.calendar2.set_current(self.doc.selection);
+                self.doc.calendar2.ui(ui, t, &mut self.doc.history);
+                self.doc.selection = self.doc.calendar2.current().or(self.doc.selection);
             }
             Split::Images => {
                 let sheet = self.focused_sheet();
-                self.images_pane.pane(ui, t, &mut self.history, sheet);
+                self.doc
+                    .images_pane
+                    .pane(ui, t, &mut self.doc.history, sheet);
             }
             Split::FindReplace => {
-                if let Some(FindEvent::Reveal(id)) = self.find.ui(ui, t, &mut self.history) {
+                if let Some(FindEvent::Reveal(id)) = self.doc.find.ui(ui, t, &mut self.doc.history)
+                {
                     self.reveal_sheet(id);
                 }
             }
         }
     }
 
-    /// Replaces the open schedule (tests and the command line use this).
+    /// Opens a schedule without a file (tests use this).
     #[doc(hidden)]
     pub fn load_schedule_for_test(&mut self, schedule: Schedule) {
-        self.replace_document(schedule, None);
+        self.add_document(schedule, None);
     }
 
     pub fn split(&self) -> Split {
-        self.split
+        self.doc.split
     }
 
     pub fn flyout_open(&self) -> bool {
@@ -509,42 +499,43 @@ impl Shell {
     }
 
     fn set_split(&mut self, split: Split) {
-        if split == Split::Board && self.split != Split::Board {
-            self.board2 = BoardScreen::default();
-            self.board2.set_current(self.selection);
+        if split == Split::Board && self.doc.split != Split::Board {
+            self.doc.board2 = BoardScreen::default();
+            self.doc.board2.set_current(self.doc.selection);
         }
-        self.split = split;
+        self.doc.split = split;
     }
 
     /// Conflicts on the Board and red flag hits on the Sub-Board (recomputed on change).
     fn flag_count(&mut self) -> (usize, usize) {
-        let rev = self.history.revision();
-        if let Some((r, selection, conflicts, flags)) = self.flag_counts
+        let rev = self.doc.history.revision();
+        if let Some((r, selection, conflicts, flags)) = self.doc.flag_counts
             && r == rev
-            && selection == self.selection
+            && selection == self.doc.selection
         {
             return (conflicts, flags);
         }
         let (conflicts, flags) = self
+            .doc
             .selection
             .map(|(board, sub)| {
-                let s = self.history.schedule();
+                let s = self.doc.history.schedule();
                 (
                     ksched_engine::conflicts::conflicts(s, board).len(),
                     ksched_engine::conflicts::red_flag_hits(s, board, sub).len(),
                 )
             })
             .unwrap_or_default();
-        self.flag_counts = Some((rev, self.selection, conflicts, flags));
+        self.doc.flag_counts = Some((rev, self.doc.selection, conflicts, flags));
         (conflicts, flags)
     }
 
     pub fn selection(&self) -> Option<(BoardId, SubBoardId)> {
-        self.selection
+        self.doc.selection
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.history.is_dirty()
+        self.doc.history.is_dirty()
     }
 
     /// Whether the unsaved-changes prompt is showing.
@@ -552,128 +543,98 @@ impl Shell {
         self.pending.is_some()
     }
 
-    /// Asks for a new schedule; shows the unsaved-changes prompt first if needed.
+    /// Opens a new schedule beside the others.
     pub fn request_new(&mut self) {
         self.request(Action::New);
     }
 
-    /// Answers the prompt with "Don't Save": carries on with the waiting action.
-    pub fn discard_and_continue(&mut self) {
-        if let Some(action) = self.pending.take() {
-            self.perform(action);
-        }
+    /// Asks to close the schedule; shows the unsaved-changes prompt first if needed.
+    pub fn request_close(&mut self) {
+        self.request(Action::Close);
     }
 
-    /// Answers the prompt with Cancel.
-    pub fn cancel_prompt(&mut self) {
-        self.pending = None;
+    pub fn request_quit(&mut self) {
+        self.request(Action::Quit);
     }
 
-    /// Runs `action`, but what would close the open schedule first asks about unsaved changes.
+    /// Whether the app is about to close.
+    pub fn quitting(&self) -> bool {
+        self.close_now
+    }
+
+    /// Runs `action`. What closes a schedule first asks about unsaved changes.
     fn request(&mut self, action: Action) {
-        let destructive = matches!(
-            action,
-            Action::New
-                | Action::NewFromTemplate
-                | Action::Open
-                | Action::OpenRecent(_)
-                | Action::OpenSample
-                | Action::ImportUniversal
-                | Action::OpenBackup(_)
-                | Action::Restore(_)
-                | Action::Quit
-        );
-        if destructive && self.history.is_dirty() {
+        if action == Action::Close && self.doc.history.is_dirty() {
             self.pending = Some(action);
         } else {
             self.perform(action);
         }
     }
 
-    fn prompt(&mut self, ctx: &egui::Context) {
-        let Some(waiting) = self.pending.clone() else {
-            return;
-        };
-        let mut answer = None;
-        egui::Window::new(t!("unsaved.title"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.label(t!("files.unsaved_changes"));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button(t!("menu.save")).clicked() {
-                        answer = Some(true);
-                    }
-                    if ui.button(t!("unsaved.dont_save")).clicked() {
-                        answer = Some(false);
-                    }
-                    if ui.button(t!("common.cancel")).clicked() {
-                        self.pending = None;
-                    }
-                });
-            });
-        match answer {
-            Some(true) => {
-                self.perform(Action::Save);
-                // A cancelled Save dialog leaves the document dirty: stay put.
-                if !self.history.is_dirty() {
-                    self.pending = None;
-                    self.perform(waiting);
-                }
-            }
-            Some(false) => self.discard_and_continue(),
-            None => {}
+    /// Like [`Shell::request`], after the text being typed, if any, has gone into the schedule:
+    /// a field gives it up when the cursor leaves it, which a shortcut does not do.
+    fn ask(&mut self, action: Action) {
+        let own = matches!(action, Action::Undo | Action::Redo | Action::Find);
+        if !own && self.ctx.text_edit_focused() {
+            self.after_typing = Some(action);
+            self.ctx.request_repaint();
+        } else {
+            self.request(action);
         }
     }
 
     fn perform(&mut self, action: Action) {
         match action {
-            Action::Quit => self.close_now = true,
+            Action::Quit => self.quit(),
+            Action::Show(id) => self.switch_to(id),
+            Action::NextDocument => self.next_document(),
+            Action::Close => self.close_document(),
+            Action::OpenFile(path) => self.open_path(&path),
             Action::Preferences => self.prefs_open = true,
             Action::OpenSample => match ksched_io::prefs::sample_schedule_path() {
                 Some(path) => {
                     if let Some(schedule) = self.report(ksched_io::load(&path)) {
                         // The sample is a starting point: saving asks where to put a copy.
-                        self.replace_document(schedule, None);
+                        self.add_document(schedule, None);
                         self.status = t!("file_actions.opened", name = file_name(&path));
                     }
                 }
                 None => self.status = t!("sample.not_found"),
             },
             Action::SwitchTab(tab) => {
-                self.active = tab;
+                self.doc.active = tab;
                 self.home = false;
             }
             Action::Home => self.home = true,
             Action::Print => {
                 self.home = false;
-                if self.active == Tab::Reports {
-                    self.reports.print(&self.history);
-                } else if let Some(current) = self.selection {
-                    self.reports.open_one_line(current, None);
-                    self.active = Tab::Reports;
+                if self.doc.active == Tab::Reports {
+                    self.doc.reports.print(&self.doc.history);
+                } else if let Some(current) = self.doc.selection {
+                    self.doc.reports.open_one_line(current, None);
+                    self.doc.active = Tab::Reports;
                 }
             }
             Action::QuickAdd => {
                 self.home = false;
-                self.active = Tab::Breakdown;
-                self.breakdown.focus_quick_add();
+                self.doc.active = Tab::Breakdown;
+                self.doc.breakdown.focus_quick_add();
             }
             Action::Find => {
                 self.home = false;
-                if self.active == Tab::Board && self.split != Split::FindReplace {
-                    self.board.open_find();
+                if self.doc.active == Tab::Board && self.doc.split != Split::FindReplace {
+                    self.doc.board.open_find();
                 } else {
                     self.set_split(Split::FindReplace);
                 }
             }
+            Action::Tour => self.start_tour(),
+            Action::Guide(name) => self.open_guide(name),
             Action::Shortcuts => self.help_open = true,
             Action::About => self.show_about = true,
             Action::New => {
-                let name = t!("file_actions.new_name");
-                self.replace_document(Schedule::with_builtin_categories(name), None);
+                let name = self.free_name();
+                self.add_document(documents::new_schedule(name), None);
             }
             Action::NewFromTemplate => self.show_templates(),
             Action::SaveAsTemplate => self.save_as_template(),
@@ -688,7 +649,7 @@ impl Shell {
             Action::OpenBackup(file) => self.open_backup(&file),
             Action::Restore(file) => self.restore(&file),
             Action::Save => {
-                if let Some(path) = self.path.clone().or_else(Self::save_dialog) {
+                if let Some(path) = self.doc.path.clone().or_else(Self::save_dialog) {
                     self.save_to(path);
                 }
             }
@@ -726,10 +687,10 @@ impl Shell {
             Action::ExportBreakdown | Action::ExportDood => self.export_table(&action),
             Action::ExportSex | Action::ExportUniversal => self.export_exchange(&action),
             Action::Undo => {
-                self.history.undo();
+                self.doc.history.undo();
             }
             Action::Redo => {
-                self.history.redo();
+                self.doc.history.redo();
             }
         }
     }
@@ -758,12 +719,7 @@ impl Shell {
                 picked = self.menus(ui);
             });
             ui.add_space(6.0);
-            let name = self
-                .path
-                .as_deref()
-                .and_then(Path::file_stem)
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| self.history.schedule().name().to_string());
+            let name = self.doc.name();
             // The switcher: what is open, and what was.
             let bar = Tokens {
                 accent_ink: t.accent_fill,
@@ -771,10 +727,17 @@ impl Shell {
                 ..t
             };
             widgets::link_menu(ui, &bar, true, &name, |ui| {
-                if let Some(path) = &self.path {
+                if let Some(path) = &self.doc.path {
                     ui.label(RichText::new(path.display().to_string()).color(t.text_dim));
                     ui.separator();
                 }
+                if let Some(action) = self.open_documents(ui) {
+                    picked = Some(action);
+                }
+                if ui.button(t!("menu.close_schedule")).clicked() {
+                    picked = Some(Action::Close);
+                }
+                ui.separator();
                 if ui.button(t!("home.home")).clicked() {
                     picked = Some(Action::Home);
                 }
@@ -783,14 +746,14 @@ impl Shell {
                     .recent
                     .0
                     .iter()
-                    .filter(|p| Some(*p) != self.path.as_ref())
+                    .filter(|p| self.document_with(p).is_none())
                 {
                     if ui.button(file_name(path)).clicked() {
                         picked = Some(Action::OpenRecent(path.clone()));
                     }
                 }
             });
-            if self.history.is_dirty() {
+            if self.doc.history.is_dirty() {
                 ui.label(
                     RichText::new(format!("● {}", t!("home.edited")))
                         .size(11.5)
@@ -806,10 +769,10 @@ impl Shell {
                     picked = Some(Action::Preferences);
                 }
                 ui.separator();
-                if button(ui, self.history.can_redo(), Icon::Redo, t!("menu.redo")) {
+                if button(ui, self.doc.history.can_redo(), Icon::Redo, t!("menu.redo")) {
                     picked = Some(Action::Redo);
                 }
-                if button(ui, self.history.can_undo(), Icon::Undo, t!("menu.undo")) {
+                if button(ui, self.doc.history.can_undo(), Icon::Undo, t!("menu.undo")) {
                     picked = Some(Action::Undo);
                 }
                 ui.separator();
@@ -833,7 +796,7 @@ impl Shell {
     fn menus(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let mut picked = None;
         let ctx = ui.ctx().clone();
-        let (can_undo, can_redo) = (self.history.can_undo(), self.history.can_redo());
+        let (can_undo, can_redo) = (self.doc.history.can_undo(), self.doc.history.can_redo());
         let mut item = |ui: &mut egui::Ui, enabled: bool, label: String, action: Action| {
             let keys = Shell::keys_for(&ctx, &action);
             let name = label.clone();
@@ -846,8 +809,8 @@ impl Shell {
                 ui.close();
             }
         };
-        let mut split = self.split;
-        let any_scene = self.history.schedule().sheets().next().is_some();
+        let mut split = self.doc.split;
+        let any_scene = self.doc.history.schedule().sheets().next().is_some();
         egui::MenuBar::new().ui(ui, |ui| {
             shell::on_bar(ui, &self.tokens);
             ui.menu_button(t!("menu.file"), |ui| {
@@ -879,6 +842,7 @@ impl Shell {
                 });
                 item(ui, true, t!("sample.open"), Action::OpenSample);
                 ui.separator();
+                item(ui, true, t!("menu.close_schedule"), Action::Close);
                 item(ui, true, t!("menu.save"), Action::Save);
                 item(ui, true, t!("menu.save_as"), Action::SaveAs);
                 item(
@@ -932,11 +896,20 @@ impl Shell {
                 split_choices(ui, &mut split);
             });
             ui.menu_button(t!("menu.help"), |ui| {
+                item(ui, true, t!("tour.title"), Action::Tour);
+                item(ui, true, t!("help.user_guide"), Action::Guide("user-guide"));
+                item(
+                    ui,
+                    true,
+                    t!("help.from_mms"),
+                    Action::Guide("coming-from-movie-magic"),
+                );
+                ui.separator();
                 item(ui, true, t!("shortcuts.title"), Action::Shortcuts);
                 item(ui, true, t!("about.title"), Action::About);
             });
         });
-        if split != self.split {
+        if split != self.doc.split {
             self.set_split(split);
         }
         picked
@@ -944,10 +917,10 @@ impl Shell {
 
     /// The strip above the second pane: what it shows, swap and close.
     fn split_header(&mut self, ui: &mut egui::Ui, t: &Tokens) {
-        let mut split = self.split;
+        let mut split = self.doc.split;
         ui.horizontal(|ui| {
             ui.set_height(26.0);
-            widgets::link_menu(ui, t, true, &split_name(self.split), |ui| {
+            widgets::link_menu(ui, t, true, &split_name(self.doc.split), |ui| {
                 split_choices(ui, &mut split);
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -956,13 +929,13 @@ impl Shell {
                 {
                     split = Split::Off;
                 }
-                let main = match self.active {
+                let main = match self.doc.active {
                     Tab::Board => Some(Split::Board),
                     Tab::Breakdown => Some(Split::Breakdown),
                     Tab::Calendar => Some(Split::Calendar),
                     _ => None,
                 };
-                let side = match self.split {
+                let side = match self.doc.split {
                     Split::Board => Some(Tab::Board),
                     Split::Breakdown => Some(Tab::Breakdown),
                     Split::Calendar => Some(Tab::Calendar),
@@ -974,22 +947,27 @@ impl Shell {
                     && let Some((main, side)) = both
                 {
                     split = main;
-                    self.active = side;
+                    self.doc.active = side;
                 }
             });
         });
-        if split != self.split {
+        if split != self.doc.split {
             self.set_split(split);
         }
     }
 
     fn window_title(&self) -> String {
         let name = self
+            .doc
             .path
             .as_deref()
             .map(file_name)
             .unwrap_or_else(|| t!("files.temporary_schedule"));
-        let dirty = if self.history.is_dirty() { " •" } else { "" };
+        let dirty = if self.doc.history.is_dirty() {
+            " •"
+        } else {
+            ""
+        };
         format!("{name}{dirty} - {}", t!("app.name"))
     }
 
@@ -1105,6 +1083,38 @@ fn file_name(path: &Path) -> String {
 
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.after_typing.is_some() {
+            // As the Tab key does: the field hands over its text in this frame, and the action
+            // comes at its end.
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
+        }
+        // Each schedule keeps its own scroll positions.
+        let id = ("schedule", self.doc.id);
+        ui.push_id(id, |ui| self.contents(ui));
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Also runs while the window is hidden, when `ui` does not.
+        self.autosave(ctx);
+        // Files double-clicked in Finder. One at a time: text being typed goes in first.
+        self.arrived.extend(ksched_macos::take());
+        if self.pending.is_none()
+            && self.after_typing.is_none()
+            && let Some(path) = self.arrived.pop_front()
+        {
+            self.ask(Action::OpenFile(path));
+            ctx.request_repaint();
+        }
+    }
+
+    fn on_exit(&mut self) {
+        self.end_safety();
+    }
+}
+
+impl Shell {
+    /// Everything in the window.
+    fn contents(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens;
         self.ensure_selection();
         let mut action = self.shortcuts(ui.ctx());
@@ -1122,17 +1132,17 @@ impl eframe::App for Shell {
             .frame(egui::Frame::NONE.fill(t.tab_bg))
             .show_separator_line(false)
             .show(ui, |ui| {
-                let mut split = self.split;
-                let tab = shell::tab_bar(ui, &t, self.active, |ui| {
+                let mut split = self.doc.split;
+                let tab = shell::tab_bar(ui, &t, self.doc.active, |ui| {
                     widgets::icon_menu(ui, Icon::Menu, &t!("home.split_menu"), |ui| {
                         split_choices(ui, &mut split);
                     });
                 });
                 if let Some(tab) = tab {
-                    self.active = tab;
+                    self.doc.active = tab;
                     self.home = false;
                 }
-                if split != self.split {
+                if split != self.doc.split {
                     self.set_split(split);
                 }
             });
@@ -1146,7 +1156,7 @@ impl eframe::App for Shell {
                 ui.horizontal(|ui| {
                     let text = |s: String| RichText::new(s).size(12.0).color(t.text);
                     if !self.home {
-                        ui.label(text(self.board.summary(self.history.schedule())));
+                        ui.label(text(self.doc.board.summary(self.doc.history.schedule())));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(text(self.status.clone()));
@@ -1167,17 +1177,21 @@ impl eframe::App for Shell {
             )
             .show_separator_line(false)
             .show(ui, |ui| {
-                self.board.set_current(self.selection);
-                let layouts = self.active == Tab::Board || self.split == Split::Board;
+                self.doc.board.set_current(self.doc.selection);
+                let layouts = self.doc.active == Tab::Board || self.doc.split == Split::Board;
                 ui.horizontal(|ui| {
-                    self.board.selector(ui, &t, &mut self.history, layouts);
+                    self.doc
+                        .board
+                        .selector(ui, &t, &mut self.doc.history, layouts);
                 });
-                self.selection = self.board.current().or(self.selection);
+                self.doc.selection = self.doc.board.current().or(self.doc.selection);
             });
-        if self.active != Tab::Board {
-            self.board.show_dialogs(ui.ctx(), &t, &mut self.history);
+        if self.doc.active != Tab::Board {
+            self.doc
+                .board
+                .show_dialogs(ui.ctx(), &t, &mut self.doc.history);
         }
-        if self.split != Split::Off {
+        if self.doc.split != Split::Off {
             egui::Panel::right(ui.id().with("split-pane"))
                 .resizable(true)
                 .default_size((ui.available_width() * 0.5).max(420.0))
@@ -1188,72 +1202,77 @@ impl eframe::App for Shell {
                 });
         }
         // Sheets that Find & Replace matched are marked in red on the Board.
-        let matched = if self.split == Split::FindReplace {
-            self.find.highlighted().to_vec()
+        let matched = if self.doc.split == Split::FindReplace {
+            self.doc.find.highlighted().to_vec()
         } else {
             Vec::new()
         };
-        self.board.set_highlight(&matched);
-        if self.active != Tab::Dood {
-            self.dood.leave();
+        self.doc.board.set_highlight(&matched);
+        if self.doc.active != Tab::Dood {
+            self.doc.dood.leave();
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(t.panel_bg))
-            .show(ui, |ui| match self.active {
+            .show(ui, |ui| match self.doc.active {
                 Tab::Breakdown => {
-                    let placement = self.selection;
+                    let placement = self.doc.selection;
                     if let Some(BreakdownEvent::Reveal(id)) =
-                        self.breakdown.ui(ui, &t, &mut self.history, placement)
+                        self.doc
+                            .breakdown
+                            .ui(ui, &t, &mut self.doc.history, placement)
                     {
                         self.reveal_sheet(id);
                     }
                 }
                 Tab::Board => {
-                    self.board.set_current(self.selection);
-                    match self.board.ui(ui, &t, &mut self.history) {
+                    self.doc.board.set_current(self.doc.selection);
+                    match self.doc.board.ui(ui, &t, &mut self.doc.history) {
                         Some(BoardEvent::FindReplace) => self.set_split(Split::FindReplace),
                         Some(BoardEvent::OpenSheet(id)) => {
-                            self.breakdown.select(Some(id));
-                            self.active = Tab::Breakdown;
+                            self.doc.breakdown.select(Some(id));
+                            self.doc.active = Tab::Breakdown;
                         }
                         Some(BoardEvent::PrintReport(only)) => {
-                            if let Some(current) = self.board.current() {
-                                self.reports.open_one_line(current, only);
-                                self.active = Tab::Reports;
+                            if let Some(current) = self.doc.board.current() {
+                                self.doc.reports.open_one_line(current, only);
+                                self.doc.active = Tab::Reports;
                             }
                         }
                         None => {}
                     }
-                    self.selection = self.board.current().or(self.selection);
+                    self.doc.selection = self.doc.board.current().or(self.doc.selection);
                 }
                 Tab::Calendar => {
-                    self.calendar.set_current(self.selection);
-                    self.calendar.ui(ui, &t, &mut self.history);
-                    self.selection = self.calendar.current().or(self.selection);
+                    self.doc.calendar.set_current(self.doc.selection);
+                    self.doc.calendar.ui(ui, &t, &mut self.doc.history);
+                    self.doc.selection = self.doc.calendar.current().or(self.doc.selection);
                 }
                 Tab::Reports => {
-                    self.reports.set_current(self.selection);
-                    self.reports.ui(ui, &t, &mut self.history);
+                    self.doc.reports.set_current(self.doc.selection);
+                    self.doc.reports.ui(ui, &t, &mut self.doc.history);
                 }
                 Tab::Dood => {
-                    self.dood.set_current(self.selection);
-                    self.dood.ui(ui, &t, &mut self.history);
+                    self.doc.dood.set_current(self.doc.selection);
+                    self.doc.dood.ui(ui, &t, &mut self.doc.history);
                 }
                 Tab::Elements => {
-                    let current = self.selection;
-                    self.elements.ui(ui, &t, &mut self.history, current);
+                    let current = self.doc.selection;
+                    self.doc.elements.ui(ui, &t, &mut self.doc.history, current);
                 }
                 Tab::RedFlags => {
-                    let event = self.red_flags.ui(ui, &t, &mut self.history, self.selection);
+                    let event =
+                        self.doc
+                            .red_flags
+                            .ui(ui, &t, &mut self.doc.history, self.doc.selection);
                     match event {
                         Some(FlagsEvent::Reveal { sub, sheet }) => {
-                            self.selection = self.selection.map(|(board, _)| (board, sub));
+                            self.doc.selection = self.doc.selection.map(|(board, _)| (board, sub));
                             self.reveal_sheet(sheet);
                         }
                         Some(FlagsEvent::Print(flags)) => {
-                            if let Some(current) = self.selection {
-                                self.reports.open_red_flags(current, flags);
-                                self.active = Tab::Reports;
+                            if let Some(current) = self.doc.selection {
+                                self.doc.reports.open_red_flags(current, flags);
+                                self.doc.active = Tab::Reports;
                             }
                         }
                         None => {}
@@ -1261,15 +1280,6 @@ impl eframe::App for Shell {
                 }
             });
         self.windows(ui, action);
-    }
-
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Also runs while the window is hidden, when `ui` does not.
-        self.autosave(ctx);
-    }
-
-    fn on_exit(&mut self) {
-        self.end_safety();
     }
 }
 
@@ -1279,27 +1289,42 @@ impl Shell {
         let t = self.tokens;
         self.shortcuts_window(ui.ctx());
         self.about(ui.ctx());
+        self.tour_window(ui.ctx());
         self.preferences_dialog(ui.ctx());
         self.importing_dialog(ui.ctx());
         if self.flyout_open
-            && let Some((board, sub)) = self.selection
+            && let Some((board, sub)) = self.doc.selection
         {
             let mut open = true;
-            let event = flyout(ui.ctx(), &t, self.history.schedule(), board, sub, &mut open);
+            let event = flyout(
+                ui.ctx(),
+                &t,
+                self.doc.history.schedule(),
+                board,
+                sub,
+                &mut open,
+            );
             self.flyout_open = open;
             if let Some(FlyoutEvent::Reveal { sub, sheet }) = event {
-                self.selection = Some((board, sub));
+                self.doc.selection = Some((board, sub));
                 self.reveal_sheet(sheet);
             }
         }
         let close_requested = ui.input(|i| i.viewport().close_requested());
-        if close_requested && !self.close_now && self.history.is_dirty() {
+        if let Some(action) = self.after_typing.take() {
+            if let Some(next) = ui.memory(|m| m.focused()) {
+                ui.memory_mut(|m| m.surrender_focus(next));
+            }
+            self.request(action);
+        }
+        let typing = ui.ctx().text_edit_focused();
+        if close_requested && !self.close_now && (typing || self.any_unsaved()) {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.pending = Some(Action::Quit);
+            self.ask(Action::Quit);
         }
         if let Some(action) = action {
-            self.request(action);
+            self.ask(action);
         }
         self.recovery_dialog(ui.ctx());
         self.backups_dialog(ui.ctx());
@@ -1319,8 +1344,14 @@ impl Shell {
 }
 
 impl Shell {
+    /// Writes the report that shows, without the dialog that asks where.
+    #[doc(hidden)]
+    pub fn export_report_for_test(&mut self, pdf: &Path) -> Result<(), String> {
+        self.doc.reports.export_pdf_to(&self.doc.history, pdf)
+    }
+
     #[doc(hidden)]
     pub fn history_mut_for_test(&mut self) -> &mut History {
-        &mut self.history
+        &mut self.doc.history
     }
 }
