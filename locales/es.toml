@@ -42,6 +42,9 @@ import_revision = "Importar revisiones..."
 import_table = "Importar tabla (CSV)..."
 export_breakdown = "Desglose (CSV)..."
 export_dood = "Day-Out-of-Days (CSV)..."
+import_universal = "Importar Universal Schedule (.uss)..."
+export_sex = "Exportación de rodaje (.sex)..."
+export_universal = "Universal Schedule (.uss)..."
 
 [menu_split]
 split_board = "Dividir con el tablero"
@@ -640,6 +643,7 @@ cherry = "Cereza"
 tags_not_imported = "El archivo tiene etiquetas que no se han podido leer: las escenas y el reparto, sí."
 new_categories_one = "{count} categoría nueva."
 new_categories_other = "{count} categorías nuevas."
+filter = "Guiones y exportaciones de rodaje"
 
 [table_import]
 title = "Importar tabla"
@@ -754,3 +758,17 @@ help = "Solo escenas con al menos uno de estos elementos. Se omiten los días si
 search = "Buscar"
 none = "Ninguno"
 count = "{count} elegidos"
+
+[exchange]
+filter = "Universal Schedule"
+sex_filter = "Exportación de rodaje"
+opened = "Se ha abierto {name} como un plan nuevo. Guárdalo para conservarlo."
+no_scenes = "No hay escenas que exportar."
+saved_without = "Se ha guardado {name}. No están en el archivo: {what}."
+omitted_one = "{count} escena omitida"
+omitted_other = "{count} escenas omitidas"
+quantities_one = "{count} cantidad"
+quantities_other = "{count} cantidades"
+calendars_one = "el calendario de {count} subtablero"
+calendars_other = "los calendarios de {count} subtableros"
+letters = "algunas letras, escritas de forma más simple"

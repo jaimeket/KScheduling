@@ -119,7 +119,7 @@ impl ScriptScene {
 }
 
 /// Other names that programs give to our built-in categories.
-const ALIASES: [(&str, &str); 40] = [
+const ALIASES: [(&str, &str); 42] = [
     ("cast", "cast_members"),
     ("cast member", "cast_members"),
     ("character", "cast_members"),
@@ -153,6 +153,8 @@ const ALIASES: [(&str, &str); 40] = [
     ("equipment", "special_equipment"),
     ("equip", "special_equipment"),
     ("additional labour", "additional_labor"),
+    ("sfx", "special_effects"),
+    ("mfx", "mechanical_effects"),
     ("vfx", "visual_effects"),
     ("visual effect", "visual_effects"),
     ("optical fx", "visual_effects"),

@@ -63,6 +63,17 @@ Every row becomes a new scene, also if that number exists already.
 **File > Export** writes the breakdown, or the Day-Out-of-Days of the current Sub-Board, as CSV for a
 spreadsheet. A breakdown exported this way can be imported again.
 
+### Other scheduling programs
+
+- **File > Export > Scheduling Export (.sex)...** writes the scenes and their elements in the old exchange format
+  of scheduling programs. It has no Boards or dates. **File > Import Script...** reads such a file.
+- **File > Export > Universal Schedule (.uss)...** writes the whole schedule, with its Boards, days and
+  calendars, for programs that read the Universal Schedule Standard.
+- **File > Import Universal Schedule (.uss)...** opens one as a new, unsaved schedule.
+
+If something has no place in the file, such as omitted scenes or quantities, the line at the bottom says what
+was left out. Movie Magic's own `.mmsx` files are encrypted and cannot be opened.
+
 ## 2. Break down (Breakdown tab, Cmd+1)
 
 The arrows at the top left step through the sheets. Click the scene name beside them to jump to another,

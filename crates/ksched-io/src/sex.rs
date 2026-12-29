@@ -1,15 +1,15 @@
-//! Scheduling Export (`.sex`) as labelled text.
+//! A breakdown as labelled text, with the extension `.sex`.
 //!
-//! The format is closed. This reads the form of the samples we have: a `KEY: value` line for each
-//! field, a `SCENE:` line at the start of each scene, and every other key a category with its elements
-//! between commas. Not yet checked against a file that Final Draft or Movie Magic made.
+//! The real format is that of `ssi.rs`. Some guides hand out samples in this one: a `KEY: value` line
+//! for each field, a `SCENE:` line at the start of each scene, and every other key a category with its
+//! elements between commas.
 
 use crate::fdx::int_ext;
 use crate::scene::{CAST, ScriptScene, Tagged, counted, header_named, split_list};
 use crate::script::Script;
 
 /// The upper half of the Mac Roman character set. The gap before `Ò` is the Apple logo.
-const MAC_ROMAN: &str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø\
+pub(crate) const MAC_ROMAN: &str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø\
 ¿¡¬√ƒ≈∆«»…\u{a0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{f8ff}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
 
 /// The text of a file in UTF-8, or in Mac Roman, which old Mac programs wrote.

@@ -1,7 +1,7 @@
 //! Reading a script file: `.fdx` (Final Draft) and `.sex` (a Scheduling Export).
 //!
-//! A `.sex` file is read as labelled text or as Final Draft XML, whichever it is. Anything else is
-//! refused clearly.
+//! A `.sex` file is read as records (`ssi.rs`), labelled text or Final Draft XML, whichever it is.
+//! Anything else is refused clearly.
 
 use ksched_core::History;
 use ksched_core::command::CommandError;
@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use crate::fdx::{self, FdxError};
 use crate::scene::{ImportSummary, ScriptScene, add_scenes};
-use crate::sex;
+use crate::{sex, ssi};
 
 #[derive(Debug, Error)]
 pub enum ScriptError {
@@ -51,6 +51,12 @@ pub const EXTENSIONS: [&str; 2] = ["fdx", "sex"];
 pub fn read_script(extension: &str, bytes: &[u8]) -> Result<Script, ScriptError> {
     let ext = extension.to_ascii_lowercase();
     let refuse = |why: &str| Err(ScriptError::Unrecognized(format!(".{ext}{why}")));
+    if ext == "sex" && bytes.starts_with(ssi::MAGIC) {
+        return match ssi::read(bytes) {
+            Some(script) => Ok(script),
+            None => refuse(": damaged, or without scenes"),
+        };
+    }
     if !EXTENSIONS.contains(&ext.as_str()) || bytes.contains(&0) {
         return refuse("");
     }

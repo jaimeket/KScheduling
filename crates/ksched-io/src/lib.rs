@@ -26,6 +26,8 @@ pub mod safety;
 pub mod scene;
 pub mod script;
 pub mod sex;
+pub mod ssi;
+pub mod uss;
 
 /// The newest format this build reads and the one it writes.
 pub const FORMAT_VERSION: u32 = 2;

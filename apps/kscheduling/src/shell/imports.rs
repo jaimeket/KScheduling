@@ -10,7 +10,7 @@ use ksched_io::csv::{self, Column, Table};
 use ksched_io::revise::{self, COLORS, Change, Comparison, Edit, Kind};
 use ksched_io::scene::{CAST, ImportSummary, add_scenes};
 use ksched_io::script::{Script, ScriptError, read_script};
-use ksched_io::sex;
+use ksched_io::{sex, ssi, uss};
 use ksched_screen_breakdown::category_name;
 use ksched_ui::{Tokens, fonts, widgets};
 
@@ -475,6 +475,67 @@ impl Shell {
             let written = std::fs::write(&path, text);
             if self.report(written).is_some() {
                 self.status = t!("file_actions.saved", name = file_name(&path));
+            }
+        }
+    }
+
+    /// Opens a Universal Schedule as a new document: saving asks where.
+    pub fn open_universal(&mut self, name: &str, bytes: &[u8]) {
+        if let Some(schedule) = self.report(uss::read(bytes)) {
+            self.replace_document(schedule, None);
+            self.status = t!("exchange.opened", name = name);
+        }
+    }
+
+    /// The schedule for another program, and what the file leaves out, in words.
+    pub fn exchange_file(&self, universal: bool) -> Option<(Vec<u8>, String)> {
+        let s = self.history.schedule();
+        let (bytes, omitted, quantities, rest) = if universal {
+            let (bytes, lost) = uss::write(s, jiff::Zoned::now().date())?;
+            let rest = t!("exchange.calendars", count = lost.calendars);
+            (bytes, lost.omitted, lost.quantities, (lost.calendars, rest))
+        } else {
+            let made = Some(ssi::write(s)).filter(|m| m.scenes > 0)?;
+            let rest = (usize::from(made.letters_changed), t!("exchange.letters"));
+            (made.bytes, made.omitted, made.quantities, rest)
+        };
+        let out = [
+            (omitted, t!("exchange.omitted", count = omitted)),
+            (quantities, t!("exchange.quantities", count = quantities)),
+            rest,
+        ];
+        let out = out.into_iter().filter(|(n, _)| *n > 0);
+        let out: Vec<String> = out.map(|(_, what)| what).collect();
+        Some((bytes, out.join(", ")))
+    }
+
+    pub(super) fn export_exchange(&mut self, action: &Action) {
+        let universal = *action == Action::ExportUniversal;
+        let Some((bytes, left_out)) = self.exchange_file(universal) else {
+            self.status = t!("exchange.no_scenes");
+            return;
+        };
+        let (filter, ext) = match universal {
+            true => (t!("exchange.filter"), uss::EXT),
+            false => (t!("exchange.sex_filter"), "sex"),
+        };
+        let name = self
+            .history
+            .schedule()
+            .name()
+            .replace(['/', ':', '\\'], "-");
+        let picked = rfd::FileDialog::new()
+            .add_filter(filter, &[ext])
+            .set_file_name(format!("{name}.{ext}"))
+            .save_file();
+        if let Some(path) = picked {
+            let written = std::fs::write(&path, bytes);
+            if self.report(written).is_some() {
+                let name = file_name(&path);
+                self.status = match left_out.is_empty() {
+                    true => t!("file_actions.saved", name = name),
+                    false => t!("exchange.saved_without", name = name, what = left_out),
+                };
             }
         }
     }

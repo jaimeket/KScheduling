@@ -50,6 +50,9 @@ import_revision = "Import Revisions..."
 import_table = "Import Table (CSV)..."
 export_breakdown = "Breakdown (CSV)..."
 export_dood = "Day-Out-of-Days (CSV)..."
+import_universal = "Import Universal Schedule (.uss)..."
+export_sex = "Scheduling Export (.sex)..."
+export_universal = "Universal Schedule (.uss)..."
 
 # ---------------------------------------------------------------- tabs / screens
 [tabs]
@@ -998,7 +1001,7 @@ not_added = "Could not add the picture: {message}"
 
 # ---------------------------------------------------------------- script import (M7)
 [script_import]
-filter = "Scripts (Final Draft)"
+filter = "Scripts and scheduling exports"
 unrecognized = "This file is not a script KScheduling can read ({extension})."
 tags_not_imported = "The file has tags that could not be read: scenes and cast were."
 imported_with_note = "{message} {note}"
@@ -1244,3 +1247,17 @@ help = "Only scenes with at least one of these elements. Days without any are le
 search = "Search"
 none = "None"
 count = "{count} chosen"
+
+[exchange]
+filter = "Universal Schedule"
+sex_filter = "Scheduling export"
+opened = "Opened {name} as a new schedule. Save it to keep it."
+no_scenes = "There are no scenes to export."
+saved_without = "Saved {name}. Not in the file: {what}."
+omitted_one = "{count} omitted scene"
+omitted_other = "{count} omitted scenes"
+quantities_one = "{count} quantity"
+quantities_other = "{count} quantities"
+calendars_one = "the calendar of {count} Sub-Board"
+calendars_other = "the calendars of {count} Sub-Boards"
+letters = "some letters, written more simply"

@@ -105,11 +105,15 @@ default.
 | File | Read by | Notes |
 |---|---|---|
 | `.fdx` | `fdx.rs` | Final Draft XML: scenes, speaking cast, tags, omitted scenes, summaries, revision marks |
-| `.sex` | `sex.rs`, or `fdx.rs` if it is XML | Labelled text in UTF-8 or Mac Roman |
+| `.sex` | `ssi.rs` | A scheduling export: records of bytes after `SSI*`. Its layout is described at the top of the file |
+| `.sex` | `sex.rs`, or `fdx.rs` if it is XML | Labelled text in UTF-8 or Mac Roman, as in the samples of some guides |
 | `.csv` | `csv.rs` | Any columns, matched by name and corrected by the user |
 
 They all make a list of `ScriptScene` (`scene.rs`), which `add_scenes` puts in the schedule and `revise.rs`
 compares with it. A new reader only has to make that list. The files are in `crates/ksched-io/src`.
+
+`.uss` (`uss.rs`) is different: a [Universal Schedule](https://github.com/UniversalScheduleStandard) is a
+whole schedule in JSON, with Boards, days and calendars, so `uss::read` makes a new `Schedule`.
 
 ## Exports
 
@@ -119,3 +123,11 @@ compares with it. A new reader only has to make that list. The files are in `cra
   Sequence, Episode, Unit, Script Pages, Shoot Time, Screen Time, Comments, Status, Sub-Board, Shoot Day,
   Date, Cast IDs, then each category in use. Names are separated by `; ` and a quantity is `35 x NAME`.
 - **Day-Out-of-Days**, one row for each element, with its totals and a column for each date.
+
+`crates/ksched-io/src` writes the files for other scheduling programs:
+
+- **`.sex`** (`ssi::write`): the scenes with their number, script page, heading, length and elements. The format has
+  nothing else, so no Boards, no dates and no quantities.
+- **`.uss`** (`uss::write`): the whole schedule by version 1.0.0 of the standard. It has no place for omitted
+  scenes, quantities, pictures, layouts, reports or the notes of red flags, and it has one calendar for each Board. The
+  same schedule gives the same IDs each time.

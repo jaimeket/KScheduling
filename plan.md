@@ -59,7 +59,7 @@ Checked in the code. All 251 existing tests pass, so this is missing scope, not 
 | **Model** | No element **quantities** (35 passengers). No "Use in Daily Qty". Location, Unit, Episode, Script Day and Sequence are plain text, so they have no DOOD, images, links or red flags. No Omitted status. |
 | **Board** | No Unit Banners. Shoot strips cannot be copied. No designer for Day Break, Shoot Day or Banner. No cell merging, line styles, dragged borders or bold/italic. No daily element counts. |
 | **Calendar** | No strip designer and no filter by category or element. |
-| **Script import** | No script revisions. `.sex` accepts only XML, so the sample is refused ("not an XML file"). Final Draft tags are ignored. |
+| **Script import** | No script revisions. `.sex` accepts only XML, so the sample is refused ("not an XML file"). Final Draft tags are ignored. (Solved in M14; genuine `.sex` files, which are binary, after M15.) |
 | **Reports** | No header layouts, cover page or footer designer, no element filter, no multi-unit merge by date, no saved custom reports in the schedule, no print dialog. |
 
 ---
@@ -345,6 +345,8 @@ and a build to try.
 - Final Draft tags into categories, creating missing ones. Needs a tagged script (§7).
 - `.sex` as labelled text, as in the sample, in Mac Roman or UTF-8, keeping the XML reader. Marked
   **unverified** until a real export is tested, or until MMS itself accepts the sample (§5.3).
+- *Added after M15:* genuine `.sex` files are binary (`SSI*`), not text. Now read and written (`ssi.rs`).
+  Universal Schedule files (`.uss`) are read and written too (`uss.rs`).
 - CSV import with column matching, and CSV export of breakdown and DOOD.
 - Templates: Feature, Episodic, Commercial/Music Video, Vertical Series, Multi-Camera. Each sets
   categories, layout, sort and day limits (pages, or shoot time for commercials).
@@ -388,6 +390,7 @@ see and what the owner should judge early. M11 must precede M12 to M15. After it
   reading it would mean extracting a key from EP's program, which we will not do. It comes back only if
   EP publishes the format or gives permission. The route instead is what MMS itself exports: `.msd`
   (File > MMS6 export) and Excel. Feasibility is decided once we have those exports (§5.3).
+  `.uss` may be a second route, through a program that opens `.mmsx` and writes `.uss`: not tested.
 - Opening an `.mmsx` shows a clear message explaining how to export it from MMS (small, once the MMS session shows which export works).
 - Budget export (`.mbl`). Movie Magic Screenwriter and PDF script import.
 - Local change history: a filterable list of edits, like MMS's Schedule History, without sharing.
@@ -431,7 +434,7 @@ session, in order of value:
 | Open EP's *Wonderful Life* demo. Export it as MMS6 `.msd` and budget `.mbl`, the one-line schedule as Excel and PDF, and the DOOD, shooting schedule and element list as PDF | **Reference outputs from the real program**, and samples of the formats we might import |
 | Import our `.fdx` and add day breaks and one of everything | The base for the checks below |
 | Give an actor two gaps, the second one longer, with drops allowed | Drop rule: first, longest or every gap |
-| Import the sample `.sex` | Whether that text format is real |
+| Import the sample `.sex`, then one that KScheduling exported | Whether the text form is real, and whether MMS opens ours |
 | Copy and paste a shoot strip | Whether it creates a new sheet, and its scene number |
 | Automatic day breaks with a scene longer than the limit, and with banners | Day-break rules |
 | One element in two scenes on a day, "Use in Daily Qty" on and off | *Daily* and *Full* quantity |
@@ -484,7 +487,7 @@ M9 to M15 are built. Next:
 2. Owner tries the Board: Strip Designer, banners, split and omitted scenes, a printed page.
 3. Owner tries the Calendar, Day-Out-of-Days, Elements and Red Flags tabs.
 4. Owner imports a real script, its next revision and, if there is one, a script with tags or a `.sex`
-   export: neither could be tested on a real file. An AD checks the limits of the five templates.
+   exported by Final Draft: neither could be tested on a real file. An AD checks the limits of the five templates.
 5. Owner prints a One-line, a Shooting Schedule and a DOOD on a real printer: no test does that. An AD
    checks the printed pages, which closes M15.
 6. Release 1.0 (M16). It needs the Apple Developer ID.

@@ -23,24 +23,24 @@ struct Cli {
 enum Command {
     /// Check a .ksched file and print what is in it.
     Validate { file: PathBuf },
-    /// Make a new schedule from a script (.fdx, .sex) or a table (.csv), from a template if you give one.
+    /// Make a new schedule from a script (.fdx, .sex), a table (.csv) or a Universal Schedule (.uss).
     Import {
         script: PathBuf,
         /// The .ksched file to write.
         #[arg(short, long)]
         output: PathBuf,
         /// A .kstemplate to start from, or one of ours: feature, episodic, commercial, vertical,
-        /// multi_camera (default: the built-in categories).
+        /// multi_camera (default: the built-in categories). Not for a .uss, which is a whole schedule.
         #[arg(long)]
         template: Option<PathBuf>,
         /// The schedule's name (default: the output file name).
         #[arg(long)]
         name: Option<String>,
     },
-    /// Write the scenes or the Day-Out-of-Days as a table (.csv).
+    /// Write the scenes or the Day-Out-of-Days as a table (.csv), or the schedule for another program.
     Export {
         file: PathBuf,
-        /// breakdown or dood
+        /// breakdown or dood for a table, sex for a scheduling export, uss for a Universal Schedule
         #[arg(short, long)]
         kind: String,
         #[arg(short, long)]
@@ -108,6 +108,40 @@ fn read_script(path: &Path, history: &mut History) -> Result<ksched_io::script::
         .with_context(|| format!("cannot import {}", path.display()))
 }
 
+/// A file for another program, and what it leaves out.
+fn exchange(s: &Schedule, kind: &str) -> Result<(Vec<u8>, String)> {
+    let mut out: Vec<(usize, &str)> = Vec::new();
+    let mut simpler = false;
+    let bytes = if kind == "sex" {
+        let made = ksched_io::ssi::write(s);
+        if made.scenes == 0 {
+            bail!("the schedule has no scenes");
+        }
+        out.push((made.omitted, "omitted scenes"));
+        out.push((made.quantities, "quantities"));
+        simpler = made.letters_changed;
+        made.bytes
+    } else {
+        let today = jiff::Zoned::now().date();
+        let made = ksched_io::uss::write(s, today);
+        let (bytes, lost) = made.context("the schedule has no scenes")?;
+        out.push((lost.omitted, "omitted scenes"));
+        out.push((lost.quantities, "quantities"));
+        out.push((lost.calendars, "Sub-Board calendars"));
+        bytes
+    };
+    let out = out.into_iter().filter(|(n, _)| *n > 0);
+    let out: Vec<String> = out.map(|(n, what)| format!("{n} {what}")).collect();
+    let mut note = match out.is_empty() {
+        true => String::new(),
+        false => format!("\nnote: not in the file: {}", out.join(", ")),
+    };
+    if simpler {
+        note.push_str("\nnote: letters that .sex does not have were written more simply");
+    }
+    Ok((bytes, note))
+}
+
 /// Runs the tool with `args` (the first is the program name). Returns the text to print.
 pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
     let cli = match Cli::try_parse_from(args) {
@@ -139,6 +173,26 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
             template,
             name,
         } => {
+            if ksched_io::uss::is_uss(&script) {
+                if template.is_some() {
+                    bail!("a .uss is a whole schedule: leave --template out");
+                }
+                let bytes = std::fs::read(&script)
+                    .with_context(|| format!("cannot read {}", script.display()))?;
+                let mut s = ksched_io::uss::read(&bytes)
+                    .with_context(|| format!("cannot import {}", script.display()))?;
+                if let Some(name) = name {
+                    s.set_name(name);
+                }
+                ksched_io::save(&output, &s)?;
+                return Ok(format!(
+                    "imported {} scenes, {} elements and {} boards into {}",
+                    s.sheets().count(),
+                    s.panel_elements().count(),
+                    s.boards().len(),
+                    output.display()
+                ));
+            }
             let name = name.unwrap_or_else(|| {
                 output
                     .file_stem()
@@ -175,6 +229,12 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
         Command::Export { file, kind, output } => {
             let s = ksched_io::load(&file)
                 .with_context(|| format!("cannot open {}", file.display()))?;
+            if matches!(kind.as_str(), "sex" | "uss") {
+                let (bytes, note) = exchange(&s, &kind)?;
+                std::fs::write(&output, bytes)
+                    .with_context(|| format!("cannot write {}", output.display()))?;
+                return Ok(format!("wrote {}{note}", output.display()));
+            }
             let board = s.boards().first().context("the schedule has no Board")?;
             let text = match kind.as_str() {
                 "breakdown" => csv::breakdown(&s, Some(board.id)),
@@ -184,7 +244,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
                     csv::day_out_of_days(&s, board.id, sub, jiff::civil::Weekday::Sunday)
                         .context("the Sub-Board has no start date or no days")?
                 }
-                other => bail!("unknown table `{other}`; choose breakdown or dood"),
+                other => bail!("unknown export `{other}`; choose breakdown, dood, sex or uss"),
             };
             std::fs::write(&output, text)
                 .with_context(|| format!("cannot write {}", output.display()))?;
@@ -366,6 +426,52 @@ mod tests {
             ]))
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_schedule_goes_out_for_other_programs_and_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = small_file(dir.path());
+        let before = ksched_io::load(&file).unwrap();
+        for kind in ["uss", "sex"] {
+            let out = dir.path().join(format!("t.{kind}"));
+            let back = dir.path().join(format!("{kind}.ksched"));
+            let (file, out, back) = (
+                file.to_str().unwrap(),
+                out.to_str().unwrap(),
+                back.to_str().unwrap(),
+            );
+            let text = run(args(&["export", file, "-k", kind, "-o", out])).unwrap();
+            assert!(text.starts_with("wrote "), "{text}");
+            run(args(&["import", out, "-o", back])).unwrap();
+            let after = ksched_io::load(Path::new(back)).unwrap();
+            let scenes = |s: &Schedule| {
+                let name = |a: &ksched_core::Assignment| s.element(a.element).unwrap().name.clone();
+                let mut all: Vec<_> = s
+                    .sheets()
+                    .map(|x| {
+                        let mut names: Vec<_> = x.elements.iter().map(name).collect();
+                        names.sort();
+                        (x.scene_number.clone(), x.set.clone(), x.pages, names)
+                    })
+                    .collect();
+                all.sort_by(|a, b| a.0.cmp(&b.0));
+                all
+            };
+            assert_eq!(scenes(&before), scenes(&after), "{kind}");
+            if kind == "uss" {
+                let days = |s: &Schedule| {
+                    let b = &s.boards()[0];
+                    (b.day_breaks.len(), b.banners.len(), b.sub_boards.len())
+                };
+                assert_eq!(days(&before), days(&after));
+                let first = |s: &Schedule| s.boards()[0].sub_boards[0].settings.clone();
+                assert_eq!(first(&before), first(&after));
+                // A whole schedule has no use for a template.
+                let with = ["import", out, "-o", back, "--template", "episodic"];
+                assert!(run(args(&with)).is_err());
+            }
+        }
     }
 
     /// What we export, we can read again.

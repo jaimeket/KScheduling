@@ -386,6 +386,40 @@ fn a_sex_file_imports_scenes_and_the_status_says_tags_were_not_read() {
 }
 
 #[test]
+fn a_universal_schedule_goes_out_and_opens_as_a_new_document() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    assert!(h.state().exchange_file(true).is_none(), "no scenes yet");
+    assert!(h.state().exchange_file(false).is_none());
+    h.state_mut().import_script_bytes("fdx", FDX.as_bytes());
+    let (sex, left_out) = h.state().exchange_file(false).unwrap();
+    assert!(
+        sex.starts_with(b"SSI*") && left_out.is_empty(),
+        "{left_out}"
+    );
+    let (file, left_out) = h.state().exchange_file(true).unwrap();
+    assert!(left_out.is_empty(), "{left_out}");
+
+    h.state_mut().open_universal("other.uss", b"{}");
+    assert!(
+        h.state().status().contains("Universal Schedule"),
+        "{}",
+        h.state().status()
+    );
+    assert_eq!(h.state().history().schedule().sheets().count(), 1);
+    h.state_mut().open_universal("other.uss", &file);
+    h.run_steps(3);
+    assert!(h.state().status().contains("other.uss"));
+    assert_eq!(h.state().history().schedule().sheets().count(), 1);
+    // The menus offer both directions.
+    h.get_by_label("File").click();
+    h.run_steps(3);
+    h.get_by_label("Import Universal Schedule (.uss)...");
+}
+
+#[test]
 fn cmd_number_keys_switch_tabs() {
     let mut h = Harness::builder()
         .with_size(egui::vec2(1500.0, 950.0))

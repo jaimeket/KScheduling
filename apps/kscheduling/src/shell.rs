@@ -44,8 +44,12 @@ enum Action {
     ImportScript,
     ImportRevision,
     ImportTable,
+    /// A whole schedule of another program, which takes the place of the open one.
+    ImportUniversal,
     ExportBreakdown,
     ExportDood,
+    ExportSex,
+    ExportUniversal,
     Undo,
     Redo,
     Preferences,
@@ -574,6 +578,7 @@ impl Shell {
                 | Action::Open
                 | Action::OpenRecent(_)
                 | Action::OpenSample
+                | Action::ImportUniversal
                 | Action::OpenBackup(_)
                 | Action::Restore(_)
                 | Action::Quit
@@ -712,7 +717,14 @@ impl Shell {
                     self.open_table(&file_name(&path), &bytes);
                 }
             }
+            Action::ImportUniversal => {
+                let picked = self.pick_file(t!("exchange.filter"), &[ksched_io::uss::EXT]);
+                if let Some((path, bytes)) = picked {
+                    self.open_universal(&file_name(&path), &bytes);
+                }
+            }
             Action::ExportBreakdown | Action::ExportDood => self.export_table(&action),
+            Action::ExportSex | Action::ExportUniversal => self.export_exchange(&action),
             Action::Undo => {
                 self.history.undo();
             }
@@ -885,10 +897,20 @@ impl Shell {
                     Action::ImportRevision,
                 );
                 item(ui, true, t!("menu.import_table"), Action::ImportTable);
+                item(
+                    ui,
+                    true,
+                    t!("menu.import_universal"),
+                    Action::ImportUniversal,
+                );
                 ui.menu_button(t!("menu.export"), |ui| {
                     let name = t!("menu.export_breakdown");
                     item(ui, any_scene, name, Action::ExportBreakdown);
                     item(ui, any_scene, t!("menu.export_dood"), Action::ExportDood);
+                    ui.separator();
+                    item(ui, any_scene, t!("menu.export_sex"), Action::ExportSex);
+                    let name = t!("menu.export_universal");
+                    item(ui, any_scene, name, Action::ExportUniversal);
                 });
                 item(ui, true, t!("menu.print"), Action::Print);
                 ui.separator();
