@@ -1105,6 +1105,39 @@ mod tests {
         def.to = Some(date(2026, 10, 20));
         let text = doc(&f, &def).dump();
         assert!(text.contains("CARLA") && !text.contains("BEN"));
+
+        // Only the flags asked for, as from the Red Flags tab; none at all is not the same as all.
+        let ben = f
+            .history
+            .schedule()
+            .red_flags()
+            .find(|x| x.element == f.ben);
+        let mut def = ReportDef::new(ReportKind::RedFlag);
+        def.only_flags = Some(vec![ben.unwrap().id]);
+        let text = doc(&f, &def).dump();
+        assert!(text.contains("BEN") && !text.contains("CARLA"), "{text}");
+        def.only_flags = Some(Vec::new());
+        let text = doc(&f, &def).dump();
+        assert!(!text.contains("BEN") && !text.contains("CARLA"), "{text}");
+    }
+
+    #[test]
+    fn the_day_out_of_days_prints_the_letters_of_the_schedule() {
+        use ksched_core::command::Command;
+        let mut f = production();
+        let report = ReportDef::new(ReportKind::Dood);
+        let ana = |f: &crate::fixture::Fixture| {
+            let text = doc(f, &report).dump();
+            let row = text.lines().find(|l| l.contains("ANA"));
+            row.expect("a row").to_string()
+        };
+        assert!(ana(&f).contains("SW"), "{}", ana(&f));
+        let mut labels = f.history.schedule().labels().clone();
+        labels.dood.insert("W".into(), "T".into());
+        let set = Command::Board(BoardCommand::SetLabels(labels));
+        f.history.execute(set).unwrap();
+        let row = ana(&f);
+        assert!(row.contains("ST") && !row.contains('W'), "{row}");
     }
 
     #[test]

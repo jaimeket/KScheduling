@@ -5,7 +5,9 @@ pub mod draw;
 pub mod fonts;
 pub mod icons;
 pub mod images;
+pub mod month;
 pub mod shell;
+pub mod strip_editor;
 pub mod theme;
 pub mod widgets;
 

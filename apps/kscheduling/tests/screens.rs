@@ -73,6 +73,70 @@ fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
         if name == "Board" {
             board_tools(&mut h, &shot);
         }
+        dialogs(&mut h, name, &shot);
+    }
+    find_and_replace(&mut h, &shot);
+}
+
+/// Advanced Find & Replace with a rule, and the list of changes.
+fn find_and_replace(h: &mut Harness<'_, Shell>, shot: &dyn Fn(&mut Harness<'_, Shell>, &str)) {
+    use egui::accesskit::Role;
+    h.get_by_label("Board").click();
+    h.state_mut()
+        .set_split_for_test(kscheduling::shell::Split::FindReplace);
+    h.run_steps(4);
+    let texts = h.get_all_by_role(Role::TextInput).count();
+    h.get_by_label("+ Rule").click();
+    h.run_steps(4);
+    let boxes: Vec<_> = h.get_all_by_role(Role::TextInput).collect();
+    assert_eq!(boxes.len(), texts + 1);
+    let value = boxes[boxes.len() - 2];
+    value.focus();
+    value.type_text("CAR");
+    h.run_steps(2);
+    h.get_all_by_role(Role::CheckBox).last().unwrap().click();
+    h.run_steps(4);
+    h.get_by_label("Replace Selected").click();
+    h.run_steps(4);
+    shot(h, "Find-preview");
+    let cancel = h.get_by_label("Cancel").rect();
+    assert!(h.ctx.content_rect().contains_rect(cancel));
+    h.get_by_label("Cancel").click();
+    h.run_steps(4);
+}
+
+/// The dialogs of the Calendar, Day-Out-of-Days and Elements: what to click, the picture, and the
+/// button that closes it, which has to be inside the window.
+fn dialogs(h: &mut Harness<'_, Shell>, tab: &str, shot: &dyn Fn(&mut Harness<'_, Shell>, &str)) {
+    let steps: &[(&[&str], &str)] = match tab {
+        "Calendar" => &[(
+            &["ACTIONS", "Calendar Strip Designer..."],
+            "Calendar-designer",
+        )],
+        "Day-Out-of-Days" => &[(&["SORT"], "Dood-sort"), (&["CODES"], "Dood-codes")],
+        "Elements" => &[
+            (&["Edit Category"], "Elements-category"),
+            (&["Edit "], "Elements-details"),
+            (&["Edit ", "Days & Dates"], "Elements-days"),
+        ],
+        _ => &[],
+    };
+    for (clicks, picture) in steps {
+        for name in *clicks {
+            // `Edit ` is the pencil of the first element, after that of the category.
+            let found = match *name {
+                "Edit " => h.get_all_by_label_contains("Edit ").nth(1),
+                name => h.get_all_by_label(name).next(),
+            };
+            found.expect(name).click();
+            h.run_steps(4);
+        }
+        shot(h, picture);
+        let cancel = h.get_by_label("Cancel").rect();
+        assert!(h.ctx.content_rect().contains_rect(cancel), "{picture}");
+        h.get_by_label("Cancel").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("Cancel").is_none(), "{picture} closes");
     }
 }
 

@@ -18,7 +18,7 @@ use ksched_screen_calendar::CalendarScreen;
 use ksched_screen_dood::DoodScreen;
 use ksched_screen_elements::Elements;
 use ksched_screen_find::{FindEvent, FindScreen};
-use ksched_screen_flags::{FlyoutEvent, RedFlagsScreen, flyout};
+use ksched_screen_flags::{FlagsEvent, FlyoutEvent, RedFlagsScreen, flyout};
 use ksched_screen_images::ImagesUi;
 use ksched_screen_reports::ReportsScreen;
 use ksched_ui::{
@@ -220,6 +220,7 @@ impl Shell {
         self.calendar.set_week_start(day);
         self.calendar2.set_week_start(day);
         self.dood.set_week_start(day);
+        self.red_flags.set_week_start(day);
         self.reports.set_week_start(self.prefs.week_start);
     }
 
@@ -1157,6 +1158,9 @@ impl eframe::App for Shell {
             Vec::new()
         };
         self.board.set_highlight(&matched);
+        if self.active != Tab::Dood {
+            self.dood.leave();
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(t.panel_bg))
             .show(ui, |ui| match self.active {
@@ -1199,12 +1203,24 @@ impl eframe::App for Shell {
                     self.dood.set_current(self.selection);
                     self.dood.ui(ui, &t, &mut self.history);
                 }
-                Tab::Elements => self.elements.ui(ui, &t, &mut self.history),
+                Tab::Elements => {
+                    let current = self.selection;
+                    self.elements.ui(ui, &t, &mut self.history, current);
+                }
                 Tab::RedFlags => {
                     let event = self.red_flags.ui(ui, &t, &mut self.history, self.selection);
-                    if let Some(FlyoutEvent::Reveal { sub, sheet }) = event {
-                        self.selection = self.selection.map(|(board, _)| (board, sub));
-                        self.reveal_sheet(sheet);
+                    match event {
+                        Some(FlagsEvent::Reveal { sub, sheet }) => {
+                            self.selection = self.selection.map(|(board, _)| (board, sub));
+                            self.reveal_sheet(sheet);
+                        }
+                        Some(FlagsEvent::Print(flags)) => {
+                            if let Some(current) = self.selection {
+                                self.reports.open_red_flags(current, flags);
+                                self.active = Tab::Reports;
+                            }
+                        }
+                        None => {}
                     }
                 }
             });

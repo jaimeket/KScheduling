@@ -2,7 +2,7 @@
 //! can be saved with the schedule or shared as a `.ksreport` file.
 
 use jiff::civil::Date;
-use ksched_core::{BoardId, CategoryId, ElementId, Item, SubBoardId, WeekStart};
+use ksched_core::{BoardId, CategoryId, ElementId, Item, RedFlagId, SubBoardId, WeekStart};
 use serde::{Deserialize, Serialize};
 
 use crate::page::PageStyle;
@@ -124,6 +124,9 @@ pub struct ReportDef {
     pub quantity: QuantityMode,
     /// Element Detail and Element List: only this element.
     pub element: Option<ElementId>,
+    /// Red Flag Report: only these flags. The Red Flags tab prints what it shows.
+    #[serde(skip)]
+    pub only_flags: Option<Vec<RedFlagId>>,
     /// One-line Schedule only: print just these items (Board "Print Selected").
     pub only_items: Option<Vec<Item>>,
     pub show_banners: bool,
@@ -149,6 +152,7 @@ impl ReportDef {
             group_by: GroupBy::Strip,
             quantity: QuantityMode::Daily,
             element: None,
+            only_flags: None,
             only_items: None,
             show_banners: true,
             show_shoot_days: true,

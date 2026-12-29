@@ -50,7 +50,6 @@ pub enum Op {
 }
 
 /// Room at the left and right of a cell's text.
-const PAD_X: f32 = 6.0;
 /// The height of a line of text, times its size.
 const LINE_FACTOR: f32 = 1.2;
 /// Where the baseline is in a line of text, times its size.
@@ -169,8 +168,8 @@ fn lines_of(cell: &ResolvedCell, inner: f32) -> Vec<String> {
 pub fn place(strip: &ResolvedStrip, width: f32) -> Placement {
     let columns = columns(&strip.rows, width);
     let need = |cell: &ResolvedCell, w: f32| {
-        let lines = if cell.wrap && w > 2.0 * PAD_X {
-            lines_of(cell, w - 2.0 * PAD_X).len()
+        let lines = if cell.wrap && w > 2.0 * strip.pad_x {
+            lines_of(cell, w - 2.0 * strip.pad_x).len()
         } else {
             1
         };
@@ -258,7 +257,7 @@ pub fn strip(
         // The marks have the top right corner to themselves.
         let at_corner = at.row == 0 && (at.x + at.w) * scale > width - 1.0;
         let w = at.w - if at_corner { marks } else { 0.0 };
-        let inner = w - 2.0 * PAD_X;
+        let inner = w - 2.0 * strip.pad_x;
         if inner < cell.pt * 0.5 || cell.text.is_empty() {
             continue;
         }
@@ -281,7 +280,7 @@ pub fn strip(
             };
             let baseline = at.y + top + (n as f32 * LINE_FACTOR + BASELINE) * cell.pt;
             ops.push(Op::Text {
-                x: x + (at.x + PAD_X + indent) * scale,
+                x: x + (at.x + strip.pad_x + indent) * scale,
                 y: y + baseline * scale,
                 text,
                 size: cell.pt * scale,

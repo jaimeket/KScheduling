@@ -138,10 +138,9 @@ pub(super) fn detail(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
             ctx.cell(ctx.category_name(e.category), 4.0)
                 .align(Align::Right),
         ];
-        // The element's first picture, small, at the right of its heading.
+        // The picture marked for the report, else the newest, small, at the right of its heading.
         let picture = e
-            .images
-            .first()
+            .printed_image()
             .and_then(|h| ctx.s.image(h))
             .and_then(|i| CellImage::new(&i.hash, i.data.clone(), 80.0));
         if picture.is_some() {

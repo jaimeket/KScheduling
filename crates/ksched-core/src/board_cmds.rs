@@ -7,7 +7,7 @@ use jiff::civil::Date;
 
 use crate::board::{Banner, Board, DayBreak, DoodRule, Event, Item, SubBoard, SubBoardSettings};
 use crate::command::{Command, CommandError};
-use crate::design::{ColorRule, StripLayout};
+use crate::design::{BarDesign, ColorRule, MAX_ROWS, StripLayout};
 use crate::ids::{
     BannerId, BoardId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId, RedFlagTypeId,
     SubBoardId,
@@ -159,6 +159,8 @@ pub enum BoardCommand {
     SetSavedReports(Vec<SavedReport>),
     SetHeaderLayouts(Vec<HeaderLayout>),
     SetLabels(Labels),
+    /// How strips look on the Calendar; `None` for the usual look.
+    SetCalendarStrip(Option<BarDesign>),
 }
 
 fn board_mut(s: &mut Schedule, id: BoardId) -> Result<&mut Board, CommandError> {
@@ -666,6 +668,15 @@ impl BoardCommand {
                 v,
             ))),
             SetLabels(v) => inverse(SetLabels(std::mem::replace(&mut s.labels, v))),
+            SetCalendarStrip(v) => {
+                if v.as_ref().is_some_and(|d| d.rows.len() > MAX_ROWS) {
+                    return Err(CommandError::InvalidBoard);
+                }
+                inverse(SetCalendarStrip(std::mem::replace(
+                    &mut s.calendar_strip,
+                    v,
+                )))
+            }
         })
     }
 }

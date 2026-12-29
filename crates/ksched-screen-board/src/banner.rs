@@ -9,10 +9,10 @@ use ksched_core::{
     ops,
 };
 use ksched_i18n::t;
+use ksched_ui::strip_editor::looks;
 use ksched_ui::{Tokens, widgets};
 
 use crate::dialogs::parse_duration;
-use crate::looks;
 
 pub struct BannerEdit {
     pub id: BannerId,

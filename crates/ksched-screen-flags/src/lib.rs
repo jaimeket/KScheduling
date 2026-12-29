@@ -3,14 +3,14 @@
 
 mod screen;
 
-pub use screen::RedFlagsScreen;
+pub use screen::{FlagsEvent, RedFlagsScreen};
 
 use egui::{Align2, Color32, RichText, vec2};
 use jiff::civil::Date;
 use ksched_core::command::Command;
 use ksched_core::{
-    BoardCommand, BoardId, ElementId, History, RedFlagId, RedFlagType, RedFlagTypeId, Schedule,
-    SheetId, SubBoardId, ops,
+    BoardCommand, BoardId, ElementId, History, RedFlag, RedFlagId, RedFlagType, RedFlagTypeId,
+    Schedule, SheetId, SubBoardId, ops,
 };
 use ksched_engine::conflicts::{conflicts, red_flag_hits};
 use ksched_i18n::t;
@@ -39,6 +39,13 @@ pub struct FlagsUi {
     new_type: String,
     new_color: usize,
     add: Option<AddFlag>,
+    edit: Option<EditFlag>,
+}
+
+struct EditFlag {
+    flag: RedFlag,
+    date: String,
+    error: bool,
 }
 
 struct AddFlag {
@@ -71,7 +78,7 @@ impl FlagsUi {
     }
 
     pub fn is_open(&self) -> bool {
-        self.types_open || self.add.is_some()
+        self.types_open || self.add.is_some() || self.edit.is_some()
     }
 
     pub fn show(&mut self, ctx: &egui::Context, history: &mut History) {
@@ -80,6 +87,77 @@ impl FlagsUi {
         }
         if self.add.is_some() {
             self.add_dialog(ctx, history);
+        }
+        if self.edit.is_some() {
+            self.edit_dialog(ctx, history);
+        }
+    }
+
+    pub fn open_edit(&mut self, flag: RedFlag) {
+        self.edit = Some(EditFlag {
+            date: flag.date.to_string(),
+            flag,
+            error: false,
+        });
+    }
+
+    #[cfg(test)]
+    fn edit_for_test(&mut self, date: &str, note: &str) {
+        let edit = self.edit.as_mut().unwrap();
+        edit.date = date.into();
+        edit.flag.note = note.into();
+    }
+
+    fn edit_dialog(&mut self, ctx: &egui::Context, history: &mut History) {
+        let Some(edit) = self.edit.as_mut() else {
+            return;
+        };
+        let mut answer = None;
+        egui::Window::new(t!("flags_ui.edit_flag"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let s = history.schedule();
+                let name = s.element(edit.flag.element).map_or("", |e| e.name.as_str());
+                ui.label(RichText::new(name).family(fonts::semibold()));
+                ui.horizontal_wrapped(|ui| {
+                    for kind in s.red_flag_types() {
+                        let text = RichText::new(format!("● {}", kind.name)).color(rgb(kind.color));
+                        ui.selectable_value(&mut edit.flag.kind, kind.id, text);
+                    }
+                });
+                for (name, text, width) in [
+                    (t!("flags_ui.col_date"), &mut edit.date, 90.0),
+                    (t!("flags_ui.flag_note"), &mut edit.flag.note, 240.0),
+                ] {
+                    ui.horizontal(|ui| {
+                        let name = ui.label(name);
+                        ui.add(egui::TextEdit::singleline(text).desired_width(width))
+                            .labelled_by(name.id);
+                    });
+                }
+                if edit.error {
+                    let text = t!("flags_ui.flag_dates");
+                    ui.colored_label(ui.visuals().error_fg_color, text);
+                }
+                let main = t!("common.save_and_close");
+                answer = ksched_ui::widgets::dialog_buttons(ui, true, &main);
+            });
+        match answer {
+            Some(true) => match edit.date.trim().parse::<Date>() {
+                Ok(date) => {
+                    let mut flag = edit.flag.clone();
+                    flag.date = date;
+                    if history.schedule().red_flag(flag.id) != Some(&flag) {
+                        let _ = history.execute(Command::Board(BoardCommand::UpdateRedFlag(flag)));
+                    }
+                    self.edit = None;
+                }
+                Err(_) => edit.error = true,
+            },
+            Some(false) => self.edit = None,
+            None => {}
         }
     }
 

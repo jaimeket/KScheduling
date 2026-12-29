@@ -7,6 +7,7 @@ pub mod board_cmds;
 pub mod command;
 pub mod design;
 pub mod drag;
+mod element_ops;
 pub mod find;
 pub mod header;
 pub mod ids;

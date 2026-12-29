@@ -39,6 +39,12 @@ impl EventDialog {
         }
     }
 
+    /// The event is about this element.
+    pub fn with_element(mut self, element: ElementId) -> Self {
+        self.event.elements.push(element);
+        self
+    }
+
     pub fn editing(event: Event) -> Self {
         EventDialog {
             start: event.start.to_string(),

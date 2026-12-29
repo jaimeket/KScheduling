@@ -1,7 +1,7 @@
 //! DOOD Report (the grid, two weeks at a time) and DOOD Summary (totals).
 
 use jiff::civil::Weekday;
-use ksched_engine::dood::{self, Code, CompanyDay, DoodRow, SortRule};
+use ksched_engine::dood::{self, Code, CompanyDay, DoodRow, SortField, SortRule};
 use ksched_i18n::{t, tr};
 
 use super::{BAND, Ctx, date_text};
@@ -71,7 +71,14 @@ fn grids(ctx: &Ctx) -> Result<Vec<(ksched_core::CategoryId, dood::Dood)>, Report
         if grid.rows.is_empty() {
             continue;
         }
-        dood::sort_rows(ctx.s, &mut grid.rows, &[SortRule::BoardId, SortRule::Name]);
+        dood::sort_rows(
+            ctx.s,
+            &mut grid.rows,
+            &[
+                SortRule::up(SortField::BoardId),
+                SortRule::up(SortField::Name),
+            ],
+        );
         out.push((cat, grid));
     }
     // Without dates a grid would be partial and misleading: ask for the start date instead.
@@ -153,8 +160,8 @@ pub(super) fn report(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                         Some(_) => {
                             let idx = start + i;
                             let code = row.codes[idx];
-                            let mut c =
-                                Cell::new(code.text(), 1.0, ctx.base * 0.9).align(Align::Center);
+                            let mut c = Cell::new(code.label(ctx.s.labels()), 1.0, ctx.base * 0.9)
+                                .align(Align::Center);
                             c.fill = code_fill(code, grid.company[idx]);
                             cells.push(c);
                         }

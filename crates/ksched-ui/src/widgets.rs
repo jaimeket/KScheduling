@@ -310,6 +310,8 @@ pub fn grip(ui: &mut Ui, name: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(12.0, 16.0), Sense::hover());
     let color = ui.visuals().weak_text_color();
     icons::paint(ui.painter(), rect, Icon::Grip, color);
+    let label = name.to_string();
+    response.widget_info(move || WidgetInfo::labeled(WidgetType::Other, true, label.clone()));
     response.on_hover_text(name)
 }
 

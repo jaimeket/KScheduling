@@ -54,6 +54,11 @@ enum Op {
     Split(usize, usize, u32),
     CopySheet(usize),
     ToEdge(usize, usize, usize, bool),
+    ReorderElements(usize, usize),
+    MoveElements(usize, usize, usize),
+    MoveCategory(usize, usize),
+    FlagDates(usize, usize, i8),
+    CalendarStrip(usize),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -116,6 +121,11 @@ fn op() -> impl Strategy<Value = Op> {
         (0..50usize).prop_map(Op::CopySheet),
         (0..3usize, 0..4usize, 0..60usize, any::<bool>())
             .prop_map(|(b, s, i, top)| Op::ToEdge(b, s, i, top)),
+        (0..30usize, 0..9usize).prop_map(|(c, by)| Op::ReorderElements(c, by)),
+        (0..50usize, 0..50usize, 0..30usize).prop_map(|(a, b, c)| Op::MoveElements(a, b, c)),
+        (0..9usize, 0..9usize).prop_map(|(c, to)| Op::MoveCategory(c, to)),
+        (0..50usize, 0..50usize, 1..28i8).prop_map(|(a, b, d)| Op::FlagDates(a, b, d)),
+        (0..7usize).prop_map(Op::CalendarStrip),
     ]
 }
 
@@ -316,6 +326,45 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
             let a = sheet.elements.get_mut(e % n.max(1))?;
             (a.quantity, a.in_daily_qty) = (*quantity, *on);
             Command::UpdateSheet(sheet)
+        }
+        Op::ReorderElements(c, by) => {
+            let all: Vec<_> = h.schedule().all_categories().map(|c| c.id).collect();
+            let category = pick(&all, *c)?;
+            let list = ops::elements_in_order(h.schedule(), category);
+            let mut order: Vec<_> = list.iter().map(|e| e.id).collect();
+            if !order.is_empty() {
+                let n = by % order.len();
+                order.rotate_left(n);
+            }
+            ops::reorder_elements(h.schedule(), category, &order).ok()?
+        }
+        Op::MoveElements(a, b, c) => {
+            let all: Vec<_> = h.schedule().panel_elements().map(|e| e.id).collect();
+            let categories: Vec<_> = h.schedule().categories().map(|c| c.id).collect();
+            let ids = [pick(&all, *a)?, pick(&all, *b)?];
+            ops::move_elements(h.schedule(), &ids, pick(&categories, *c)?).ok()?
+        }
+        Op::MoveCategory(c, to) => {
+            let own = h.schedule().categories().filter(|c| c.builtin.is_none());
+            let own: Vec<_> = own.map(|c| c.id).collect();
+            let before = own.get(*to).copied();
+            ops::move_category(h.schedule(), pick(&own, *c)?, before).ok()?
+        }
+        Op::FlagDates(a, b, d) => {
+            let all: Vec<_> = h.schedule().elements().map(|e| e.id).collect();
+            let ids = [pick(&all, *a)?, pick(&all, *b)?];
+            let kind = h.schedule().red_flag_types().first()?.id;
+            let dates = [*d, 28 - *d / 2].map(|d| jiff::civil::date(2026, 10, d));
+            let dates = dates.into_iter().collect();
+            ops::flag_dates(h.schedule_mut_for_ids(), &ids, kind, &dates, "x").ok()?
+        }
+        Op::CalendarStrip(rows) => {
+            let design = ksched_core::design::BarDesign {
+                rows: vec![Vec::new(); *rows],
+                ..Default::default()
+            };
+            let some = (*rows > 0).then_some(design);
+            Command::Board(BoardCommand::SetCalendarStrip(some))
         }
         Op::ColorCategory(c, order) => {
             let all: Vec<_> = h.schedule().all_categories().cloned().collect();

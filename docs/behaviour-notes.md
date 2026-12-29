@@ -10,7 +10,7 @@ marked **unverified** until a scheduler or a real MMS install confirms it (plan 
 | Duplicate Sheet | The copy is numbered `<number>A` and added at the end of the scene list. | unverified |
 | Scene order | Sheets are listed in creation order. Strip order belongs to the Board (M3). | by design |
 | Merge Sheet | The selected sheet absorbs the next one: elements are united, pages and screen time added, synopses joined with a newline, the other sheet is deleted. The kept sheet keeps its own header fields. | unverified |
-| Merge Element | Sheets using the absorbed element use the kept one at the same position, or drop it if they already have it. | unverified |
+| Merge Element | Sheets using the absorbed element use the kept one at the same position, or drop it if they already have it. Since M13 events, red flags and links to it are kept too. | unverified |
 | Default category settings | Cast Members: Automatic Board ID on, Allow Drop/Pickup on, Use in Daily Quantity off (the manual states the last one). Other categories: all off except Use in Daily Quantity. | partly unverified |
 | Renumber ID | Numbers elements in the displayed sort order from the chosen start, skipping numbers held by locked elements. Alphanumeric IDs are renumbered too if unlocked (the manual says they are not handled). | unverified |
 | Sunrise / Sunset | Sunrise must be 00:00-11:59, sunset 12:00-23:59, both validated. Shoot Time and Screen Time are validated as well (MMS accepts anything). | by design |
@@ -49,9 +49,8 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Events | Travel (`TR`), Fitting (`FT`), Rehearsal (`R`) always show and count as worked. Unavailable shows `U`, is not tallied, and does not block drops. None and Camera Test do not reach the DOOD. A work day wins over an event on the same day. |
 | First/last day | Taken from work days only, not from events. |
 | Rule resolution | The Sub-Board's rule for the element if set, else the element's Allow Hold Days with the category's drop default and minimum days. |
-| Columns | Every calendar day, padded to whole weeks, weeks starting Sunday (a preference later). Rows: elements of the category that work or have a DOOD event on the Sub-Board. |
+| Columns | Every calendar day, padded to whole weeks, weeks starting Sunday (a preference later). Rows: elements of the category that work or have a DOOD event on the Sub-Board, in scene order since M13. |
 | Totals | Worked, held, travel, fitting, rehearsal. |
-| Not built yet | Linked-element expansion (M6), DOOD Report and Summary (M5), red flags and conflicts on the grid (M6), the calendar strip designer (day cells use fixed content), dragging strips onto calendar dates (needs the split screen, M6), calendar print/export (M5). |
 
 ## M5: Reports and printing
 
@@ -78,7 +77,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Flagged elements | A conflict on an element that has a red flag that date is not listed as a conflict: it appears only in the Red Flag Report, as the manual says. | per manual |
 | Red flag hit | A flagged element that works on the flagged date. | per manual |
 | Red flag types | Seeded with DOOD (cannot be renamed or deleted, colour only), Unavailable, On hold, Travel. The built-in DOOD type is not used by any automatic rule yet; what MMS does with it is not in the manual. Deleting a type deletes its flags (one undo step). | partly unverified |
-| Red flags in views | *Standard*: a flag shows on the Calendar only when the element is scheduled that day. *List*: every flagged date, hollow when not scheduled. Several flags per element per day are allowed. | per manual |
+| Red flags in views | On the Calendar, *red flag clashes* are flags whose element works that day (filled), and *all red flags* are the rest too (hollow). They were two modes until M13 and are separate switches now. Several flags per element per day are allowed. | per manual |
 | Linking | Materialised: adding A to a sheet also adds B (and B's own links) for the episodes the link covers. *Retroactive* adds B to sheets that already have A. Deleting a link leaves B where it is. Episode scope is a list of episode names matched case-insensitively. Only the Breakdown's Quick Add and its suggestions add links; the script import does not. | unverified |
 | Find & Replace | Rules join with AND or OR. For a replace, each chosen rule only changes the sheets it matched itself. *Equals / not equals* replace the whole field, *starts with / contains* replace the found text. For categories the matching elements are swapped for the element named in the replacement (created if missing, case-insensitive). A blank replacement blanks a text field entirely, or unlinks the found elements, and asks first. | unverified |
 | Split screen | The View menu puts a second pane on the right: Board, Breakdown, Calendar, or Advanced Find & Replace. Matching sheets are marked in red on the Board. Dragging strips between two Board panes of the same Board moves them (a Board's strips cannot move between Boards); dropping a strip on a shoot day in the Calendar moves it into that day. Images panes come with M7. | partial |
@@ -163,3 +162,24 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Print | The Board, the designer, the report preview and the PDF draw the same list of operations. On paper the strip is scaled to the report's font size: 12 pt on the Board is 9 pt in a report of the usual size. | by design |
 | Report lines | The report can remove the layout's lines or dot them. It does not add lines the layout does not have. | by design |
 | Print Selected | Selected day breaks print too, with the totals of their whole day. | unverified |
+
+## M13: Calendar, Day-Out-of-Days, Elements, Red Flags, Find
+
+| Area | Choice | Status |
+|---|---|---|
+| Calendar strips | One design for the whole schedule, saved in the file. Without one: scene, set and cast IDs on the colours of the day. | look unverified |
+| Calendar filter | Hides the strips and events that do not have the chosen category or elements. The day's totals still count everything. | unverified |
+| Dragging on the Calendar | A strip can be dropped on a shoot day only: a day without one has nothing to hold it. An event moves by the days between the one grabbed and the one it is dropped on. | unverified |
+| Narrow days | Totals that do not fit beside the day number are left out, the scene count first. A click on the day shows them all. | by design |
+| Day panel | Opens after the time of a double-click, because it moves the days. | by design |
+| Order of the Day-Out-of-Days | Scene order. A sort lasts until another tab or Sub-Board is opened; the report is sorted by Board ID. Empty values go last in both directions. | order per manual, rest unverified |
+| Letters of the codes | Up to three characters each, for the whole schedule, used on screen and in the reports. `SWF` is made from the letters for S, W and F. | unverified |
+| Custom order of elements | Dragging is on when Sort is Custom. New elements go last. | by design |
+| Moving elements | Their property values are lost, because each category has its own properties. It warns first when there are some to lose. | unverified |
+| Merging elements | The one kept gets the scenes, events, red flags and incoming links of the others. Their own links, properties, pictures and hold rules go. | unverified |
+| Report picture | The marked one, or the newest. | unverified |
+| Names in a category | Two header elements cannot have the same name; two Cast Members can. | by design |
+| Red Flag export | Opens the Red Flag Report with the flags of the filtered list. That choice is not kept in saved settings. | by design |
+| Red flag on several dates | One flag for each element and date, made in one undo step. | by design |
+| Find by pages or screen time | From and to, both included; one may be empty. A sheet without a screen time never matches one. These fields cannot be replaced. | unverified |
+| Preview before replacing | Lists each change, up to 200 of them, with the old and new text. | by design |

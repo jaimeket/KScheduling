@@ -99,6 +99,10 @@ pub(super) fn red_flags(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                     .is_some_and(|e| categories.contains(&e.category))
         })
         .filter(|f| ctx.def.element.is_none_or(|e| e == f.element))
+        .filter(|f| {
+            let only = ctx.def.only_flags.as_ref();
+            only.is_none_or(|only| only.contains(&f.id))
+        })
         .collect();
     flags.sort_by(|a, b| {
         a.date

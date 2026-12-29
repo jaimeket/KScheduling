@@ -2,19 +2,22 @@
 //! editor and the Breakdown; [`ImagesUi::pane`] is the split-screen Images pane that shows a sheet
 //! and everything on it.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use egui::{Frame, RichText, Sense, Stroke, vec2};
 use ksched_core::command::Command;
 use ksched_core::ops::{self, ImageOwner};
-use ksched_core::{History, SheetId};
+use ksched_core::{Element, History, SheetId};
 use ksched_i18n::t;
-use ksched_ui::{ImageCache, Tokens, fonts};
+use ksched_ui::{Icon, ImageCache, Tokens, fonts, widgets};
 
 #[derive(Default)]
 pub struct ImagesUi {
     cache: ImageCache,
     message: String,
+    /// Notes being typed, by box.
+    notes: HashMap<egui::Id, String>,
 }
 
 impl ImagesUi {
@@ -45,8 +48,8 @@ impl ImagesUi {
         }
     }
 
-    /// The pictures of `owner` as thumbnails, each with a remove button, and an "Add image..."
-    /// button.
+    /// The pictures of `owner` as thumbnails, the newest first, and an "Add image..." button. Those of
+    /// an element have a note, and one of them can be the picture of its report.
     pub fn gallery(
         &mut self,
         ui: &mut egui::Ui,
@@ -55,14 +58,21 @@ impl ImagesUi {
         owner: ImageOwner,
         thumb: f32,
     ) {
+        let s = history.schedule();
+        let element = match owner {
+            ImageOwner::Element(id) => s.element(id).cloned(),
+            ImageOwner::Sheet(_) => None,
+        };
         let hashes: Vec<String> = match owner {
-            ImageOwner::Element(id) => history.schedule().element(id).map(|e| e.images.clone()),
-            ImageOwner::Sheet(id) => history.schedule().sheet(id).map(|s| s.images.clone()),
+            ImageOwner::Element(_) => element.as_ref().map(|e| e.images.clone()),
+            ImageOwner::Sheet(id) => s.sheet(id).map(|s| s.images.clone()),
         }
         .unwrap_or_default();
+        let printed = element.as_ref().and_then(|e| e.printed_image()).cloned();
+        let mut edited = element.clone();
         let mut remove: Option<String> = None;
         ui.horizontal_wrapped(|ui| {
-            for hash in &hashes {
+            for hash in hashes.iter().rev() {
                 let Some(image) = history.schedule().image(hash).cloned() else {
                     continue;
                 };
@@ -96,18 +106,39 @@ impl ImagesUi {
                             resp.on_hover_text(t!("images_ui.missing"));
                         }
                     }
-                    if ksched_ui::widgets::icon_button(
-                        ui,
-                        ksched_ui::Icon::Close,
-                        &t!("images_ui.remove"),
-                    )
-                    .clicked()
-                    {
-                        remove = Some(hash.clone());
+                    ui.horizontal(|ui| {
+                        if widgets::icon_button(ui, Icon::Close, &t!("images_ui.remove")).clicked()
+                        {
+                            remove = Some(hash.clone());
+                        }
+                        let Some(e) = &mut edited else { return };
+                        // The one that is marked, or that is printed because none is.
+                        let marked = e.report_image.as_ref() == Some(hash);
+                        let name = t!("elements.report_image");
+                        let color = if printed.as_ref() == Some(hash) {
+                            tokens.accent_ink
+                        } else {
+                            tokens.text_faint
+                        };
+                        let mark = widgets::icon_button_sized(ui, true, Icon::Print, &name, 14.0);
+                        ui.painter().circle_filled(
+                            mark.rect.right_top() + vec2(-3.0, 4.0),
+                            3.0,
+                            color,
+                        );
+                        if mark.clicked() {
+                            e.report_image = (!marked).then(|| hash.clone());
+                        }
+                    });
+                    if let Some(e) = &mut edited {
+                        self.note(ui, e, hash, thumb.max(96.0));
                     }
                 });
             }
         });
+        if let Some(new) = edited.filter(|new| element.as_ref() != Some(new)) {
+            let _ = history.execute(Command::UpdateElement(new));
+        }
         if let Some(hash) = remove
             && let Ok(cmd) = ops::remove_image(history.schedule(), owner, &hash)
         {
@@ -123,6 +154,26 @@ impl ImagesUi {
         }
         if !self.message.is_empty() {
             ui.label(RichText::new(&self.message).color(tokens.text_dim).small());
+        }
+    }
+
+    /// The note under a picture. It is kept when the box is left.
+    fn note(&mut self, ui: &mut egui::Ui, e: &mut Element, hash: &str, width: f32) {
+        let id = ui.id().with(("image-note", e.id, hash));
+        let kept = e.image_notes.get(hash).cloned().unwrap_or_default();
+        let focused = ui.memory(|m| m.has_focus(id));
+        let text = self.notes.entry(id).or_default();
+        if !focused {
+            text.clone_from(&kept);
+        }
+        let hint = t!("common.note");
+        let field = egui::TextEdit::singleline(text).id(id).hint_text(hint);
+        let resp = ui.add(field.desired_width(width));
+        if resp.lost_focus() && text.trim() != kept {
+            match text.trim() {
+                "" => e.image_notes.remove(hash),
+                note => e.image_notes.insert(hash.to_string(), note.to_string()),
+            };
         }
     }
 
@@ -279,6 +330,39 @@ mod tests {
             "thumbnails were decoded once each"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_has_a_note_and_one_is_marked_for_the_report() {
+        let (history, _, ana) = world();
+        let mut h = harness(history, None);
+        let dir = std::env::temp_dir().join(format!("ksched-note-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, colour) in [("old.png", [9, 9, 9]), ("new.png", [99, 9, 9])] {
+            let path = picture_file(&dir, name, colour);
+            let (images, history, _, _) = h.state_mut();
+            assert!(images.add_from_path(history, ImageOwner::Element(ana), &path));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let sheet = h.state().1.schedule().sheets().next().unwrap().id;
+        h.state_mut().2 = Some(sheet);
+        h.run_steps(3);
+        let element = |h: &Harness<'_, State>| h.state().1.schedule().element(ana).unwrap().clone();
+        let images = element(&h).images;
+        assert_eq!(element(&h).printed_image(), images.last(), "the newest");
+        // The newest is first, so the second mark is the old one's.
+        h.get_all_by_label("Report image").nth(1).unwrap().click();
+        h.run_steps(3);
+        assert_eq!(element(&h).report_image.as_ref(), images.first());
+        let notes = h.get_all_by_role(egui::accesskit::Role::TextInput);
+        let first = notes.min_by_key(|n| n.rect().left() as i32).unwrap();
+        first.focus();
+        h.run_steps(2);
+        h.event(egui::Event::Text("at the pier".into()));
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+        assert_eq!(element(&h).image_notes[&images[1]], "at the pier");
     }
 
     #[test]

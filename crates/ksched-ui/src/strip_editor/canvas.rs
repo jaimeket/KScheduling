@@ -1,4 +1,4 @@
-//! The setup table of the Strip Designer: the cells of a design at their real proportions. Fields are
+//! The setup table of the strip editor: the cells of a design at their real proportions. Fields are
 //! dragged in, about and out; the borders between cells are dragged to size them.
 
 use egui::{DragAndDrop, Rect, Sense, Stroke, pos2, vec2};
@@ -7,7 +7,8 @@ use ksched_core::design::{BarDesign, Cell, FieldKind, Lines, MAX_ROWS};
 use ksched_i18n::t;
 use ksched_layout::draw::{Placement, place};
 use ksched_layout::{ResolvedStrip, field_label};
-use ksched_ui::{Icon, Tokens, widgets};
+
+use crate::{Icon, Tokens, widgets};
 
 /// The table is a little larger than life, to have room for the names of the fields.
 const SCALE: f32 = 1.35;

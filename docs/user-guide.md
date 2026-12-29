@@ -95,12 +95,16 @@ Day numbers come from the day breaks. Dates need a start date: set it in the Cal
 ## 4. Calendar (Cmd+3)
 
 A month at a time for the selected Sub-Board. Each shoot day has a bar with its number and pages, and
-its scenes below: scene, set and cast IDs. Click a day for its details. Right-click a day to set the start date, mark an
+its scenes below: scene, set and cast IDs. Click a day for its details, conflicts and red flags. Drag a
+strip to another shoot day, or an event to any day. Right-click a day to set the start date, mark an
 off day (this Sub-Board), a company holiday or a move day (all Boards), add an event or a red
 flag. Events are Travel, Fitting, Unavailable, Rehearsal, Camera Test or None, with dates, a
-colour and elements. **Actions** holds the working week and the red flag types. **View** chooses what the
-days show, and the red flag view (Standard shows a flag only when the element is scheduled that day, List
-shows every flagged date).
+colour and elements; a double-click on a day adds one.
+
+**Filter**, at the left, shows only one category or the elements you tick. **Actions** holds the working
+week, the red flag types and the **Calendar Strip Designer**, which works like the one on the Board.
+**View** has a switch for everything the days show. *Red flag clashes* are flags on days when the element
+works; *all red flags* shows the others too.
 
 ## 5. Day-Out-of-Days (Cmd+4)
 
@@ -120,20 +124,35 @@ An element is dropped at most once, in its first gap that is long enough. Other 
 Cast Members the minimum is 10 days in a new schedule. Sets, Locations and Units are at the end of the
 category list.
 
-Click an element's name to set **Allow Hold Days**, **Allow Drop/Pickup** and the minimum days
-between drop and pickup for this Sub-Board. The two arrows beside Sort swap rows and columns.
+Point at a row and click its pencil to set **Allow Hold Days**, **Allow Drop/Pickup** and the minimum days
+between drop and pickup for this Sub-Board. **Sort** orders the rows by up to three values until you
+leave the tab; without it they are in scene order. **Codes** changes the letters, here and in the
+reports. The two arrows swap rows and columns.
 
 ## 6. Elements (Cmd+5)
 
-Categories on the left, elements on the right. Edit names and Board IDs, lock IDs, **Renumber
-ID** from a number in the current sort order, Move To another category, Merge into another
-element, Delete. Click an element's scene count to open its editor: exclusion from the Board,
-hold days, property values, **pictures**, **linked elements** (adding this element to a sheet adds
-the linked ones, for all episodes or only some; *Retroactive* applies it to existing sheets) and
-**red flags**. **Red Flag Types...** manages the kinds and colours.
+Categories on the left, elements on the right, with their scenes, pages, days, first and last day, events,
+and conflicts and flags. Edit names and Board IDs in the list. Click a column heading to sort by it, or choose
+**Custom** and drag the rows. **Renumber** gives new Board IDs in the order you see, from the number beside it.
+
+Tick one or more elements to **Lock IDs**, **Unlock IDs**, **Merge** them into one, **Move To** another category
+or **Delete** them.
+
+The pencil opens an element:
+
+- **Details**: name, Board ID, exclusion from the Board.
+- **DOOD**: hold days, and another rule for this Sub-Board.
+- **Links**: adding this element to a sheet adds the linked ones, for all episodes or only some.
+  *Retroactive* applies it to existing sheets.
+- **Properties**, **Images** (with a note each, and the one that prints in reports), and **Scenes**.
+- **Days & Dates**: its shoot days and events. **Add Event** makes one for it.
+- **Red Flags**.
+
+The pencil beside the title edits the category: its defaults for new elements, its properties, and
+**Duplicate Category**.
 
 Set, Location, Unit and the other header fields are at the end of the list. Renaming one here changes
-it on every sheet, and **Merge into** joins two spellings of the same place. The sort order is kept with
+it on every sheet, and **Merge** joins two spellings of the same place. The sort order is kept with
 the category and is also used by the reports.
 
 ## 7. Conflicts and red flags
@@ -144,7 +163,10 @@ element, Set or Location scheduled on the same date in two Sub-Boards of a Board
 element working on a flagged date. Click an entry to jump to the strip. Strips, Calendar days and
 Day-Out-of-Days cells show small icons (switch them per layout in the strip designer).
 
-The **Red Flags** tab (Cmd+6) lists every red flag, with a filter, and adds new ones.
+The **Red Flags** tab (Cmd+6) lists every red flag. To add some, tick the elements, click the dates (Shift
+for a range), choose a type and press **New Red Flag**: each element gets one on each date. Filter the list
+by name, note or type, or to working days only. **Export / Print** opens the Red Flag Report with the
+flags in the list.
 
 ## 8. Reports (Cmd+7)
 
@@ -163,8 +185,8 @@ One-line Schedule.
 **View**, or the button at the right of the tabs, puts a second pane on the right: Board, Breakdown, Calendar, Images, or **Advanced Find
 & Replace**. With two Board panes you can drag strips from one Sub-Board to another; dropping a
 strip on a shoot day in the Calendar moves it into that day. Find & Replace marks matching strips
-red on the Board; tick a rule's box to replace in it. A blank replacement asks first, because it
-blanks text or unlinks elements.
+red on the Board; tick a rule's box to replace in it. You see every change before it is made. A blank replacement
+blanks text or unlinks elements. Pages and screen time are found by range, `from` and `to`.
 
 ## 10. Preferences
 

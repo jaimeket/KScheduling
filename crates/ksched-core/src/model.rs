@@ -8,7 +8,7 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{Board, Item, SubBoard};
-use crate::design::{ColorRule, StripLayout, default_color_rules, default_layout};
+use crate::design::{BarDesign, ColorRule, StripLayout, default_color_rules, default_layout};
 use crate::header::HeaderKey;
 use crate::ids::{
     BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId,
@@ -108,6 +108,8 @@ pub enum ElementSort {
     #[default]
     BoardId,
     Name,
+    /// As the user dragged them.
+    Custom,
 }
 
 /// An element on a sheet.
@@ -214,6 +216,14 @@ pub struct Labels {
     /// Day-Out-of-Days codes, by their usual letters (`TR`, `H`).
     #[serde(default)]
     pub dood: BTreeMap<String, String>,
+}
+
+impl Labels {
+    /// The letters shown for a usual code (`W`, `TR`).
+    pub fn dood_code<'a>(&'a self, usual: &'a str) -> &'a str {
+        let own = self.dood.get(usual).map(|t| t.trim());
+        own.filter(|t| !t.is_empty()).unwrap_or(usual)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,9 +333,32 @@ pub struct Element {
     /// Elements added automatically whenever this one is added to a sheet.
     #[serde(default)]
     pub links: Vec<ElementLink>,
-    /// Hashes of the element's pictures (costume, location photo, headshot).
+    /// Hashes of the element's pictures (costume, location photo, headshot), the newest last.
     #[serde(default)]
     pub images: Vec<String>,
+    /// What each picture is for, by its hash.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub image_notes: BTreeMap<String, String>,
+    /// The picture that prints. `None`: the newest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_image: Option<String>,
+    /// Its place when the category has a custom order. 0: it has none yet, and goes last.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub order: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl Element {
+    /// The picture the Element Detail Report prints: the one marked, or the newest.
+    pub fn printed_image(&self) -> Option<&String> {
+        let marked = self.report_image.as_ref();
+        marked
+            .filter(|h| self.images.contains(h))
+            .or(self.images.last())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -441,6 +474,9 @@ pub struct Schedule {
     pub(crate) header_layouts: Vec<HeaderLayout>,
     #[serde(default)]
     pub(crate) labels: Labels,
+    /// The strips on the Calendar. `None` is the usual look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) calendar_strip: Option<BarDesign>,
 }
 
 // The derive above makes `Schedule::serialize` and `Schedule::deserialize`; loading also has to
@@ -480,6 +516,7 @@ impl PartialEq for Schedule {
             && self.saved_reports == other.saved_reports
             && self.header_layouts == other.header_layouts
             && self.labels == other.labels
+            && self.calendar_strip == other.calendar_strip
     }
 }
 
@@ -690,6 +727,10 @@ impl Schedule {
 
     pub fn labels(&self) -> &Labels {
         &self.labels
+    }
+
+    pub fn calendar_strip(&self) -> Option<&BarDesign> {
+        self.calendar_strip.as_ref()
     }
 
     pub fn new_revision_id(&mut self) -> RevisionId {

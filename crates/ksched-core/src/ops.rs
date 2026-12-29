@@ -60,7 +60,8 @@ pub fn delete_category(s: &Schedule, id: CategoryId) -> Result<Command, CommandE
 }
 
 /// Merges `absorb` into `keep` everywhere: sheets that used `absorb` use `keep` at the same
-/// position (or just lose it when they already have `keep`), then `absorb` is deleted.
+/// position (or just lose it when they already have `keep`), its events, red flags and the links to it
+/// go to `keep`, then `absorb` is deleted.
 pub fn merge_elements(
     s: &Schedule,
     keep: ElementId,
@@ -112,6 +113,48 @@ pub fn merge_elements(
                 },
                 index,
             });
+        }
+    }
+    for board in s.boards() {
+        for sub in &board.sub_boards {
+            let of_it = |e: &&Event| e.elements.contains(&absorb);
+            for event in sub.events.values().filter(of_it) {
+                let mut event = event.clone();
+                if event.elements.contains(&keep) {
+                    event.elements.retain(|e| *e != absorb);
+                } else {
+                    let place = event.elements.iter_mut().find(|e| **e == absorb);
+                    *place.expect("checked above") = keep;
+                }
+                commands.push(Command::Board(BoardCommand::UpdateEvent {
+                    board: board.id,
+                    sub: sub.id,
+                    event,
+                }));
+            }
+        }
+    }
+    for flag in s.red_flags().filter(|f| f.element == absorb) {
+        // One that `keep` has already goes with `absorb`, unless it says something else.
+        let same = |f: &RedFlag| {
+            f.element == keep && (f.date, f.kind, &f.note) == (flag.date, flag.kind, &flag.note)
+        };
+        if !s.red_flags().any(same) {
+            commands.push(Command::Board(BoardCommand::UpdateRedFlag(RedFlag {
+                element: keep,
+                ..flag.clone()
+            })));
+        }
+    }
+    for from in s.elements().filter(|e| e.id != absorb) {
+        if from.links.iter().any(|l| l.target == absorb) {
+            let mut from = from.clone();
+            let has = from.id == keep || from.links.iter().any(|l| l.target == keep);
+            from.links.retain(|l| !(has && l.target == absorb));
+            for link in from.links.iter_mut().filter(|l| l.target == absorb) {
+                link.target = keep;
+            }
+            commands.push(Command::UpdateElement(from));
         }
     }
     commands.push(Command::RemoveElement(absorb));
@@ -564,12 +607,15 @@ impl SortKey {
 }
 
 /// The elements of a category in its own order: by Board ID (numbers, then the likes of `1A`, then
-/// those without one) or by name.
+/// those without one), by name, or as the user dragged them (new ones last).
 pub fn elements_in_order(s: &Schedule, category: CategoryId) -> Vec<&Element> {
-    let by_id = s
-        .category(category)
-        .is_some_and(|c| c.sort == crate::ElementSort::BoardId);
+    let sort = s.category(category).map(|c| c.sort).unwrap_or_default();
+    let by_id = sort == crate::ElementSort::BoardId;
     let mut list: Vec<&Element> = s.elements().filter(|e| e.category == category).collect();
+    if sort == crate::ElementSort::Custom {
+        list.sort_by_key(|e| (e.order == 0, e.order, e.id));
+        return list;
+    }
     list.sort_by(|a, b| {
         let name = natural_cmp(&a.name, &b.name);
         if !by_id {
@@ -675,6 +721,8 @@ pub fn remove_red_flag_type(s: &Schedule, id: RedFlagTypeId) -> Result<Command, 
     commands.push(Command::Board(BoardCommand::RemoveRedFlagType(id)));
     Ok(Command::Compound(commands))
 }
+
+pub use crate::element_ops::*;
 
 /// One red flag per day from `from` to `to` (inclusive, at most a year).
 pub fn add_red_flags(
@@ -851,6 +899,8 @@ pub fn remove_image(s: &Schedule, owner: ImageOwner, hash: &str) -> Result<Comma
                 return Err(CommandError::NoItem);
             }
             e.images.retain(|h| h != hash);
+            e.image_notes.remove(hash);
+            e.report_image = e.report_image.filter(|h| h != hash);
             commands.push(Command::UpdateElement(e));
             others(&|key| key == format!("e{}", id.0))
         }

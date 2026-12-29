@@ -1,6 +1,9 @@
-//! The Day-Out-of-Days screen (plan M4). The rules live in `ksched_engine::dood`; this screen
+//! The Day-Out-of-Days screen. The rules live in `ksched_engine::dood`; this screen
 //! draws the grid (elements by days, or days by elements), sorts it, and edits the per-element
 //! rules of the Sub-Board.
+
+mod letters;
+mod sort;
 
 use egui::{Align2, Color32, FontId, Frame, Id, Rect, RichText, Sense, Stroke, vec2};
 use jiff::civil::{Date, Weekday};
@@ -12,6 +15,9 @@ use ksched_engine::conflicts::conflicts;
 use ksched_engine::dood::{self, Code, CompanyDay, Dood, DoodRow, SortRule};
 use ksched_i18n::{t, tr};
 use ksched_ui::{Icon, Tokens, fonts, icons, widgets};
+
+use letters::LettersDialog;
+use sort::SortDialog;
 
 const CELL_W: f32 = 38.0;
 const ROW_H: f32 = 24.0;
@@ -47,8 +53,13 @@ pub struct DoodScreen {
     board: Option<BoardId>,
     sub: Option<SubBoardId>,
     category: Option<CategoryId>,
+    /// Every element that can be booked, not only one category.
+    all: bool,
     horizontal: bool,
-    sort: [Option<SortRule>; 4],
+    /// Empty is scene order. Kept until another Sub-Board or tab is chosen.
+    sort: Vec<SortRule>,
+    sort_dialog: Option<SortDialog>,
+    letters: Option<LettersDialog>,
     week_start: Weekday,
     dialog: Option<RuleDialog>,
     /// The week to scroll to on the next frame.
@@ -66,24 +77,16 @@ impl Default for DoodScreen {
             sub: None,
             category: None,
             horizontal: false,
-            sort: [Some(SortRule::BoardId), Some(SortRule::Name), None, None],
+            all: false,
+            sort: Vec::new(),
+            sort_dialog: None,
+            letters: None,
             week_start: Weekday::Sunday,
             dialog: None,
             scroll: None,
             week: 0,
             last: None,
         }
-    }
-}
-
-fn rule_name(r: SortRule) -> String {
-    match r {
-        SortRule::BoardId => t!("dood_screen.sort_board_id"),
-        SortRule::Name => t!("dood_screen.sort_name"),
-        SortRule::FirstDay => t!("dood_screen.sort_first"),
-        SortRule::LastDay => t!("dood_screen.sort_last"),
-        SortRule::WorkedDays => t!("dood_screen.sort_worked"),
-        SortRule::HeldDays => t!("dood_screen.sort_held"),
     }
 }
 
@@ -116,8 +119,17 @@ impl DoodScreen {
     }
 
     pub fn set_current(&mut self, current: Option<(BoardId, SubBoardId)>) {
+        if self.sub != current.map(|c| c.1) {
+            self.leave();
+        }
         self.board = current.map(|c| c.0);
         self.sub = current.map(|c| c.1);
+    }
+
+    /// The user went to another tab: the order is not kept.
+    pub fn leave(&mut self) {
+        self.sort.clear();
+        self.sort_dialog = None;
     }
 
     /// The grid drawn in the last frame.
@@ -208,9 +220,15 @@ impl DoodScreen {
             .show(ui, |ui| self.bar(ui, tokens, s));
 
         self.refresh_marks(history, board);
-        let mut grid = dood::compute(s, board, sub, category, self.week_start).unwrap_or_default();
-        let rules: Vec<SortRule> = self.sort.iter().flatten().copied().collect();
-        dood::sort_rows(s, &mut grid.rows, &rules);
+        let grid = if self.all {
+            dood::compute_all(s, board, sub, self.week_start)
+        } else {
+            dood::compute(s, board, sub, category, self.week_start)
+        };
+        let mut grid = grid.unwrap_or_default();
+        if !self.horizontal {
+            dood::sort_rows(s, &mut grid.rows, &self.sort);
+        }
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.app_bg))
             .show(ui, |ui| {
@@ -245,40 +263,54 @@ impl DoodScreen {
             });
         self.last = Some(grid);
         self.rules_dialog(ui.ctx(), tokens, history, board, sub);
+        if let Some(mut dialog) = self.sort_dialog.take() {
+            match dialog.show(ui.ctx()) {
+                sort::Answer::Open => self.sort_dialog = Some(dialog),
+                sort::Answer::Cancel => {}
+                sort::Answer::Sort(rules) => self.sort = rules,
+            }
+        }
+        if let Some(mut dialog) = self.letters.take()
+            && dialog.show(ui.ctx(), tokens, history)
+        {
+            self.letters = Some(dialog);
+        }
     }
 
     fn bar(&mut self, ui: &mut egui::Ui, tokens: &Tokens, s: &Schedule) {
         ui.horizontal_wrapped(|ui| {
             widgets::caption(ui, tokens, &t!("dood_screen.category"));
-            let current = self
-                .category
-                .and_then(|c| s.category(c))
-                .map(category_name)
-                .unwrap_or_default();
+            let current = match self.category.and_then(|c| s.category(c)) {
+                _ if self.all => t!("calendar_screen.all_categories"),
+                Some(c) => category_name(c),
+                None => String::new(),
+            };
             egui::ComboBox::from_id_salt("dood-category")
                 .selected_text(current)
                 .show_ui(ui, |ui| {
+                    let name = t!("calendar_screen.all_categories");
+                    if ui.selectable_label(self.all, name).clicked() {
+                        self.all = true;
+                    }
                     for c in s.all_categories() {
-                        if ui
-                            .selectable_label(self.category == Some(c.id), category_name(c))
-                            .clicked()
-                        {
+                        let on = !self.all && self.category == Some(c.id);
+                        if ui.selectable_label(on, category_name(c)).clicked() {
+                            self.all = false;
                             self.category = Some(c.id);
                         }
                     }
                 });
             ui.separator();
-            widgets::caption(ui, tokens, &t!("dood_screen.sort_by"));
-            for (i, slot) in self.sort.iter_mut().enumerate() {
-                egui::ComboBox::from_id_salt(("dood-sort", i))
-                    .width(96.0)
-                    .selected_text(slot.map_or_else(|| "-".to_string(), rule_name))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(slot, None, "-");
-                        for r in SortRule::ALL {
-                            ui.selectable_value(slot, Some(r), rule_name(r));
-                        }
-                    });
+            // The order is for the elements down the side.
+            let text = match self.sort.len() {
+                0 => t!("dood_screen.sort"),
+                n => format!("{} ({n})", t!("dood_screen.sort")),
+            };
+            if widgets::link_button(ui, tokens, !self.horizontal, &text).clicked() {
+                self.sort_dialog = Some(SortDialog::new(&self.sort));
+            }
+            if widgets::link_button(ui, tokens, true, &t!("dood_screen.letters")).clicked() {
+                self.letters = Some(LettersDialog::new(s));
             }
             if widgets::icon_button(ui, Icon::Swap, &t!("dood.switch_view")).clicked() {
                 self.horizontal = !self.horizontal;
@@ -515,7 +547,7 @@ impl DoodScreen {
             }
             if visible.height() > 0.0 {
                 clicked = self
-                    .name_click(ui, visible.with_max_x(name.right()), row.element)
+                    .name_click(ui, v, visible.with_max_x(name.right()), row.element)
                     .or(clicked);
             }
         }
@@ -642,7 +674,7 @@ impl DoodScreen {
                         .with_angle(-std::f32::consts::FRAC_PI_2),
                 );
             let visible = rect.with_min_x(rect.left().max(v.origin.x + left + side));
-            clicked = self.name_click(ui, visible, row.element).or(clicked);
+            clicked = self.name_click(ui, v, visible, row.element).or(clicked);
         }
         let corner = v.rect(left, top, side, NAMES_H);
         painter.rect_filled(corner, 0.0, tokens.band_bg);
@@ -662,17 +694,38 @@ impl DoodScreen {
         let code = row.codes[day];
         if let Some((fill, ink)) = code_colors(v.tokens, code) {
             v.painter.rect_filled(bar, 0.0, fill);
-            let text = code.text();
-            let size = if text.len() > 3 { 9.5 } else { 11.0 };
+            let text = code.label(v.s.labels());
+            let size = if text.chars().count() > 3 { 9.5 } else { 11.0 };
             v.text(bar.center(), Align2::CENTER_CENTER, text, size, ink);
         }
         self.paint_marks(v, bar, row.element, v.grid.dates[day]);
     }
 
-    fn name_click(&self, ui: &egui::Ui, rect: Rect, element: ElementId) -> Option<ElementId> {
-        let resp = ui
-            .interact(rect, Id::new(("dood-name", element)), Sense::click())
-            .on_hover_text(t!("dood_screen.rules_title"));
+    /// The name opens the rules; a pencil says so when the pointer is on it.
+    fn name_click(
+        &self,
+        ui: &egui::Ui,
+        v: &GridView,
+        rect: Rect,
+        element: ElementId,
+    ) -> Option<ElementId> {
+        let resp = ui.interact(rect, Id::new(("dood-name", element)), Sense::click());
+        if resp.hovered() {
+            let at = Rect::from_min_size(rect.right_top() + vec2(-22.0, 4.0), vec2(16.0, 16.0));
+            let painter = ui.painter();
+            painter.rect_filled(at.expand(2.0), 3.0, v.tokens.hover);
+            icons::paint(painter, at, Icon::Edit, v.tokens.accent_ink);
+        }
+        let category = v.s.element(element).and_then(|e| v.s.category(e.category));
+        let category = category.map(category_name).unwrap_or_default();
+        let hint = t!(
+            "dood_screen.edit_rules",
+            element = element_label(v.s, element)
+        );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, hint.clone())
+        });
+        let resp = resp.on_hover_text(format!("{hint}\n{category}"));
         resp.clicked().then_some(element)
     }
 
@@ -1103,6 +1156,68 @@ mod tests {
                 .dood_rules
                 .is_empty()
         );
+    }
+
+    fn names(h: &Harness<'_, State>) -> Vec<String> {
+        let (screen, history, _) = h.state();
+        let rows = screen.last_grid().unwrap().rows.iter();
+        rows.map(|r| history.schedule().element(r.element).unwrap().name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_order_is_chosen_in_a_dialog_and_forgotten_on_leaving() {
+        let mut h = harness(schedule(Some(date(2026, 10, 16))));
+        assert_eq!(names(&h), ["ANA", "BEN"], "scene order");
+        h.get_by_label("SORT").click();
+        h.run_steps(3);
+        h.state_mut().0.sort_dialog.as_mut().unwrap().rules =
+            vec![SortRule::down(dood::SortField::Name)];
+        h.run_steps(3);
+        h.get_all_by_label("Sort").last().unwrap().click();
+        h.run_steps(3);
+        assert_eq!(names(&h), ["BEN", "ANA"]);
+        h.get_by_label("SORT (1)");
+        // The other way round keeps scene order.
+        h.get_by_label("Switch view").click();
+        h.run_steps(3);
+        assert_eq!(names(&h), ["ANA", "BEN"]);
+        h.get_by_label("Switch view").click();
+        h.state_mut().0.leave();
+        h.run_steps(3);
+        assert_eq!(names(&h), ["ANA", "BEN"]);
+    }
+
+    #[test]
+    fn all_elements_are_shown_together() {
+        let mut history = schedule(Some(date(2026, 10, 16)));
+        let mut sheet = history.schedule().sheets().next().unwrap().clone();
+        sheet.location = "Stage 1".into();
+        history.execute(Command::UpdateSheet(sheet)).unwrap();
+        let mut h = harness(history);
+        h.state_mut().0.all = true;
+        h.run_steps(3);
+        assert_eq!(names(&h), ["ANA", "BEN", "Stage 1"]);
+    }
+
+    #[test]
+    fn the_letters_of_the_codes_can_be_changed() {
+        let mut h = harness(schedule(Some(date(2026, 10, 16))));
+        h.get_by_label("CODES").click();
+        h.run_steps(3);
+        h.state_mut()
+            .0
+            .letters
+            .as_mut()
+            .unwrap()
+            .set_for_test("W", "X");
+        h.run_steps(2);
+        h.get_by_label("Save & Close").click();
+        h.run_steps(3);
+        assert_eq!(h.state().1.schedule().labels().dood_code("W"), "X");
+        assert!(h.state().0.letters.is_none());
+        assert!(h.state_mut().1.undo(), "one step");
+        assert_eq!(h.state().1.schedule().labels().dood_code("W"), "W");
     }
 
     #[test]

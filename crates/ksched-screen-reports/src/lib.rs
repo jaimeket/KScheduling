@@ -9,7 +9,7 @@ use egui::{Align2, Color32, Frame, Rect, RichText, Sense, Stroke, vec2};
 use jiff::civil::Date;
 use ksched_core::command::Command;
 use ksched_core::{
-    BoardId, CategoryId, History, Item, ProductionInfo, Schedule, SubBoardId, WeekStart,
+    BoardId, CategoryId, History, Item, ProductionInfo, RedFlagId, Schedule, SubBoardId, WeekStart,
 };
 use ksched_i18n::{t, tr};
 use ksched_report::page::{LineMode, Page, Paper};
@@ -122,6 +122,13 @@ impl ReportsScreen {
         self.from_text.clear();
         self.to_text.clear();
         self.page = 0;
+    }
+
+    /// Shows the Red Flag Report with only these flags.
+    pub fn open_red_flags(&mut self, current: (BoardId, SubBoardId), only: Vec<RedFlagId>) {
+        self.open_one_line(current, None);
+        self.def = ReportDef::new(ReportKind::RedFlag);
+        self.def.only_flags = Some(only);
     }
 
     pub fn page(&self) -> usize {
@@ -311,6 +318,7 @@ impl ReportsScreen {
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(10.0))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
+                    .id_salt("report-options")
                     .show(ui, |ui| self.options(ui, tokens, history.schedule()));
             });
         egui::Panel::top("reports-bar")
@@ -397,7 +405,11 @@ impl ReportsScreen {
                     && self.def.kind != kind
                 {
                     let keep = self.def.clone();
-                    self.def = ReportDef { kind, ..keep };
+                    self.def = ReportDef {
+                        kind,
+                        only_flags: None,
+                        ..keep
+                    };
                     self.page = 0;
                 }
             }
@@ -665,6 +677,7 @@ impl ReportsScreen {
             return;
         };
         egui::ScrollArea::both()
+            .id_salt("report-pages")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let avail = ui.available_width() - 40.0;

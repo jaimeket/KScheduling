@@ -2,10 +2,12 @@
 //! lists them and replaces in them, as one undo step.
 
 use egui::{Align2, Color32, Frame, RichText, vec2};
-use ksched_core::find::{self, FindField, FindOp, FindQuery, FindRule, Join, ReplaceWarning};
+use ksched_core::find::{
+    self, Change, FindField, FindOp, FindQuery, FindRule, Join, ReplaceWarning,
+};
 use ksched_core::{Category, History, Schedule, SheetId};
 use ksched_i18n::{t, tr};
-use ksched_ui::{Tokens, fonts};
+use ksched_ui::{Icon, Tokens, fonts, widgets};
 
 /// What the panel asks the app to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +27,8 @@ pub struct FindScreen {
     replacement: String,
     matches: Vec<SheetId>,
     seen: Option<(u64, FindQuery)>,
-    confirm: Option<Vec<ReplaceWarning>>,
+    /// What a replace would do, while the user looks at it.
+    confirm: Option<(Vec<ReplaceWarning>, Vec<Change>)>,
     status: String,
 }
 
@@ -60,6 +63,57 @@ fn op_name(op: FindOp) -> String {
     }
 }
 
+/// `from` one number `to` another. The boxes are red when they cannot be read.
+fn range(ui: &mut egui::Ui, tokens: &Tokens, rule: &mut FindRule) {
+    let hint = match rule.field {
+        FindField::Pages => "1 4/8",
+        _ => "1:30",
+    };
+    let empty = rule.value.trim().is_empty() && rule.to.trim().is_empty();
+    let wrong = !empty && !rule.is_valid();
+    ui.scope(|ui| {
+        if wrong {
+            ui.visuals_mut().override_text_color = Some(tokens.danger);
+        }
+        for (name, text) in [
+            (t!("find_screen.from"), &mut rule.value),
+            (t!("find_screen.to"), &mut rule.to),
+        ] {
+            let name = ui.label(name);
+            ui.add(
+                egui::TextEdit::singleline(text)
+                    .hint_text(hint)
+                    .desired_width(60.0),
+            )
+            .labelled_by(name.id);
+        }
+    });
+}
+
+/// How to compare, the text, and whether to replace it.
+fn text_rule(ui: &mut egui::Ui, i: usize, row: &mut RuleRow) {
+    egui::ComboBox::from_id_salt(("find-op", i))
+        .width(110.0)
+        .selected_text(op_name(row.rule.op))
+        .show_ui(ui, |ui| {
+            for op in [
+                FindOp::Equals,
+                FindOp::NotEquals,
+                FindOp::StartsWith,
+                FindOp::Contains,
+            ] {
+                ui.selectable_value(&mut row.rule.op, op, op_name(op));
+            }
+        });
+    ui.add(
+        egui::TextEdit::singleline(&mut row.rule.value)
+            .hint_text(t!("find_screen.value_hint"))
+            .desired_width(130.0),
+    );
+    ui.checkbox(&mut row.replace, "")
+        .on_hover_text(t!("find_screen.replace_this"));
+}
+
 fn field_name(s: &Schedule, f: FindField) -> String {
     match f {
         FindField::Category(c) => s.category(c).map(category_name).unwrap_or_default(),
@@ -69,6 +123,13 @@ fn field_name(s: &Schedule, f: FindField) -> String {
         FindField::DayNight => t!("strip_fields.day_night"),
         FindField::Episode => t!("scene_header.episode"),
         FindField::Unit => t!("scene_header.unit"),
+        FindField::SceneNumber => t!("strip_fields.scene_number"),
+        FindField::IntExt => t!("scene_header.interior_exterior"),
+        FindField::ScriptDay => t!("scene_header.script_day"),
+        FindField::Sequence => t!("scene_header.sequence"),
+        FindField::Comments => t!("scene_header.comments"),
+        FindField::Pages => t!("scene_header.pages"),
+        FindField::ScreenTime => t!("scene_header.screen_time"),
     }
 }
 
@@ -93,6 +154,7 @@ impl FindScreen {
                 field,
                 op,
                 value: value.into(),
+                to: String::new(),
             },
             replace,
         });
@@ -120,7 +182,7 @@ impl FindScreen {
         self.rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.replace)
+            .filter(|(_, r)| r.replace && !r.rule.field.is_number())
             .map(|(i, _)| i)
             .collect()
     }
@@ -190,13 +252,10 @@ impl FindScreen {
                         )
                         .clicked()
                     {
-                        let warnings =
-                            find::warnings(&self.query(), &self.chosen(), &self.replacement);
-                        if warnings.is_empty() {
-                            self.replace_now(history);
-                        } else {
-                            self.confirm = Some(warnings);
-                        }
+                        let (q, chosen) = (self.query(), self.chosen());
+                        let with = &self.replacement;
+                        let changes = find::preview(history.schedule(), &q, &chosen, with);
+                        self.confirm = Some((find::warnings(&q, &chosen, with), changes));
                     }
                     if !self.status.is_empty() {
                         ui.label(RichText::new(&self.status).color(tokens.text_dim));
@@ -213,7 +272,7 @@ impl FindScreen {
                     }
                 });
             });
-        self.confirm_dialog(ui.ctx(), history);
+        self.confirm_dialog(ui.ctx(), tokens, history);
         event
     }
 
@@ -226,12 +285,19 @@ impl FindScreen {
         let mut fields: Vec<FindField> =
             s.categories().map(|c| FindField::Category(c.id)).collect();
         fields.extend([
-            FindField::Synopsis,
+            FindField::SceneNumber,
+            FindField::IntExt,
             FindField::Set,
-            FindField::Location,
             FindField::DayNight,
+            FindField::Pages,
+            FindField::ScreenTime,
+            FindField::Synopsis,
+            FindField::Location,
+            FindField::ScriptDay,
             FindField::Episode,
+            FindField::Sequence,
             FindField::Unit,
+            FindField::Comments,
         ]);
         let mut remove = None;
         for (i, row) in self.rows.iter_mut().enumerate() {
@@ -244,29 +310,13 @@ impl FindScreen {
                             ui.selectable_value(&mut row.rule.field, *f, field_name(s, *f));
                         }
                     });
-                egui::ComboBox::from_id_salt(("find-op", i))
-                    .width(110.0)
-                    .selected_text(op_name(row.rule.op))
-                    .show_ui(ui, |ui| {
-                        for op in [
-                            FindOp::Equals,
-                            FindOp::NotEquals,
-                            FindOp::StartsWith,
-                            FindOp::Contains,
-                        ] {
-                            ui.selectable_value(&mut row.rule.op, op, op_name(op));
-                        }
-                    });
-                ui.add(
-                    egui::TextEdit::singleline(&mut row.rule.value)
-                        .hint_text(t!("find_screen.value_hint"))
-                        .desired_width(130.0),
-                );
-                ui.checkbox(&mut row.replace, "")
-                    .on_hover_text(t!("find_screen.replace_this"));
-                if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
-                    .clicked()
-                {
+                let number = row.rule.field.is_number();
+                if number {
+                    range(ui, tokens, &mut row.rule);
+                } else {
+                    text_rule(ui, i, row);
+                }
+                if widgets::icon_button(ui, Icon::Close, &t!("common.remove")).clicked() {
                     remove = Some(i);
                 }
             });
@@ -284,43 +334,78 @@ impl FindScreen {
                     field,
                     op: FindOp::Contains,
                     value: String::new(),
+                    to: String::new(),
                 },
                 replace: false,
             });
         }
-        let _ = tokens;
     }
 
-    fn confirm_dialog(&mut self, ctx: &egui::Context, history: &mut History) {
-        let Some(warnings) = self.confirm.clone() else {
+    /// Shows every change before it is made.
+    fn confirm_dialog(&mut self, ctx: &egui::Context, tokens: &Tokens, history: &mut History) {
+        let Some((warnings, changes)) = self.confirm.clone() else {
             return;
         };
         let mut answer = None;
-        egui::Window::new(t!("common.replace"))
+        egui::Window::new(t!("find_screen.preview_title"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                for w in &warnings {
-                    ui.label(match w {
-                        ReplaceWarning::BlankUnlinksElements => t!("find_screen.warn_unlink"),
-                        ReplaceWarning::BlankClearsText => t!("find_screen.warn_clear"),
+                let s = history.schedule();
+                ui.label(t!("find_screen.changes", count = changes.len()));
+                egui::ScrollArea::vertical()
+                    .max_height(280.0)
+                    .show(ui, |ui| {
+                        egui::Grid::new("find-changes")
+                            .num_columns(4)
+                            .striped(true)
+                            .spacing([14.0, 5.0])
+                            .show(ui, |ui| {
+                                for c in changes.iter().take(MAX_SHOWN) {
+                                    let scene = s.sheet(c.sheet);
+                                    ui.label(scene.map_or("", |x| x.scene_number.as_str()));
+                                    let field = field_name(s, c.field);
+                                    ui.label(RichText::new(field).color(tokens.text_dim));
+                                    let from = RichText::new(shortened(&c.from));
+                                    ui.label(from.strikethrough().color(tokens.text_dim));
+                                    ui.label(shortened(&c.to));
+                                    ui.end_row();
+                                }
+                            });
                     });
+                if changes.len() > MAX_SHOWN {
+                    let more = changes.len() - MAX_SHOWN;
+                    ui.label(t!("calendar.more_events", count = more));
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(t!("find_screen.confirm")).clicked() {
-                        answer = Some(true);
-                    }
-                    if ui.button(t!("common.cancel")).clicked() {
-                        answer = Some(false);
-                    }
-                });
+                for w in &warnings {
+                    ui.colored_label(
+                        tokens.warning,
+                        match w {
+                            ReplaceWarning::BlankUnlinksElements => t!("find_screen.warn_unlink"),
+                            ReplaceWarning::BlankClearsText => t!("find_screen.warn_clear"),
+                        },
+                    );
+                }
+                let any = !changes.is_empty();
+                answer = widgets::dialog_buttons(ui, any, &t!("find_screen.confirm"));
             });
         match answer {
             Some(true) => self.replace_now(history),
             Some(false) => self.confirm = None,
             None => {}
         }
+    }
+}
+
+/// The changes listed one by one before a replace.
+const MAX_SHOWN: usize = 200;
+
+/// Enough of a text to know it by.
+fn shortened(text: &str) -> String {
+    match text.char_indices().nth(60) {
+        Some((at, _)) => format!("{}...", &text[..at]),
+        None => text.to_string(),
     }
 }
 
@@ -402,6 +487,15 @@ mod tests {
         h.run_steps(3);
         h.get_by_label("Replace Selected").click();
         h.run_steps(3);
+        // Nothing yet: first the list of changes.
+        h.get_by_label("2 changes");
+        h.get_by_label("PANTRY GARDEN");
+        assert_eq!(
+            h.state().1.schedule().sheets().next().unwrap().set,
+            "KITCHEN"
+        );
+        h.get_by_label("Replace").click();
+        h.run_steps(3);
         let sets: Vec<String> = h
             .state()
             .1
@@ -419,6 +513,33 @@ mod tests {
             .map(|s| s.set.clone())
             .collect();
         assert_eq!(sets, ["KITCHEN", "KITCHEN GARDEN", "ROOF"]);
+    }
+
+    #[test]
+    fn pages_are_found_by_range_and_not_replaced() {
+        let mut history = world();
+        for (sheet, pages) in history
+            .schedule()
+            .sheets()
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .zip(["4/8", "1 2/8", "3"])
+        {
+            let pages = pages.parse().unwrap();
+            history
+                .execute(Command::UpdateSheet(Sheet { pages, ..sheet }))
+                .unwrap();
+        }
+        let mut h = harness(history);
+        h.state_mut()
+            .0
+            .add_rule_for_test(FindField::Pages, FindOp::Equals, "1", true);
+        h.state_mut().0.rows[0].rule.to = "2".into();
+        h.run_steps(3);
+        h.get_by_label("1 sheet matches");
+        h.get_by_label("from");
+        assert!(h.state().0.chosen().is_empty());
     }
 
     #[test]
@@ -450,7 +571,7 @@ mod tests {
         );
         h.get_by_label("Replace Selected").click();
         h.run_steps(3);
-        h.get_by_label("Replace anyway").click();
+        h.get_by_label("Replace").click();
         h.run_steps(3);
         let eps: Vec<String> = h
             .state()

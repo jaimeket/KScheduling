@@ -327,7 +327,7 @@ and a build to try.
 - **Done when:** the layouts in the Board screenshot and the MMS 6 screenshot can both be rebuilt in the
   designer, and the PDF matches the screen. A test builds both and compares what is drawn.
 
-### M13: Calendar, DOOD, Elements, Red Flags (M)
+### M13: Calendar, DOOD, Elements, Red Flags (M): built, awaiting owner's review
 
 - Calendar: strip designer, category and element filter, drag strips between days, drag events,
   scenes and pages per day, separate toggles for flags, clashes and conflicts.
@@ -478,11 +478,12 @@ session waits for a licence.
 
 ## 8. Immediate next steps
 
-M9 to M12 are built. Next:
+M9 to M13 are built. Next:
 
 1. Owner tries the new look in both themes, and opens a copy of a real schedule to check that nothing is missing.
 2. Owner tries the Board: Strip Designer, banners, split and omitted scenes, a printed page.
-3. Calendar, DOOD, Elements and Red Flags (M13).
+3. Owner tries the Calendar, Day-Out-of-Days, Elements and Red Flags tabs.
+4. Scripts and revisions (M14).
 
 ---
 

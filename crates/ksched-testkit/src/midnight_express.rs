@@ -173,7 +173,9 @@ mod tests {
         h.execute(Command::UpdateCategory(cast)).unwrap();
         let grid =
             dood::compute(h.schedule(), board, sub, id, jiff::civil::Weekday::Sunday).unwrap();
-        let codes: Vec<String> = grid.rows[1].codes.iter().map(|c| c.text()).collect();
+        let second = |e| h.schedule().element(e).unwrap().name == CAST[1];
+        let row = grid.rows.iter().find(|r| second(r.element)).unwrap();
+        let codes: Vec<String> = row.codes.iter().map(|c| c.text()).collect();
         assert_eq!(codes.concat(), "SWDPWF");
     }
 
@@ -181,8 +183,11 @@ mod tests {
     fn the_day_out_of_days_matches_the_hand_count() {
         let (h, board, sub) = midnight_express();
         let cast = h.schedule().categories().next().unwrap().id;
-        let grid =
+        let mut grid =
             dood::compute(h.schedule(), board, sub, cast, jiff::civil::Weekday::Sunday).unwrap();
+        // Our table is by Board ID; the grid is in scene order.
+        let id = |e| h.schedule().element(e).unwrap().board_id.clone();
+        grid.rows.sort_by_key(|r| id(r.element));
         let rows: Vec<(String, String)> = grid
             .rows
             .iter()

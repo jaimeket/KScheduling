@@ -7,12 +7,13 @@
 //! The manual describes the rules in prose. Where it is silent the choice made here is listed
 //! in `docs/behaviour-notes.md` and marked unverified.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
 use ksched_core::{
-    BoardId, CategoryId, DoodRule, ElementId, Event, EventKind, Item, Schedule, SubBoardId,
+    BoardId, CategoryId, DoodRule, ElementId, Event, EventKind, Item, Labels, PageCount, Schedule,
+    SubBoardId,
 };
 
 use crate::{is_working_day, shoot_calendar};
@@ -86,6 +87,24 @@ impl Code {
             Code::Move => "M".into(),
         }
     }
+
+    /// The code in the letters the user chose. `SWF` is made of three: start, work and finish.
+    pub fn label(self, labels: &Labels) -> String {
+        let usual = self.text();
+        match self {
+            Code::Work { .. } => {
+                let mut letter = [0; 4];
+                let parts = usual.chars();
+                parts
+                    .map(|c| labels.dood_code(c.encode_utf8(&mut letter)).to_string())
+                    .collect()
+            }
+            _ => labels.dood_code(&usual).to_string(),
+        }
+    }
+
+    /// The usual codes that can have other letters, in the order of the key.
+    pub const LETTERS: [&str; 12] = ["W", "S", "F", "H", "D", "P", "TR", "FT", "R", "U", "/", "M"];
 }
 
 /// Totals for one element.
@@ -324,7 +343,8 @@ pub fn company_day(s: &Schedule, board: BoardId, sub: SubBoardId, date: Date) ->
     }
 }
 
-/// The grid for one category of a Sub-Board. `None` if the Board or Sub-Board is missing.
+/// The grid for one category of a Sub-Board, in scene order: whoever works in the first scene of the
+/// Sub-Board is first. `None` if the Board or Sub-Board is missing.
 /// `week_start` pads the first and last week (the manual shows weeks Sunday to Saturday).
 pub fn compute(
     s: &Schedule,
@@ -333,7 +353,24 @@ pub fn compute(
     category: CategoryId,
     week_start: Weekday,
 ) -> Option<Dood> {
-    compute_with(s, board, sub, category, week_start, DROP_RULE)
+    let only = |c: CategoryId| c == category;
+    compute_with(s, board, sub, &only, week_start, DROP_RULE)
+}
+
+/// The grid of every element that can be booked, in the order of the categories.
+pub fn compute_all(
+    s: &Schedule,
+    board: BoardId,
+    sub: SubBoardId,
+    week_start: Weekday,
+) -> Option<Dood> {
+    let places: HashMap<CategoryId, usize> = s.all_categories().map(|c| c.id).zip(0..).collect();
+    let bookable: BTreeSet<CategoryId> = s.bookable_elements().map(|e| e.category).collect();
+    let only = |c: CategoryId| bookable.contains(&c);
+    let mut grid = compute_with(s, board, sub, &only, week_start, DROP_RULE)?;
+    let place = |r: &DoodRow| s.element(r.element).and_then(|e| places.get(&e.category));
+    grid.rows.sort_by_key(place);
+    Some(grid)
 }
 
 /// Whether anyone would be dropped more than once if every gap counted, as in KScheduling 1.0.
@@ -347,7 +384,8 @@ pub fn had_more_drops(s: &Schedule) -> bool {
     s.boards().iter().any(|b| {
         b.sub_boards.iter().any(|sub| {
             s.all_categories().any(|c| {
-                compute_with(s, b.id, sub.id, c.id, Weekday::Sunday, DropRule::Every)
+                let only = |id: CategoryId| id == c.id;
+                compute_with(s, b.id, sub.id, &only, Weekday::Sunday, DropRule::Every)
                     .is_some_and(|grid| grid.rows.iter().any(twice))
             })
         })
@@ -358,7 +396,7 @@ fn compute_with(
     s: &Schedule,
     board: BoardId,
     sub: SubBoardId,
-    category: CategoryId,
+    category: &dyn Fn(CategoryId) -> bool,
     week_start: Weekday,
     drop_rule: DropRule,
 ) -> Option<Dood> {
@@ -374,7 +412,8 @@ fn compute_with(
     }
     let events: Vec<&Event> = sb.events.values().collect();
 
-    // Work days of each element of the category.
+    // Work days of each element of the category, and the order they first appear in.
+    let mut order: Vec<ElementId> = Vec::new();
     let mut work: BTreeMap<ElementId, BTreeSet<Date>> = BTreeMap::new();
     for day in &calendar.days {
         let Some(date) = day.date else { continue };
@@ -384,8 +423,12 @@ fn compute_with(
                 .into_iter()
                 .flat_map(|x| x.all_element_ids())
             {
-                if s.element(e).is_some_and(|el| el.category == category) {
-                    work.entry(e).or_default().insert(date);
+                if s.element(e).is_some_and(|el| category(el.category)) {
+                    let days = work.entry(e).or_default();
+                    if days.is_empty() {
+                        order.push(e);
+                    }
+                    days.insert(date);
                 }
             }
         }
@@ -394,13 +437,11 @@ fn compute_with(
         .iter()
         .filter(|e| !matches!(e.kind, EventKind::None | EventKind::CameraTest))
         .flat_map(|e| e.elements.iter().copied())
-        .filter(|id| s.element(*id).is_some_and(|el| el.category == category))
+        .filter(|id| s.element(*id).is_some_and(|el| category(el.category)))
         .collect();
-    let ids: BTreeSet<ElementId> = work
-        .keys()
-        .copied()
-        .chain(evented.iter().copied())
-        .collect();
+    // Those with nothing but events go last.
+    let mut ids = order;
+    ids.extend(evented.iter().filter(|e| !work.contains_key(e)));
     if ids.is_empty() {
         return Some(out);
     }
@@ -444,9 +485,9 @@ fn compute_with(
     Some(out)
 }
 
-/// How the grid's rows are ordered; up to four rules apply in turn.
+/// What the grid's rows can be ordered by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SortRule {
+pub enum SortField {
     BoardId,
     Name,
     FirstDay,
@@ -455,40 +496,136 @@ pub enum SortRule {
     HeldDays,
 }
 
-impl SortRule {
-    pub const ALL: [SortRule; 6] = [
-        SortRule::BoardId,
-        SortRule::Name,
-        SortRule::FirstDay,
-        SortRule::LastDay,
-        SortRule::WorkedDays,
-        SortRule::HeldDays,
+impl SortField {
+    pub const ALL: [SortField; 6] = [
+        SortField::BoardId,
+        SortField::Name,
+        SortField::FirstDay,
+        SortField::LastDay,
+        SortField::WorkedDays,
+        SortField::HeldDays,
     ];
 }
 
+/// One rule of the order; up to [`MAX_SORT`] apply in turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SortRule {
+    pub field: SortField,
+    pub descending: bool,
+}
+
+pub const MAX_SORT: usize = 4;
+
+impl SortRule {
+    pub fn up(field: SortField) -> Self {
+        SortRule {
+            field,
+            descending: false,
+        }
+    }
+
+    pub fn down(field: SortField) -> Self {
+        SortRule {
+            field,
+            descending: true,
+        }
+    }
+}
+
+/// Orders the rows. Those with nothing to sort by go last in both directions, and equal ones stay as
+/// they were.
 pub fn sort_rows(s: &Schedule, rows: &mut [DoodRow], rules: &[SortRule]) {
+    use std::cmp::Ordering;
+    /// Compares what both have; whoever has nothing is last.
+    fn known<T>(
+        a: Option<T>,
+        b: Option<T>,
+        down: bool,
+        cmp: impl Fn(&T, &T) -> Ordering,
+    ) -> Ordering {
+        match (a, b) {
+            (Some(a), Some(b)) if down => cmp(&b, &a),
+            (Some(a), Some(b)) => cmp(&a, &b),
+            (a, b) => b.is_some().cmp(&a.is_some()),
+        }
+    }
+    let id = |r: &DoodRow| {
+        let e = s.element(r.element)?;
+        Some(e.board_id.as_str()).filter(|id| !id.trim().is_empty())
+    };
+    let name = |r: &DoodRow| s.element(r.element).map(|e| e.name.to_lowercase());
     rows.sort_by(|a, b| {
-        let (ea, eb) = (s.element(a.element), s.element(b.element));
-        for rule in rules.iter().take(4) {
-            let ord = match rule {
-                SortRule::BoardId => ksched_core::ops::natural_cmp(
-                    ea.map_or("", |e| e.board_id.as_str()),
-                    eb.map_or("", |e| e.board_id.as_str()),
-                ),
-                SortRule::Name => ea
-                    .map(|e| e.name.to_lowercase())
-                    .cmp(&eb.map(|e| e.name.to_lowercase())),
-                SortRule::FirstDay => a.tally.first.cmp(&b.tally.first),
-                SortRule::LastDay => a.tally.last.cmp(&b.tally.last),
-                SortRule::WorkedDays => b.tally.worked.cmp(&a.tally.worked),
-                SortRule::HeldDays => b.tally.held.cmp(&a.tally.held),
-            };
-            if ord.is_ne() {
-                return ord;
+        let compare = |rule: &SortRule| {
+            let down = rule.descending;
+            let (x, y) = (&a.tally, &b.tally);
+            match rule.field {
+                SortField::BoardId => known(id(a), id(b), down, |a, b| {
+                    ksched_core::ops::natural_cmp(a, b)
+                }),
+                SortField::Name => known(name(a), name(b), down, Ord::cmp),
+                SortField::FirstDay => known(x.first, y.first, down, Ord::cmp),
+                SortField::LastDay => known(x.last, y.last, down, Ord::cmp),
+                SortField::WorkedDays => known(Some(x.worked), Some(y.worked), down, Ord::cmp),
+                SortField::HeldDays => known(Some(x.held), Some(y.held), down, Ord::cmp),
+            }
+        };
+        let mut found = rules.iter().take(MAX_SORT).map(compare);
+        found.find(|o| o.is_ne()).unwrap_or(Ordering::Equal)
+    });
+}
+
+/// How much an element is used: the scenes of the schedule, and its days on one Sub-Board.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub scenes: usize,
+    pub pages: PageCount,
+    /// The days it is shot on: End of Day number and, with a start date, the date.
+    pub days: Vec<(u32, Option<Date>)>,
+    pub events: usize,
+}
+
+impl Usage {
+    pub fn start(&self) -> Option<Date> {
+        self.days.iter().find_map(|d| d.1)
+    }
+
+    pub fn finish(&self) -> Option<Date> {
+        self.days.iter().rev().find_map(|d| d.1)
+    }
+}
+
+/// The usage of every element that has any. Without a Sub-Board only the scenes are counted.
+pub fn usage(s: &Schedule, sub: Option<(BoardId, SubBoardId)>) -> HashMap<ElementId, Usage> {
+    let mut out: HashMap<ElementId, Usage> = HashMap::new();
+    for sheet in s.sheets() {
+        for e in sheet.all_element_ids() {
+            let u = out.entry(e).or_default();
+            u.scenes += 1;
+            u.pages = PageCount::from_eighths(u.pages.eighths() + sheet.pages.eighths());
+        }
+    }
+    let Some((board, sub)) = sub else { return out };
+    for day in shoot_calendar(s, board, sub)
+        .into_iter()
+        .flat_map(|c| c.days)
+    {
+        let here = (day.number, day.date);
+        for sheet in day.strips.iter().filter_map(|id| s.sheet(*id)) {
+            for e in sheet.all_element_ids() {
+                let days = &mut out.entry(e).or_default().days;
+                if days.last() != Some(&here) {
+                    days.push(here);
+                }
             }
         }
-        std::cmp::Ordering::Equal
-    });
+    }
+    let events = s.board(board).and_then(|b| b.sub_board(sub));
+    for event in events.into_iter().flat_map(|b| b.events.values()) {
+        for e in &event.elements {
+            out.entry(*e).or_default().events += 1;
+        }
+    }
+    out
 }
 
 /// Items of a Sub-Board that are strips (helper for callers that list a day's strips).
@@ -1037,33 +1174,73 @@ mod tests {
                 .map(|r| name_of(&h, r.element))
                 .collect::<Vec<_>>()
         };
-        sort_rows(h.schedule(), &mut dood.rows, &[SortRule::Name]);
-        assert_eq!(names(&dood), ["ANA", "MIA", "ZED"]);
-        sort_rows(
-            h.schedule(),
-            &mut dood.rows,
-            &[SortRule::WorkedDays, SortRule::Name],
-        );
-        assert_eq!(
-            names(&dood),
-            ["ANA", "MIA", "ZED"],
-            "ANA works 2 days, the others 1"
-        );
-        sort_rows(
-            h.schedule(),
-            &mut dood.rows,
-            &[SortRule::FirstDay, SortRule::LastDay, SortRule::Name],
-        );
-        assert_eq!(
-            names(&dood),
-            ["ZED", "ANA", "MIA"],
-            "ZED ends Monday, ANA Tuesday"
-        );
-        sort_rows(h.schedule(), &mut dood.rows, &[SortRule::BoardId]);
-        assert_eq!(
-            names(&dood),
-            ["ZED", "ANA", "MIA"],
-            "Board IDs follow creation order"
+        assert_eq!(names(&dood), ["ZED", "ANA", "MIA"], "scene order");
+        let mut sorted = |rules: &[SortRule]| {
+            sort_rows(h.schedule(), &mut dood.rows, rules);
+            names(&dood)
+        };
+        use SortField::*;
+        assert_eq!(sorted(&[SortRule::up(Name)]), ["ANA", "MIA", "ZED"]);
+        assert_eq!(sorted(&[SortRule::down(Name)]), ["ZED", "MIA", "ANA"]);
+        let worked = [SortRule::down(WorkedDays), SortRule::up(Name)];
+        assert_eq!(sorted(&worked), ["ANA", "MIA", "ZED"], "ANA works 2 days");
+        let days = [SortRule::up(FirstDay), SortRule::up(LastDay)];
+        assert_eq!(sorted(&days), ["ZED", "ANA", "MIA"], "ZED ends Monday");
+        assert_eq!(sorted(&[SortRule::down(BoardId)]), ["MIA", "ANA", "ZED"]);
+    }
+
+    #[test]
+    fn rows_with_nothing_to_sort_by_go_last_both_ways() {
+        let (mut h, board, sub, cast) =
+            schedule_with_days(&[&["ANA", "BEN", "CARLA"]], Some(day(1)));
+        let ana = h.schedule().panel_elements().next().unwrap().clone();
+        h.execute(Command::UpdateElement(ksched_core::Element {
+            board_id: String::new(),
+            ..ana
+        }))
+        .unwrap();
+        let mut dood = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
+        for rule in [SortRule::up, SortRule::down] {
+            sort_rows(h.schedule(), &mut dood.rows, &[rule(SortField::BoardId)]);
+            assert_eq!(name_of(&h, dood.rows[2].element), "ANA");
+        }
+    }
+
+    #[test]
+    fn other_letters_replace_each_part_of_a_code() {
+        let mut labels = Labels::default();
+        labels.dood.insert("S".into(), "A".into());
+        labels.dood.insert("TR".into(), "V".into());
+        labels.dood.insert("H".into(), " ".into());
+        let code = Code::Work {
+            start: true,
+            finish: true,
+            pickup: false,
+            drop: false,
+        };
+        assert_eq!(code.label(&labels), "AWF");
+        assert_eq!(Code::Travel.label(&labels), "V");
+        assert_eq!(Code::Hold.label(&labels), "H", "blank is the usual one");
+        assert_eq!(Code::Off.label(&labels), "");
+    }
+
+    #[test]
+    fn all_elements_and_their_usage() {
+        let (h, board, sub, _) =
+            schedule_with_days(&[&["ANA"], &["BEN", "ANA"], &["ANA"]], Some(day(1)));
+        let all = compute_all(h.schedule(), board, sub, Weekday::Sunday).unwrap();
+        let names: Vec<_> = all.rows.iter().map(|r| name_of(&h, r.element)).collect();
+        assert_eq!(names, ["ANA", "BEN", "Stage 1"], "the location is last");
+        let used = usage(h.schedule(), Some((board, sub)));
+        let ana = &used[&all.rows[0].element];
+        assert_eq!((ana.scenes, ana.events), (3, 0));
+        let days: Vec<_> = (1..=3).map(|n| (n, Some(day(i64::from(n))))).collect();
+        assert_eq!(ana.days, days);
+        assert_eq!((ana.start(), ana.finish()), (Some(day(1)), Some(day(3))));
+        assert!(
+            usage(h.schedule(), None)[&all.rows[0].element]
+                .days
+                .is_empty()
         );
     }
 }

@@ -6,6 +6,7 @@ use crate::command::{Command, CommandError};
 use crate::ids::{CategoryId, ElementId, SheetId};
 use crate::model::{Schedule, Sheet};
 use crate::ops;
+use crate::values::{PageCount, ScreenTime};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FindField {
@@ -17,12 +18,49 @@ pub enum FindField {
     DayNight,
     Episode,
     Unit,
+    SceneNumber,
+    IntExt,
+    ScriptDay,
+    Sequence,
+    Comments,
+    /// The page count: compared as a number, and not replaced.
+    Pages,
+    ScreenTime,
 }
 
 impl FindField {
+    /// Pages and times are found by size (`from` a number `to` another), not by their letters.
+    pub fn is_number(self) -> bool {
+        matches!(self, FindField::Pages | FindField::ScreenTime)
+    }
+
+    /// The value of a sheet: eighths, or seconds. `None` when none was entered.
+    fn number(self, sheet: &Sheet) -> Option<u32> {
+        match self {
+            FindField::Pages => Some(sheet.pages.eighths()),
+            FindField::ScreenTime => sheet.screen_time.map(|t| t.seconds()),
+            _ => None,
+        }
+    }
+
+    /// The number a user typed: `1 4/8`, or `1:30`.
+    pub fn parse(self, text: &str) -> Option<u32> {
+        let text = text.trim();
+        match self {
+            FindField::Pages => text.parse::<PageCount>().ok().map(|p| p.eighths()),
+            FindField::ScreenTime => text.parse::<ScreenTime>().ok().map(|t| t.seconds()),
+            _ => None,
+        }
+    }
+
     fn text(self, sheet: &Sheet) -> Option<&str> {
         match self {
-            FindField::Category(_) => None,
+            FindField::Category(_) | FindField::Pages | FindField::ScreenTime => None,
+            FindField::SceneNumber => Some(&sheet.scene_number),
+            FindField::IntExt => Some(&sheet.int_ext),
+            FindField::ScriptDay => Some(&sheet.script_day),
+            FindField::Sequence => Some(&sheet.sequence),
+            FindField::Comments => Some(&sheet.comments),
             FindField::Synopsis => Some(&sheet.description),
             FindField::Set => Some(&sheet.set),
             FindField::Location => Some(&sheet.location),
@@ -34,7 +72,12 @@ impl FindField {
 
     fn text_mut(self, sheet: &mut Sheet) -> Option<&mut String> {
         match self {
-            FindField::Category(_) => None,
+            FindField::Category(_) | FindField::Pages | FindField::ScreenTime => None,
+            FindField::SceneNumber => Some(&mut sheet.scene_number),
+            FindField::IntExt => Some(&mut sheet.int_ext),
+            FindField::ScriptDay => Some(&mut sheet.script_day),
+            FindField::Sequence => Some(&mut sheet.sequence),
+            FindField::Comments => Some(&mut sheet.comments),
             FindField::Synopsis => Some(&mut sheet.description),
             FindField::Set => Some(&mut sheet.set),
             FindField::Location => Some(&mut sheet.location),
@@ -63,8 +106,30 @@ pub enum Join {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FindRule {
     pub field: FindField,
+    /// Not used for a number, which is always a range.
     pub op: FindOp,
+    /// What to look for, or the least number. Empty for no least.
     pub value: String,
+    /// The greatest number. Empty for no greatest.
+    pub to: String,
+}
+
+impl FindRule {
+    /// Whether the numbers of a range can be read, and are the right way round.
+    pub fn is_valid(&self) -> bool {
+        if !self.field.is_number() {
+            return true;
+        }
+        let read = |text: &str| match text.trim() {
+            "" => Ok(None),
+            text => self.field.parse(text).map(Some).ok_or(()),
+        };
+        match (read(&self.value), read(&self.to)) {
+            (Ok(Some(from)), Ok(Some(to))) => from <= to,
+            (Ok(from), Ok(to)) => from.is_some() || to.is_some(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -104,6 +169,13 @@ fn names<'a>(s: &'a Schedule, sheet: &Sheet, category: CategoryId) -> Vec<&'a st
 
 fn rule_matches(s: &Schedule, sheet: &Sheet, rule: &FindRule, case_sensitive: bool) -> bool {
     match rule.field {
+        field if field.is_number() => {
+            let Some(have) = field.number(sheet).filter(|_| rule.is_valid()) else {
+                return false;
+            };
+            field.parse(&rule.value).is_none_or(|from| have >= from)
+                && field.parse(&rule.to).is_none_or(|to| have <= to)
+        }
         FindField::Category(cat) => {
             let names = names(s, sheet, cat);
             match rule.op {
@@ -293,6 +365,52 @@ pub fn replace(
     Ok(Command::Compound(commands))
 }
 
+/// One text a replace would change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub sheet: SheetId,
+    pub field: FindField,
+    pub from: String,
+    pub to: String,
+}
+
+/// What [`replace`] would do, without doing it.
+pub fn preview(s: &Schedule, q: &FindQuery, chosen: &[usize], replacement: &str) -> Vec<Change> {
+    let mut after = s.clone();
+    let done = replace(&mut after, q, chosen, replacement).and_then(|c| c.apply(&mut after));
+    if done.is_err() {
+        return Vec::new();
+    }
+    let mut fields: Vec<FindField> = Vec::new();
+    for rule in chosen.iter().filter_map(|i| q.rules.get(*i)) {
+        if !fields.contains(&rule.field) {
+            fields.push(rule.field);
+        }
+    }
+    let text = |s: &Schedule, sheet: &Sheet, field: FindField| match field {
+        FindField::Category(c) => names(s, sheet, c).join(", "),
+        field => field.text(sheet).unwrap_or_default().to_string(),
+    };
+    let mut out = Vec::new();
+    for old in s.sheets() {
+        let Some(new) = after.sheet(old.id) else {
+            continue;
+        };
+        for field in &fields {
+            let (from, to) = (text(s, old, *field), text(&after, new, *field));
+            if from != to {
+                out.push(Change {
+                    sheet: old.id,
+                    field: *field,
+                    from,
+                    to,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// Replaces every occurrence of `find` in `text` (optionally ignoring case).
 fn replace_in(text: &str, find: &str, with: &str, case_sensitive: bool) -> String {
     let find = find.trim();
@@ -366,7 +484,69 @@ mod tests {
             field,
             op,
             value: value.into(),
+            to: String::new(),
         }
+    }
+
+    #[test]
+    fn pages_and_screen_time_are_found_by_range() {
+        let (mut h, _, sheets, _) = world();
+        for (id, eighths, seconds) in [(0, 3, Some(45)), (1, 12, Some(90)), (2, 20, None)] {
+            let mut sheet = h.schedule().sheet(sheets[id]).unwrap().clone();
+            sheet.pages = PageCount::from_eighths(eighths);
+            sheet.screen_time = seconds.map(ScreenTime::from_seconds);
+            h.execute(Command::UpdateSheet(sheet)).unwrap();
+        }
+        let found = |field, from: &str, to: &str| {
+            let rule = FindRule {
+                to: to.into(),
+                ..rule(field, FindOp::Equals, from)
+            };
+            find_sheets(h.schedule(), &query(vec![rule], Join::And))
+        };
+        assert_eq!(found(FindField::Pages, "1", "2 4/8"), sheets[1..]);
+        assert_eq!(found(FindField::Pages, "", "1 4/8"), sheets[..2]);
+        assert_eq!(found(FindField::Pages, "2", ""), sheets[2..]);
+        assert_eq!(found(FindField::ScreenTime, "1:00", ""), [sheets[1]]);
+        assert_eq!(
+            found(FindField::ScreenTime, "", "9:00"),
+            sheets[..2],
+            "a scene without a time is not a short one"
+        );
+        for (from, to) in [("", ""), ("2", "1"), ("two", "")] {
+            assert!(found(FindField::Pages, from, to).is_empty(), "{from}-{to}");
+        }
+    }
+
+    #[test]
+    fn a_preview_says_what_would_change_and_changes_nothing() {
+        let (mut h, cast, sheets, _) = world();
+        let q = query(
+            vec![
+                rule(FindField::Set, FindOp::Contains, "kitchen"),
+                rule(FindField::Category(cast), FindOp::Equals, "ana"),
+            ],
+            Join::Or,
+        );
+        let before = h.schedule().clone();
+        let changes = preview(h.schedule(), &q, &[0, 1], "PANTRY");
+        assert_eq!(h.schedule(), &before);
+        let texts: Vec<_> = changes
+            .iter()
+            .map(|c| (c.sheet, c.from.as_str(), c.to.as_str()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                (sheets[0], "KITCHEN", "PANTRY"),
+                (sheets[0], "ANA, BEN", "PANTRY, BEN"),
+                (sheets[1], "kitchen garden", "PANTRY garden"),
+            ]
+        );
+        let cmd = replace(h.schedule_mut_for_ids(), &q, &[0, 1], "PANTRY").unwrap();
+        h.execute(cmd).unwrap();
+        let set = |i: usize| h.schedule().sheet(sheets[i]).unwrap().set.clone();
+        assert_eq!([set(0), set(1)], ["PANTRY", "PANTRY garden"]);
     }
 
     fn query(rules: Vec<FindRule>, join: Join) -> FindQuery {

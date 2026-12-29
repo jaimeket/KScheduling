@@ -252,6 +252,25 @@ fn a_double_booked_actor_is_flagged_in_the_flyout_and_it_jumps_to_the_strip() {
 }
 
 #[test]
+fn the_red_flags_tab_opens_a_report_with_the_flags_of_its_list() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1500.0, 950.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    let sample = ksched_testkit::sample::sample_production();
+    h.state_mut()
+        .load_schedule_for_test(sample.schedule().clone());
+    h.run_steps(3);
+    h.get_by_label("Red Flags").click();
+    h.run_steps(4);
+    h.get_by_label("BEN");
+    h.get_by_label("EXPORT / PRINT").click();
+    h.run_steps(4);
+    assert_eq!(h.state().active_tab(), Tab::Reports);
+    h.get_by_label("Page 1 of 1");
+}
+
+#[test]
 fn the_view_menu_splits_the_screen_and_each_mode_draws_without_clashes() {
     use kscheduling::shell::Split;
     let mut h = Harness::builder()

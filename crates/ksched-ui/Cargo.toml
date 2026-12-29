@@ -8,9 +8,11 @@ publish = false
 description = "KScheduling app shell pieces: theme tokens, fonts, brand artwork, header and tab bar."
 
 [dependencies]
+ksched-core.workspace = true
 ksched-i18n.workspace = true
 ksched-layout.workspace = true
 egui.workspace = true
+jiff.workspace = true
 resvg.workspace = true
 image.workspace = true
 

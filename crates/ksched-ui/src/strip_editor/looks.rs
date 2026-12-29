@@ -3,7 +3,8 @@
 use egui::Ui;
 use ksched_core::design::{Align, FontSize};
 use ksched_i18n::t;
-use ksched_ui::{Icon, widgets};
+
+use crate::{Icon, widgets};
 
 pub fn align_name(a: Align) -> String {
     match a {

@@ -9,14 +9,17 @@ description = "The Elements screen: categories, elements, Board IDs, merge, move
 
 [dependencies]
 ksched-core.workspace = true
+ksched-engine.workspace = true
+ksched-layout.workspace = true
 ksched-i18n.workspace = true
 ksched-ui.workspace = true
+ksched-screen-calendar.workspace = true
 ksched-screen-flags.workspace = true
 ksched-screen-images.workspace = true
 egui.workspace = true
+jiff.workspace = true
 
 [dev-dependencies]
-jiff.workspace = true
 egui_kittest.workspace = true
 
 [lints]

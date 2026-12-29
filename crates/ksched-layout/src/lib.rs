@@ -6,8 +6,8 @@ pub mod draw;
 pub mod fonts;
 
 use ksched_core::design::{
-    Align, BarDesign, Cell, FieldKind, Lines, OMITTED_COLOR, StripKind, StripLayout, VAlign,
-    strip_colors,
+    Align, BarDesign, Cell, FieldKind, FontSize, Lines, OMITTED_COLOR, StripKind, StripLayout,
+    VAlign, strip_colors,
 };
 use ksched_core::{CategoryId, Schedule, Sheet};
 use ksched_engine::DayInfo;
@@ -46,6 +46,8 @@ pub struct ResolvedStrip {
     pub dotted: bool,
     /// Room above and below the text.
     pub pad: f32,
+    /// The space at each side of a cell.
+    pub pad_x: f32,
     /// The text size an empty row is as tall as.
     pub usual_pt: f32,
     pub conflict: bool,
@@ -55,6 +57,7 @@ pub struct ResolvedStrip {
 
 /// The usual room above and below a row's text.
 const PAD_Y: f32 = 3.8;
+const PAD_X: f32 = 6.0;
 
 impl ResolvedStrip {
     fn new(
@@ -88,6 +91,7 @@ impl ResolvedStrip {
             lines: design.lines,
             dotted: design.dotted,
             pad: PAD_Y,
+            pad_x: PAD_X,
             usual_pt: 12.0,
             conflict: false,
             flag: None,
@@ -267,6 +271,43 @@ pub fn resolve_strip(
     })
 }
 
+/// The usual strip of the Calendar: scene, set and cast in one row, without lines.
+pub fn default_calendar_strip(schedule: &Schedule) -> BarDesign {
+    let small = |field, weight| Cell {
+        size: FontSize::Small,
+        ..Cell::new(field, weight)
+    };
+    let mut row = vec![small(FieldKind::SceneNumber, 24), small(FieldKind::Set, 46)];
+    let mut all = schedule.categories();
+    if let Some(cast) = all.find(|c| c.builtin.as_deref() == Some("cast_members")) {
+        row.push(small(FieldKind::IdList(cast.id), 30));
+    }
+    BarDesign {
+        rows: vec![row],
+        lines: Lines::None,
+        ..Default::default()
+    }
+}
+
+/// A strip as the Calendar shows it: on the colours of the day, and with rows close together.
+pub fn resolve_calendar_strip(
+    design: &BarDesign,
+    sheet: &Sheet,
+    schedule: &Schedule,
+    day: Option<&DayInfo>,
+    (fill, ink): ([u8; 3], [u8; 3]),
+) -> ResolvedStrip {
+    let ink = design.fill.is_none().then_some(ink);
+    let fill = design.fill.unwrap_or(fill);
+    let text = |cell: &Cell| field_text(&cell.field, sheet, schedule, day);
+    ResolvedStrip {
+        pad: 1.0,
+        pad_x: 3.0,
+        usual_pt: 10.0,
+        ..ResolvedStrip::new(design, fill, ink, text)
+    }
+}
+
 /// Black or white text, whichever reads better on `fill` (WCAG relative luminance).
 pub fn text_color_for(fill: [u8; 3]) -> [u8; 3] {
     fn channel(c: u8) -> f32 {
@@ -433,6 +474,18 @@ mod tests {
         let first: Vec<_> = strip.rows[0].iter().map(|c| c.text.as_str()).collect();
         assert_eq!(first, ["12A", "EXT", "ROOF", "NIGHT", "1 3/8"]);
         assert_eq!(strip.rows[1][0].text, "1, 2", "cast Board IDs");
+    }
+
+    #[test]
+    fn a_calendar_strip_is_one_low_row_on_the_colour_of_the_day() {
+        let (h, sheet) = history();
+        let design = default_calendar_strip(h.schedule());
+        let colors = ([20; 3], [230; 3]);
+        let strip = resolve_calendar_strip(&design, &sheet, h.schedule(), None, colors);
+        let texts: Vec<_> = strip.rows[0].iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["12A", "ROOF", "1, 2"]);
+        assert_eq!((strip.fill, strip.ink), colors);
+        assert!(draw::strip_height(&strip, 200.0, 1.0) < 16.0);
     }
 
     #[test]

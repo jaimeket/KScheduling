@@ -25,8 +25,8 @@ than it knows. Older versions are migrated on load, and the first save over one 
 |---|---|
 | `name` | The schedule's name |
 | `next_id` | The next unused numeric ID. IDs are never reused |
-| `categories` | `id -> {name, builtin, auto_board_id, exclude_from_board, allow_drop_pickup, min_days_drop_pickup, use_in_daily_quantity, color, order, sort, property_schema}`. `builtin` is the key of a built-in category (`cast_members`, ...) or null. Eight of them are the header categories: `int_ext`, `set`, `time_of_day`, `location`, `unit`, `script_day`, `sequence`, `episode`. `color` is optional, `sort` is `BoardId` or `Name` |
-| `elements` | `id -> {category, name, board_id, id_locked, exclude_from_board, allow_hold_days, properties, links, images}` |
+| `categories` | `id -> {name, builtin, auto_board_id, exclude_from_board, allow_drop_pickup, min_days_drop_pickup, use_in_daily_quantity, color, order, sort, property_schema}`. `builtin` is the key of a built-in category (`cast_members`, ...) or null. Eight of them are the header categories: `int_ext`, `set`, `time_of_day`, `location`, `unit`, `script_day`, `sequence`, `episode`. `color` is optional, `sort` is `BoardId`, `Name` or `Custom` |
+| `elements` | `id -> {category, name, board_id, id_locked, exclude_from_board, allow_hold_days, properties, links, images, image_notes, report_image, order}`. `image_notes` maps a picture's hash to a note, `report_image` is the hash of the one that prints (none: the newest), `order` is the place in a custom sort. All three are left out when empty |
 | `sheets` | `id -> {scene_number, status, revision, header, description, pages, sunrise, sunset, shoot_time, screen_time, script_pages, comments, elements, images}`. `header` maps a header category's key to an element ID, at most one each. `elements` is an array, in order, of `{element, quantity, in_daily_qty}`; no `quantity` means none was entered. `status` is `Active` or `Omitted`, `pages` is in eighths, times are minutes or seconds, `images` are hashes |
 | `boards` | Array of Boards (below) |
 | `holidays`, `move_days` | Company-wide dates, `YYYY-MM-DD` |
@@ -37,7 +37,8 @@ than it knows. Older versions are migrated on load, and the first save over one 
 | `revisions` | Script revisions: `{id, name, color, date}`. A sheet's `revision` is the last one that changed it |
 | `saved_reports` | `{name, settings}`, with the settings of a `.ksreport` file |
 | `header_layouts` | `{name, left, center, right}`: lines of text at the top of a report page |
-| `labels` | Renamed words: `shoot_day`, and `dood` codes by their usual letters |
+| `labels` | Renamed words: `shoot_day`, and `dood` codes by their usual letters, as in `{"TR": "T"}` |
+| `calendar_strip` | The design of the strips on the Calendar, like one of the `bars` of a layout. Left out for the usual look |
 
 **Boards.** A Board is `{id, name, layout, sub_boards, banners, day_breaks}`. A Sub-Board has an
 `items` array in order, where each item is `{"Strip": sheet_id}`, `{"Banner": id}` or

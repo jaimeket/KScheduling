@@ -195,7 +195,8 @@ impl Breakdown {
             return;
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        egui::ScrollArea::vertical().show_rows(ui, tokens.row_h, rows.len(), |ui, range| {
+        let list = egui::ScrollArea::vertical().id_salt("breakdown-scenes");
+        list.show_rows(ui, tokens.row_h, rows.len(), |ui, range| {
             for (id, label) in &rows[range] {
                 if widgets::list_row(ui, tokens, self.selected == Some(*id), label).clicked() {
                     self.selected = Some(*id);
@@ -280,6 +281,7 @@ impl Breakdown {
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(10.0))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
+                    .id_salt("breakdown-categories")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         self.category_panels(ui, tokens, history, &sheet, commands);
@@ -953,14 +955,14 @@ impl Breakdown {
                             .desired_width(180.0),
                     );
                     let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ops::category_name_taken(history.schedule(), &self.new_category, None) {
+                        ui.colored_label(tokens.danger, t!("elements_screen.category_taken"));
+                    }
                     if (ui.button(t!("elements.add_category")).clicked() || enter)
-                        && !self.new_category.trim().is_empty()
+                        && let Ok(category) =
+                            ops::new_category(history.schedule_mut_for_ids(), &self.new_category)
                     {
-                        commands.push(Command::InsertCategory(Category {
-                            id: history.schedule_mut_for_ids().new_category_id(),
-                            name: self.new_category.trim().to_string(),
-                            ..Default::default()
-                        }));
+                        commands.push(Command::InsertCategory(category));
                         self.new_category.clear();
                         ui.close();
                     }

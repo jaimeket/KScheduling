@@ -1,33 +1,61 @@
-//! The Elements screen (plan M2): every category and element of the schedule in one place.
+//! The Elements screen: every category and element of the schedule in one place.
 //!
-//! Edits are commands run through the [`History`]. Text boxes commit when they lose focus, so
-//! typing a name is one undo step.
+//! The table changes names and Board IDs in place, and acts on the elements that are ticked. The rest
+//! of an element, and a category, are edited in a dialog. Edits are commands run through the
+//! [`History`]. Text boxes commit when they lose focus, so typing a name is one undo step.
 
-use std::collections::HashMap;
+mod category;
+mod dialog;
+mod table;
 
-use egui::{Frame, Id, RichText, TextEdit, vec2};
+use std::collections::{BTreeSet, HashMap};
+
+use egui::{Align2, DragAndDrop, Frame, Id, RichText, Sense, Stroke, TextEdit, vec2};
 use ksched_core::command::{Command, CommandError};
-use ksched_core::{
-    Category, CategoryId, Element, ElementId, ElementLink, ElementSort, EpisodeScope, History, ops,
-};
-use ksched_i18n::{t, tr};
+use ksched_core::{BoardId, Category, CategoryId, ElementId, History, SubBoardId, ops};
+use ksched_i18n::t;
+use ksched_layout::category_name;
+use ksched_screen_calendar::EventDialog;
 use ksched_screen_flags::FlagsUi;
 use ksched_screen_images::ImagesUi;
-use ksched_ui::{Tokens, fonts};
+use ksched_ui::{Icon, Tokens, fonts, widgets};
+
+use category::CategoryDialog;
+use dialog::{ElementDialog, Tab};
+use table::{Column, Figures};
+
+/// The Board and Sub-Board the dates are about.
+type Current = Option<(BoardId, SubBoardId)>;
+
+/// Something to answer before it is done.
+enum Question {
+    /// Which of these to keep.
+    Merge(Vec<ElementId>, ElementId),
+    /// The values of their properties go.
+    Move(Vec<ElementId>, CategoryId),
+    DeleteElements(Vec<ElementId>),
+    DeleteCategory(CategoryId),
+}
 
 pub struct Elements {
     category: Option<CategoryId>,
-    element: Option<ElementId>,
+    /// The ticked elements.
+    chosen: BTreeSet<ElementId>,
+    /// A column other than the kept order, and whether from the greatest.
+    sort: Option<(Column, bool)>,
+    figures: Figures,
     renumber_start: u64,
     new_element: String,
     new_category: String,
-    new_property: String,
     buffers: HashMap<Id, String>,
     flags_ui: FlagsUi,
     images: ImagesUi,
-    link_target: Option<ElementId>,
-    link_scope: String,
-    link_retroactive: bool,
+    dialog: Option<ElementDialog>,
+    category_dialog: Option<CategoryDialog>,
+    event: Option<EventDialog>,
+    question: Option<Question>,
+    /// The element to open after the table is drawn, and where.
+    clicked: Option<(ElementId, Tab)>,
     /// The last change was refused, and why.
     refused: Option<CommandError>,
 }
@@ -36,26 +64,30 @@ impl Default for Elements {
     fn default() -> Self {
         Elements {
             category: None,
-            element: None,
+            chosen: BTreeSet::new(),
+            sort: None,
+            figures: Figures::default(),
             renumber_start: 1,
             new_element: String::new(),
             new_category: String::new(),
-            new_property: String::new(),
             buffers: HashMap::new(),
             flags_ui: FlagsUi::default(),
             images: ImagesUi::default(),
-            link_target: None,
-            link_scope: String::new(),
-            link_retroactive: true,
+            dialog: None,
+            category_dialog: None,
+            event: None,
+            question: None,
+            clicked: None,
             refused: None,
         }
     }
 }
 
-fn category_name(c: &Category) -> String {
-    match &c.builtin {
-        Some(key) => tr(&format!("categories.{key}")),
-        None => c.name.clone(),
+/// Why a change was refused, in words.
+fn refusal(e: &CommandError) -> String {
+    match e {
+        CommandError::Duplicate => t!("elements_screen.name_taken"),
+        other => other.to_string(),
     }
 }
 
@@ -64,39 +96,53 @@ impl Elements {
         self.category
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, tokens: &Tokens, history: &mut History) {
-        let valid =
-            |id: Option<CategoryId>| id.is_some_and(|c| history.schedule().category(c).is_some());
-        if !valid(self.category) {
-            self.category = history.schedule().categories().next().map(|c| c.id);
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        tokens: &Tokens,
+        history: &mut History,
+        current: Current,
+    ) {
+        let s = history.schedule();
+        if self.category.is_none_or(|c| s.category(c).is_none()) {
+            self.category = s.categories().next().map(|c| c.id);
         }
+        let category = self.category;
+        let here = |e: &ElementId| s.element(*e).is_some_and(|e| Some(e.category) == category);
+        self.chosen.retain(here);
+        self.figures.refresh(history, current);
         let mut commands = Vec::new();
         egui::Panel::left("elements-categories")
             .default_size(240.0)
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(8.0))
             .show(ui, |ui| {
-                self.category_list(ui, tokens, history, &mut commands)
+                self.category_list(ui, tokens, history, &mut commands);
             });
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(16.0))
+            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(12.0))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    if let Some(cat) = self
-                        .category
-                        .and_then(|c| history.schedule().category(c))
-                        .cloned()
-                    {
-                        self.category_panel(ui, tokens, history, &cat, &mut commands);
-                    }
-                });
+                let category = self.category.and_then(|c| history.schedule().category(c));
+                if let Some(category) = category.cloned() {
+                    self.category_panel(ui, tokens, history, &category, &mut commands);
+                }
             });
-        self.flags_ui.show(ui.ctx(), history);
-        let command = match commands.len() {
-            0 => return,
-            1 => commands.remove(0),
-            _ => Command::Compound(commands),
-        };
+        match commands.len() {
+            0 => {}
+            1 => self.run(history, commands.remove(0)),
+            _ => self.run(history, Command::Compound(commands)),
+        }
+        self.dialogs(ui.ctx(), tokens, history, current);
+    }
+
+    fn run(&mut self, history: &mut History, command: Command) {
         self.refused = history.execute(command).err();
+    }
+
+    fn select(&mut self, category: CategoryId) {
+        self.category = Some(category);
+        self.chosen.clear();
+        self.sort = None;
+        self.refused = None;
     }
 
     fn category_list(
@@ -106,54 +152,66 @@ impl Elements {
         history: &mut History,
         commands: &mut Vec<Command>,
     ) {
-        ksched_ui::widgets::caption(ui, tokens, &t!("elements_screen.categories"));
+        widgets::caption(ui, tokens, &t!("elements_screen.categories"));
+        let s = history.schedule();
         let mut counts: HashMap<CategoryId, usize> = HashMap::new();
-        for e in history.schedule().elements() {
+        for e in s.elements() {
             *counts.entry(e.category).or_default() += 1;
         }
-        let rows: Vec<(CategoryId, String)> = history
-            .schedule()
-            .all_categories()
-            .map(|c| {
-                (
-                    c.id,
-                    format!(
-                        "{}  ({})",
-                        category_name(c),
-                        counts.get(&c.id).unwrap_or(&0)
-                    ),
-                )
-            })
-            .collect();
+        let mut dropped = None;
         egui::ScrollArea::vertical()
-            .max_height(ui.available_height() - 40.0)
+            .id_salt("element-categories")
+            .max_height(ui.available_height() - 62.0)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for (id, label) in rows {
-                    let selected = self.category == Some(id);
-                    if ksched_ui::widgets::list_row(ui, tokens, selected, &label).clicked() {
-                        self.category = Some(id);
-                        self.element = None;
-                        self.refused = None;
+                for c in s.all_categories() {
+                    let count = counts.get(&c.id).unwrap_or(&0);
+                    let label = format!("{}  ({count})", category_name(s, c.id));
+                    let mut row =
+                        widgets::list_row(ui, tokens, self.category == Some(c.id), &label);
+                    if c.builtin.is_none() {
+                        // The user's own can be put in another order.
+                        row = row.interact(Sense::drag());
+                        row.dnd_set_drag_payload(c.id);
+                        dropped = drop_between(ui, tokens, row.rect, c.id).or(dropped);
+                    }
+                    if row.double_clicked() {
+                        self.category_dialog = Some(CategoryDialog::new(c.clone()));
+                    } else if row.clicked() {
+                        self.select(c.id);
                     }
                 }
             });
+        if let Some((moved, target, after)) = dropped {
+            let mut own = s.categories().filter(|c| c.builtin.is_none());
+            let before = if after {
+                own.by_ref().find(|c| c.id == target);
+                own.next().map(|c| c.id)
+            } else {
+                Some(target)
+            };
+            if before != Some(moved)
+                && let Ok(command) = ops::move_category(s, moved, before)
+            {
+                commands.push(command);
+            }
+        }
         ui.separator();
+        let taken = ops::category_name_taken(s, &self.new_category, None);
         ui.horizontal(|ui| {
             ui.add(TextEdit::singleline(&mut self.new_category).desired_width(120.0));
             if ui.button(t!("elements.add_category")).clicked()
-                && !self.new_category.trim().is_empty()
+                && let Ok(new) =
+                    ops::new_category(history.schedule_mut_for_ids(), &self.new_category)
             {
-                let id = history.schedule_mut_for_ids().new_category_id();
-                commands.push(Command::InsertCategory(Category {
-                    id,
-                    name: self.new_category.trim().to_string(),
-                    ..Default::default()
-                }));
-                self.category = Some(id);
+                self.select(new.id);
+                commands.push(Command::InsertCategory(new));
                 self.new_category.clear();
             }
         });
+        if taken {
+            ui.colored_label(tokens.danger, t!("elements_screen.category_taken"));
+        }
     }
 
     fn category_panel(
@@ -164,450 +222,262 @@ impl Elements {
         cat: &Category,
         commands: &mut Vec<Command>,
     ) {
-        ui.label(
-            RichText::new(category_name(cat))
-                .family(fonts::semibold())
-                .size(18.0),
-        );
-        let mut updated = cat.clone();
-        if cat.builtin.is_some() {
-            ui.label(RichText::new(t!("elements_screen.built_in_note")).color(tokens.text_dim));
-        } else {
-            ui.horizontal(|ui| {
-                if let Some(name) = self.text(ui, Id::new(("cat-name", cat.id.0)), &cat.name, 200.0)
-                    && !name.trim().is_empty()
-                {
-                    updated.name = name.trim().to_string();
-                }
-                if ui.button(t!("elements.delete_category")).clicked()
-                    && let Ok(cmd) = ops::delete_category(history.schedule(), cat.id)
-                {
-                    commands.push(cmd);
-                }
-            });
-        }
-
-        ui.add_space(6.0);
-        // A sheet has one of each header element, with no quantity.
-        let header = cat.header().is_some();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 18.0;
-            if !header {
-                ui.checkbox(
-                    &mut updated.use_in_daily_quantity,
-                    t!("elements.use_in_daily_quantity"),
-                );
-            }
-            for (value, name) in [
-                (
-                    &mut updated.auto_board_id,
-                    t!("elements.automatic_board_id"),
-                ),
-                (
-                    &mut updated.exclude_from_board,
-                    t!("elements.exclude_from_board"),
-                ),
-                (
-                    &mut updated.allow_drop_pickup,
-                    t!("elements.allow_drop_pickup"),
-                ),
-            ] {
-                ui.checkbox(value, name);
-            }
-        });
+        let name = category_name(history.schedule(), cat.id);
         ui.horizontal(|ui| {
-            ui.label(t!("elements.min_days_between_drop_pickup"));
-            ui.add(egui::DragValue::new(&mut updated.min_days_drop_pickup).range(0..=365));
-            ui.add_space(12.0);
-            if ui.button(t!("flags_ui.types_button")).clicked() {
-                self.flags_ui.open_types();
-            }
-        });
-
-        ui.add_space(8.0);
-        ui.label(RichText::new(t!("elements.element_properties")).family(fonts::semibold()));
-        let mut remove = None;
-        for (i, name) in cat.property_schema.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                ui.label(name);
-                if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
-                    .clicked()
-                {
-                    remove = Some(i);
-                }
-            });
-        }
-        if let Some(i) = remove {
-            updated.property_schema.remove(i);
-        }
-        ui.horizontal(|ui| {
-            ui.add(
-                TextEdit::singleline(&mut self.new_property)
-                    .hint_text(t!("elements_screen.new_property_hint"))
-                    .desired_width(180.0),
+            ui.label(
+                RichText::new(t!("elements_screen.elements_in", category = name))
+                    .family(fonts::semibold())
+                    .size(18.0),
             );
-            let name = self.new_property.trim().to_string();
-            if ui.button(t!("common.add")).clicked()
-                && !name.is_empty()
-                && !updated.property_schema.contains(&name)
-            {
-                updated.property_schema.push(name);
-                self.new_property.clear();
+            let name = t!("elements_screen.edit_category");
+            if widgets::icon_button(ui, Icon::Edit, &name).clicked() {
+                self.category_dialog = Some(CategoryDialog::new(cat.clone()));
             }
         });
-        if &updated != cat {
-            commands.push(Command::UpdateCategory(updated));
+        ui.add_space(4.0);
+        let order = self.order(history.schedule(), cat);
+        self.toolbar(ui, tokens, history, cat, &order, commands);
+        if let Some(e) = &self.refused {
+            ui.colored_label(tokens.danger, refusal(e));
         }
-
-        ui.add_space(12.0);
-        ui.separator();
-        self.element_table(ui, tokens, history, cat, commands);
+        ui.add_space(6.0);
+        if order.is_empty() {
+            ui.label(RichText::new(t!("elements_screen.no_elements")).color(tokens.text_dim));
+            return;
+        }
+        self.table(ui, tokens, history, cat, &order, commands);
     }
 
-    fn element_table(
+    /// New elements, and what to do with the ticked ones.
+    fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
         tokens: &Tokens,
         history: &mut History,
         cat: &Category,
+        order: &[ElementId],
         commands: &mut Vec<Command>,
     ) {
-        ui.label(
-            RichText::new(t!(
-                "elements_screen.elements_in",
-                category = category_name(cat)
-            ))
-            .family(fonts::semibold())
-            .size(16.0),
-        );
-        ui.horizontal(|ui| {
-            ui.add(
+        ui.horizontal_wrapped(|ui| {
+            let entry = ui.add(
                 TextEdit::singleline(&mut self.new_element)
                     .hint_text(t!("elements_screen.new_element_hint"))
                     .desired_width(200.0),
             );
-            if ui.button(t!("common.add")).clicked() && !self.new_element.trim().is_empty() {
+            let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (ui.button(t!("common.add")).clicked() || enter)
+                && !self.new_element.trim().is_empty()
+            {
                 let name = self.new_element.trim().to_uppercase();
-                if let Ok(element) =
-                    ops::new_element(history.schedule_mut_for_ids(), cat.id, &name, None)
-                {
-                    self.element = Some(element.id);
+                let s = history.schedule_mut_for_ids();
+                if let Ok(element) = ops::new_element(s, cat.id, &name, None) {
                     commands.push(Command::InsertElement(element));
                     self.new_element.clear();
                 }
             }
-            ui.add_space(16.0);
-            let mut sort = cat.sort;
-            let (id, name) = (
-                t!("elements_screen.sort_by_id"),
-                t!("elements_screen.sort_by_name"),
-            );
-            ui.selectable_value(&mut sort, ElementSort::BoardId, id);
-            ui.selectable_value(&mut sort, ElementSort::Name, name);
-            if sort != cat.sort {
-                commands.push(Command::UpdateCategory(Category {
-                    sort,
-                    ..cat.clone()
-                }));
+            ui.separator();
+            let s = history.schedule();
+            let chosen: Vec<ElementId> = order
+                .iter()
+                .copied()
+                .filter(|e| self.chosen.contains(e))
+                .collect();
+            let any = !chosen.is_empty();
+            if widgets::link_button(ui, tokens, any, &t!("elements_screen.lock")).clicked() {
+                commands.push(ops::lock_elements(s, &chosen, true));
             }
-        });
-        if let Some(e) = &self.refused {
-            let text = match e {
-                CommandError::Duplicate => t!("elements_screen.name_taken"),
-                other => other.to_string(),
-            };
-            ui.colored_label(tokens.danger, text);
-        }
-        ui.horizontal(|ui| {
-            ui.label(t!("elements_screen.renumber_from"));
-            ui.add(egui::DragValue::new(&mut self.renumber_start).range(0..=100_000));
-            if ui.button(t!("elements.renumber_id")).clicked() {
-                let order: Vec<ElementId> = ops::elements_in_order(history.schedule(), cat.id)
-                    .iter()
-                    .map(|e| e.id)
-                    .collect();
-                if let Ok(cmd) =
-                    ops::renumber(history.schedule(), cat.id, &order, self.renumber_start)
-                {
-                    commands.push(cmd);
+            if widgets::link_button(ui, tokens, any, &t!("elements_screen.unlock")).clicked() {
+                commands.push(ops::lock_elements(s, &chosen, false));
+            }
+            let two = chosen.len() > 1;
+            if widgets::link_button(ui, tokens, two, &t!("elements_screen.merge")).clicked() {
+                self.question = Some(Question::Merge(chosen.clone(), chosen[0]));
+            }
+            // A Location stays a Location.
+            let movable = any && cat.header().is_none();
+            widgets::link_menu(ui, tokens, movable, &t!("board_bar.move_to"), |ui| {
+                if !movable {
+                    return;
                 }
-            }
-        });
-        ui.add_space(6.0);
-
-        let list: Vec<Element> = ops::elements_in_order(history.schedule(), cat.id)
-            .into_iter()
-            .cloned()
-            .collect();
-        if list.is_empty() {
-            ui.label(RichText::new(t!("elements_screen.no_elements")).color(tokens.text_dim));
-            return;
-        }
-        let mut used: HashMap<ElementId, usize> = HashMap::new();
-        for sheet in history.schedule().sheets() {
-            for e in sheet.all_element_ids() {
-                *used.entry(e).or_default() += 1;
-            }
-        }
-        let others: Vec<Category> = history
-            .schedule()
-            .categories()
-            .filter(|c| c.id != cat.id)
-            .cloned()
-            .collect();
-        // A Location stays a Location.
-        let can_move = cat.header().is_none();
-
-        egui::Grid::new("element-table")
-            .striped(true)
-            .num_columns(7)
-            .spacing([10.0, 6.0])
-            .show(ui, |ui| {
-                for head in [
-                    t!("elements.board_id"),
-                    t!("elements.lock_ids"),
-                    t!("common.name"),
-                    t!("elements_screen.used_in_scenes"),
-                    t!("common.move_to"),
-                    t!("elements_screen.merge_into"),
-                    String::new(),
-                ] {
-                    ui.label(RichText::new(head).color(tokens.text_dim));
-                }
-                ui.end_row();
-                for e in &list {
-                    let mut updated = e.clone();
-                    if let Some(v) = self.text(ui, Id::new(("el-id", e.id.0)), &e.board_id, 60.0) {
-                        updated.board_id = v.trim().to_string();
-                    }
-                    ui.checkbox(&mut updated.id_locked, "");
-                    let name_resp = self.text(ui, Id::new(("el-name", e.id.0)), &e.name, 220.0);
-                    if let Some(v) = name_resp
-                        && !v.trim().is_empty()
-                    {
-                        updated.name = v.trim().to_string();
-                    }
-                    if ui
-                        .selectable_label(
-                            self.element == Some(e.id),
-                            used.get(&e.id).unwrap_or(&0).to_string(),
-                        )
-                        .on_hover_text(t!("elements_screen.edit_element"))
-                        .clicked()
-                    {
-                        self.element = if self.element == Some(e.id) {
-                            None
-                        } else {
-                            Some(e.id)
-                        };
-                    }
-                    ui.add_enabled_ui(can_move, |ui| {
-                        egui::ComboBox::from_id_salt(("move", e.id.0))
-                            .selected_text(t!("common.move_to"))
-                            .show_ui(ui, |ui| {
-                                for c in &others {
-                                    if ui.selectable_label(false, category_name(c)).clicked() {
-                                        updated.category = c.id;
-                                    }
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        for c in s.categories().filter(|c| c.id != cat.id) {
+                            if ui.button(category_name(s, c.id)).clicked() {
+                                let has_values = |e: &ElementId| {
+                                    s.element(*e).is_some_and(|e| !e.properties.is_empty())
+                                };
+                                if chosen.iter().any(has_values) {
+                                    self.question = Some(Question::Move(chosen.clone(), c.id));
+                                } else if let Ok(command) = ops::move_elements(s, &chosen, c.id) {
+                                    commands.push(command);
                                 }
-                            });
-                    });
-                    egui::ComboBox::from_id_salt(("merge", e.id.0))
-                        .selected_text(t!("common.merge"))
-                        .show_ui(ui, |ui| {
-                            for keep in list.iter().filter(|k| k.id != e.id) {
-                                if ui.selectable_label(false, &keep.name).clicked()
-                                    && let Ok(cmd) =
-                                        ops::merge_elements(history.schedule(), keep.id, e.id)
-                                {
-                                    commands.push(cmd);
-                                }
+                                ui.close();
                             }
-                        });
-                    if ksched_ui::widgets::icon_button(
-                        ui,
-                        ksched_ui::Icon::Trash,
-                        &t!("elements.delete_element"),
-                    )
-                    .clicked()
-                    {
-                        commands.push(Command::RemoveElement(e.id));
-                    }
-                    ui.end_row();
-                    if &updated != e {
-                        commands.push(Command::UpdateElement(updated));
-                    }
-                }
+                        }
+                    });
             });
-
-        if let Some(e) = self
-            .element
-            .and_then(|id| history.schedule().element(id))
-            .cloned()
-            && e.category == cat.id
-        {
-            self.element_editor(ui, tokens, history, cat, &e, commands);
-        }
+            if widgets::link_button(ui, tokens, any, &t!("elements_screen.delete")).clicked() {
+                self.question = Some(Question::DeleteElements(chosen.clone()));
+            }
+            ui.separator();
+            ui.add(egui::DragValue::new(&mut self.renumber_start).range(0..=100_000))
+                .on_hover_text(t!("elements_screen.renumber_from"));
+            if widgets::link_button(ui, tokens, true, &t!("elements_screen.renumber"))
+                .on_hover_text(t!("elements_screen.renumber_hint"))
+                .clicked()
+                && let Ok(command) = ops::renumber(s, cat.id, order, self.renumber_start)
+            {
+                commands.push(command);
+            }
+            ui.separator();
+            self.sort_choice(ui, tokens, s, cat, order, commands);
+        });
     }
 
-    /// Per-element settings and the values of the category's properties.
-    fn element_editor(
+    fn dialogs(
         &mut self,
-        ui: &mut egui::Ui,
+        ctx: &egui::Context,
         tokens: &Tokens,
         history: &mut History,
-        cat: &Category,
-        e: &Element,
-        commands: &mut Vec<Command>,
+        current: Current,
     ) {
-        ui.add_space(12.0);
-        ui.separator();
-        ui.label(
-            RichText::new(format!(
-                "{}: {}",
-                t!("elements_screen.edit_element"),
-                e.name
-            ))
-            .color(tokens.accent_ink),
-        );
-        let mut updated = e.clone();
-        ui.checkbox(
-            &mut updated.exclude_from_board,
-            t!("elements.exclude_from_board"),
-        );
-        ui.checkbox(&mut updated.allow_hold_days, t!("elements.allow_hold_days"));
-        if !cat.property_schema.is_empty() {
-            ui.label(t!("elements_screen.properties_values"));
+        if let Some(mut dialog) = self.dialog.take() {
+            let mut parts = dialog::Parts {
+                tokens,
+                current,
+                images: &mut self.images,
+                flags: &mut self.flags_ui,
+                usage: self.figures.usage(dialog.element()),
+            };
+            match dialog.show(ctx, history, &mut parts) {
+                dialog::Answer::Open => self.dialog = Some(dialog),
+                dialog::Answer::Close => {}
+                dialog::Answer::Delete => {
+                    self.question = Some(Question::DeleteElements(vec![dialog.element()]));
+                    self.dialog = Some(dialog);
+                }
+                dialog::Answer::AddEvent(day) => {
+                    let id = history.schedule_mut_for_ids().new_event_id();
+                    self.event = Some(EventDialog::new(id, day).with_element(dialog.element()));
+                    self.dialog = Some(dialog);
+                }
+                dialog::Answer::EditEvent(event) => {
+                    self.event = Some(EventDialog::editing(event));
+                    self.dialog = Some(dialog);
+                }
+            }
         }
-        for name in &cat.property_schema {
-            ui.horizontal(|ui| {
-                ui.add_sized(vec2(140.0, 20.0), egui::Label::new(name));
-                let current = e.properties.get(name).cloned().unwrap_or_default();
-                if let Some(v) = self.text(ui, Id::new(("el-prop", e.id.0, name)), &current, 240.0)
-                {
-                    if v.trim().is_empty() {
-                        updated.properties.remove(name);
-                    } else {
-                        updated
-                            .properties
-                            .insert(name.clone(), v.trim().to_string());
+        if let Some(mut dialog) = self.category_dialog.take() {
+            match dialog.show(ctx, tokens, history) {
+                category::Answer::Open => self.category_dialog = Some(dialog),
+                category::Answer::Close => {}
+                category::Answer::Created(id) => self.select(id),
+                category::Answer::Delete(id) => {
+                    self.question = Some(Question::DeleteCategory(id));
+                    self.category_dialog = Some(dialog);
+                }
+            }
+        }
+        if let (Some(mut event), Some((board, sub))) = (self.event.take(), current)
+            && event.show(ctx, history, board, sub)
+        {
+            self.event = Some(event);
+        }
+        self.flags_ui.show(ctx, history);
+        self.ask(ctx, tokens, history);
+    }
+
+    /// Asks the open question, and does it when the answer is yes.
+    fn ask(&mut self, ctx: &egui::Context, tokens: &Tokens, history: &mut History) {
+        let Some(mut question) = self.question.take() else {
+            return;
+        };
+        let s = history.schedule();
+        let name = |e: &ElementId| s.element(*e).map_or("", |e| e.name.as_str()).to_string();
+        let list = |ids: &[ElementId]| {
+            let mut names: Vec<String> = ids.iter().take(8).map(name).collect();
+            if ids.len() > names.len() {
+                let more = ids.len() - names.len();
+                names.push(t!("calendar.more_events", count = more));
+            }
+            names.join(", ")
+        };
+        let (title, main) = match &question {
+            Question::Merge(..) => (t!("elements_screen.merge_title"), t!("common.merge")),
+            Question::Move(..) => (t!("common.move_to"), t!("elements_screen.move_anyway")),
+            Question::DeleteElements(_) => (t!("elements.delete_element"), t!("common.delete")),
+            Question::DeleteCategory(_) => (t!("elements.delete_category"), t!("common.delete")),
+        };
+        let mut answer = None;
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                match &mut question {
+                    Question::Merge(ids, keep) => {
+                        ui.label(t!("elements_screen.merge_keep"));
+                        egui::ScrollArea::vertical()
+                            .max_height(260.0)
+                            .show(ui, |ui| {
+                                for id in ids.iter() {
+                                    ui.radio_value(keep, *id, name(id));
+                                }
+                            });
+                        let text = RichText::new(t!("elements_screen.merge_help"));
+                        ui.label(text.color(tokens.text_dim));
+                    }
+                    Question::Move(ids, to) => {
+                        ui.label(list(ids));
+                        let to = category_name(s, *to);
+                        let text = t!("elements_screen.move_warning", category = to);
+                        ui.colored_label(tokens.warning, text);
+                    }
+                    Question::DeleteElements(ids) => {
+                        ui.label(list(ids));
+                        let ids: &Vec<ElementId> = ids;
+                        let on = |x: &&ksched_core::Sheet| ids.iter().any(|e| x.has(*e));
+                        let scenes = s.sheets().filter(on).count();
+                        let text = t!("elements_screen.delete_warning", count = scenes);
+                        ui.colored_label(tokens.warning, text);
+                    }
+                    Question::DeleteCategory(id) => {
+                        ui.label(category_name(s, *id));
+                        let count = s.elements().filter(|e| e.category == *id).count();
+                        let text = t!("elements_screen.delete_category_warning", count = count);
+                        ui.colored_label(tokens.warning, text);
                     }
                 }
+                answer = widgets::dialog_buttons(ui, true, &main);
             });
+        let command = match (answer, &question) {
+            (None, _) => {
+                self.question = Some(question);
+                return;
+            }
+            (Some(false), _) => return,
+            (_, Question::Merge(ids, keep)) => ops::merge_all(s, *keep, ids),
+            (_, Question::Move(ids, to)) => ops::move_elements(s, ids, *to),
+            (_, Question::DeleteElements(ids)) => {
+                let remove = ids.iter().map(|id| Command::RemoveElement(*id));
+                Ok(Command::Compound(remove.collect()))
+            }
+            (_, Question::DeleteCategory(id)) => ops::delete_category(s, *id),
+        };
+        match command {
+            Ok(command) => self.run(history, command),
+            Err(e) => self.refused = Some(e),
         }
-        if &updated != e {
-            commands.push(Command::UpdateElement(updated));
-        }
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new(t!("images_ui.images"))
-                .family(fonts::semibold())
-                .color(tokens.accent_ink),
-        );
-        self.images.gallery(
-            ui,
-            tokens,
-            history,
-            ksched_core::ops::ImageOwner::Element(e.id),
-            72.0,
-        );
-        if cat.header().is_none() {
-            self.links_section(ui, tokens, history, e, commands);
-        }
-        ui.add_space(8.0);
-        if ksched_screen_flags::element_flags(ui, tokens, history, e.id) {
-            self.flags_ui.open_add(Some(e.id), None);
+        if matches!(question, Question::DeleteCategory(_)) {
+            self.category_dialog = None;
         }
     }
 
-    /// Elements added automatically with this one (Element Linking).
-    fn links_section(
-        &mut self,
-        ui: &mut egui::Ui,
-        tokens: &Tokens,
-        history: &History,
-        e: &Element,
-        commands: &mut Vec<Command>,
-    ) {
-        let s = history.schedule();
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new(t!("elements_links.links"))
-                .family(fonts::semibold())
-                .color(tokens.accent_ink),
-        );
-        for link in &e.links {
-            let name = s
-                .element(link.target)
-                .map(|t| t.name.clone())
-                .unwrap_or_default();
-            let scope = match &link.scope {
-                EpisodeScope::All => t!("elements_links.link_all"),
-                EpisodeScope::Only(list) => list.join(", "),
-            };
-            ui.horizontal(|ui| {
-                ui.label(format!("{name}  ({scope})"));
-                if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
-                    .clicked()
-                    && let Ok(cmd) = ops::remove_link(s, e.id, link.target)
-                {
-                    commands.push(cmd);
-                }
-            });
-        }
-        ui.horizontal(|ui| {
-            let current = self
-                .link_target
-                .and_then(|t| s.element(t))
-                .map_or_else(|| t!("elements_links.link_pick"), |t| t.name.clone());
-            egui::ComboBox::from_id_salt(("link-target", e.id.0))
-                .selected_text(current)
-                .show_ui(ui, |ui| {
-                    for other in s
-                        .panel_elements()
-                        .filter(|o| o.id != e.id && !e.links.iter().any(|l| l.target == o.id))
-                        .take(300)
-                    {
-                        ui.selectable_value(&mut self.link_target, Some(other.id), &other.name);
-                    }
-                });
-            ui.add(
-                egui::TextEdit::singleline(&mut self.link_scope)
-                    .hint_text(t!("elements_links.link_episodes_hint"))
-                    .desired_width(150.0),
-            );
-            ui.checkbox(&mut self.link_retroactive, t!("elements.retroactive"));
-            if ui
-                .add_enabled(
-                    self.link_target.is_some(),
-                    egui::Button::new(t!("elements_links.link_add")),
-                )
-                .clicked()
-                && let Some(target) = self.link_target.take()
-            {
-                let episodes: Vec<String> = self
-                    .link_scope
-                    .split(',')
-                    .map(|x| x.trim().to_string())
-                    .filter(|x| !x.is_empty())
-                    .collect();
-                let scope = if episodes.is_empty() {
-                    EpisodeScope::All
-                } else {
-                    EpisodeScope::Only(episodes)
-                };
-                if let Ok(cmd) = ops::add_link(
-                    s,
-                    e.id,
-                    ElementLink { target, scope },
-                    self.link_retroactive,
-                ) {
-                    commands.push(cmd);
-                }
-                self.link_scope.clear();
-            }
-        });
+    fn open(&mut self, history: &History, element: ElementId, tab: Tab, current: Current) {
+        self.dialog = ElementDialog::new(history.schedule(), element, tab, current);
     }
 
     /// A text box over a buffer. Returns the text when it was edited and the box lost focus.
@@ -626,12 +496,33 @@ impl Elements {
     }
 }
 
+/// Follows something dragged over this row of a list. Returns what was dropped, the row, and whether
+/// it goes after it.
+fn drop_between<T: Copy + PartialEq + Send + Sync + 'static>(
+    ui: &egui::Ui,
+    tokens: &Tokens,
+    row: egui::Rect,
+    id: T,
+) -> Option<(T, T, bool)> {
+    let moved = *DragAndDrop::payload::<T>(ui.ctx())?;
+    let pointer = ui.input(|i| i.pointer.interact_pos())?;
+    if !row.contains(pointer) || !ui.clip_rect().contains(pointer) {
+        return None;
+    }
+    let after = pointer.y > row.center().y;
+    let y = if after { row.bottom() } else { row.top() };
+    ui.painter()
+        .hline(row.x_range(), y, Stroke::new(3.0, tokens.accent_ink));
+    let released = ui.input(|i| i.pointer.any_released());
+    (released && moved != id).then_some((moved, id, after))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
-    use ksched_core::Schedule;
+    use ksched_core::{Element, Schedule};
 
     type State = (Elements, History, bool);
 
@@ -646,7 +537,9 @@ mod tests {
                         *ready = true;
                         return;
                     }
-                    screen.ui(ui, &tokens, history)
+                    let b = &history.schedule().boards()[0];
+                    let current = Some((b.id, b.sub_boards[0].id));
+                    screen.ui(ui, &tokens, history, current)
                 },
                 (Elements::default(), history, false),
             );
@@ -675,9 +568,9 @@ mod tests {
     #[test]
     fn renumber_follows_the_sort_order_and_is_one_undo_step() {
         let mut h = harness(with_cast(&["ZED", "ANA", "MIA"]));
-        h.get_by_label("Sort by name").click();
+        h.get_by_label("Name").click();
         h.run();
-        h.get_all_by_label("Renumber ID").last().unwrap().click();
+        h.get_by_label("RENUMBER").click();
         h.run();
         let ids: Vec<(String, String)> = {
             let mut v: Vec<_> = h
@@ -751,6 +644,21 @@ mod tests {
         };
         rename(&mut h, "Stage 1", "stage 2");
         h.get_by_label_contains("already in use");
+        // The dialog stays open and says so too.
+        open(&mut h, first, Tab::Details);
+        let dialog = |h: &mut Harness<State>, name: &str| {
+            h.state_mut()
+                .0
+                .dialog
+                .as_mut()
+                .unwrap()
+                .rename_for_test(name);
+            h.run_steps(2);
+        };
+        dialog(&mut h, "STAGE 2");
+        click(&mut h, "Save & Close");
+        assert!(h.state().0.dialog.is_some());
+        click(&mut h, "Cancel");
         rename(&mut h, "Stage 1", "Studio");
         assert!(h.query_by_label_contains("already in use").is_none());
         let sheets = h.state().1.schedule().sheets();
@@ -766,9 +674,30 @@ mod tests {
         h.get_by_label("+ Category").click();
         h.run();
         assert_eq!(h.state().1.schedule().categories().count(), 25);
+        h.get_by_label("Edit Category").click();
+        h.run_steps(3);
+        h.get_by_label("Duplicate Category").click();
+        h.run_steps(3);
+        let names = |h: &Harness<'_, State>| {
+            let all = h.state().1.schedule().categories().skip(24);
+            all.map(|c| c.name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&h), ["Drones", "Drones copy"]);
+        h.get_by_label("Edit Category").click();
+        h.run_steps(3);
         h.get_by_label("Delete Category").click();
-        h.run();
-        assert_eq!(h.state().1.schedule().categories().count(), 24);
+        h.run_steps(3);
+        assert_eq!(names(&h).len(), 2, "asked first");
+        h.get_by_label("Delete").click();
+        h.run_steps(3);
+        assert_eq!(names(&h), ["Drones"]);
+        // A name that is taken is not added.
+        h.state_mut().0.new_category = "drones".into();
+        h.run_steps(2);
+        h.get_by_label("There is already a category with this name.");
+        h.get_by_label("+ Category").click();
+        h.run_steps(3);
+        assert_eq!(names(&h), ["Drones"]);
     }
 
     #[test]
@@ -784,8 +713,8 @@ mod tests {
             }))
             .unwrap();
         let mut h = harness(history);
-        h.state_mut().0.element = Some(ids[0]);
-        h.state_mut().0.link_target = Some(ids[1]);
+        open(&mut h, ids[0], Tab::Links);
+        h.state_mut().0.dialog.as_mut().unwrap().link_target = Some(ids[1]);
         h.run_steps(3);
         h.get_by_label("Add link").click();
         h.run_steps(3);
@@ -832,12 +761,138 @@ mod tests {
             )))
             .unwrap();
         let mut h = harness(history);
-        h.state_mut().0.element = Some(ana);
-        h.run_steps(3);
+        open(&mut h, ana, Tab::Flags);
         h.get_by_label("2026-11-02");
         h.get_by_label("Add red flag...").click();
         h.run_steps(3);
         assert!(h.state().0.flags_ui.is_open());
+    }
+
+    fn open(h: &mut Harness<'_, State>, element: ElementId, tab: Tab) {
+        let (screen, history, _) = h.state_mut();
+        let b = &history.schedule().boards()[0];
+        let current = Some((b.id, b.sub_boards[0].id));
+        screen.open(history, element, tab, current);
+        h.run_steps(3);
+    }
+
+    fn click(h: &mut Harness<'_, State>, label: &str) {
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    }
+
+    fn elements(h: &Harness<'_, State>) -> Vec<Element> {
+        h.state().1.schedule().elements().cloned().collect()
+    }
+
+    #[test]
+    fn ticked_elements_are_locked_merged_moved_and_deleted_together() {
+        let mut h = harness(with_cast(&["ANA", "ANNA", "BEN"]));
+        click(&mut h, "ANA");
+        click(&mut h, "ANNA");
+        click(&mut h, "LOCK IDS");
+        let locked: Vec<bool> = elements(&h).iter().map(|e| e.id_locked).collect();
+        assert_eq!(locked, [true, true, false]);
+        click(&mut h, "MERGE");
+        h.get_by_label("Which one stays?");
+        click(&mut h, "Merge");
+        let names: Vec<String> = elements(&h).into_iter().map(|e| e.name).collect();
+        assert_eq!(names, ["ANA", "BEN"]);
+        assert!(h.state_mut().1.undo(), "one step");
+        assert_eq!(elements(&h).len(), 3);
+        // Moving asks only when something would be lost.
+        let mut ben = elements(&h)[2].clone();
+        ben.properties.insert("Agent".into(), "X".into());
+        let (id, cast) = (ben.id, ben.category);
+        h.state_mut()
+            .1
+            .execute(Command::UpdateElement(ben))
+            .unwrap();
+        h.state_mut().0.chosen = [id].into();
+        h.run_steps(2);
+        click(&mut h, "MOVE TO");
+        h.get_all_by_label("Props").last().unwrap().click();
+        h.run_steps(3);
+        assert_eq!(h.state().1.schedule().element(id).unwrap().category, cast);
+        click(&mut h, "Move anyway");
+        assert_ne!(h.state().1.schedule().element(id).unwrap().category, cast);
+        click(&mut h, "ANA");
+        click(&mut h, "DELETE");
+        assert_eq!(elements(&h).len(), 3);
+        click(&mut h, "Delete");
+        assert_eq!(elements(&h).len(), 2);
+    }
+
+    #[test]
+    fn a_custom_order_starts_from_what_is_shown_and_is_dragged() {
+        let mut h = harness(with_cast(&["ZED", "ANA", "MIA"]));
+        click(&mut h, "Name");
+        click(&mut h, "Custom");
+        let order = |h: &Harness<'_, State>| {
+            let s = h.state().1.schedule();
+            let cast = s.categories().next().unwrap().id;
+            let list = ops::elements_in_order(s, cast);
+            list.iter().map(|e| e.name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(order(&h), ["ANA", "MIA", "ZED"]);
+        let row = |h: &Harness<'_, State>, name: &str| h.get_by_label(name).rect().center();
+        let to = row(&h, "ANA");
+        let grips = h.get_all_by_label("Drag to move");
+        let from = grips.last().unwrap().rect().center();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.event(egui::Event::PointerMoved(from));
+        h.run_steps(2);
+        h.event(button(from, true));
+        h.run_steps(2);
+        let to = to - vec2(0.0, 4.0);
+        for at in [from + (to - from) * 0.5, to] {
+            h.event(egui::Event::PointerMoved(at));
+            h.run_steps(2);
+        }
+        h.event(button(to, false));
+        h.run_steps(3);
+        assert_eq!(order(&h), ["ZED", "ANA", "MIA"]);
+    }
+
+    #[test]
+    fn the_dialog_saves_its_own_fields_and_keeps_what_changed_meanwhile() {
+        let mut h = harness(with_cast(&["ANA", "BEN"]));
+        let ana = elements(&h)[0].clone();
+        open(&mut h, ana.id, Tab::Details);
+        let mut noted = ana.clone();
+        noted.image_notes.insert("x".into(), "kept".into());
+        h.state_mut()
+            .1
+            .execute(Command::UpdateElement(noted))
+            .unwrap();
+        h.state_mut()
+            .0
+            .dialog
+            .as_mut()
+            .unwrap()
+            .rename_for_test("ANABEL");
+        h.run_steps(2);
+        click(&mut h, "Save & Close");
+        assert!(h.state().0.dialog.is_none());
+        let now = h.state().1.schedule().element(ana.id).unwrap();
+        assert_eq!((now.name.as_str(), now.image_notes.len()), ("ANABEL", 1));
+    }
+
+    #[test]
+    fn an_event_is_made_from_an_element() {
+        let mut h = harness(with_cast(&["ANA"]));
+        let ana = elements(&h)[0].id;
+        open(&mut h, ana, Tab::Days);
+        click(&mut h, "ADD EVENT");
+        click(&mut h, "Save");
+        let sub = &h.state().1.schedule().boards()[0].sub_boards[0];
+        let events: Vec<_> = sub.events.values().map(|e| e.elements.clone()).collect();
+        assert_eq!(events, [vec![ana]]);
     }
 
     #[test]

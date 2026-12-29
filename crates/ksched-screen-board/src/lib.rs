@@ -6,10 +6,8 @@
 
 pub mod actions;
 mod banner;
-mod canvas;
 mod designer;
 mod dialogs;
-mod looks;
 pub mod rows;
 
 use std::rc::Rc;
@@ -977,6 +975,7 @@ impl BoardScreen {
             let mut drop_line: Option<f32> = None;
 
             egui::ScrollArea::vertical()
+                .id_salt(("board-strips", sub_id))
                 .auto_shrink([false, false])
                 .show_viewport(ui, |ui, viewport| {
                     let width = ui.available_width();
