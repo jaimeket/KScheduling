@@ -57,17 +57,16 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Area | Choice | Status |
 |---|---|---|
 | PDF | `krilla` 0.8 (spike result): fonts are embedded and subset, pages and sizes verified by re-reading the file. Print font is Liberation Sans (SIL OFL), bundled. | decided |
-| Print | "Print" writes the PDF to the system temp folder and opens it in the default viewer, which prints. There is no in-app print dialog yet. | by design |
+| Print | See M15. | by design |
 | Paper | Letter or A4, portrait or landscape per report, 0.5 in margins. Page numbers read `n / total`. | by design |
-| One-line Schedule | One row per layout row of the Board's layout, strip colours kept. Shoot Day (black) and End of Day (totals) rows follow each day's strips, as on the Board. Several Sub-Boards print one after the other, each with a banner and a new page. Date range keeps whole days whose date is inside it, and drops the unscheduled tail. | unverified |
-| Shooting Schedule | The One-line rows plus a line per category under each strip. | unverified |
-| DOOD Report | Two weeks per page width, Sunday first, totals (worked, held, travel, fitting) on the last chunk. One section per category that has rows. Without a start date the report asks for one instead of printing a partial grid. | unverified |
+| One-line Schedule | One row per layout row of the Board's layout, strip colours kept. Shoot Day (black) and End of Day (totals) rows follow each day's strips, as on the Board. Date range keeps whole days whose date is inside it, and drops the unscheduled tail. Several Sub-Boards: see M15. | unverified |
+| Shooting Schedule | The One-line rows with the categories of each scene under its strip. See M15. | unverified |
+| DOOD Report | Two weeks per page width, Sunday first, totals (worked, held, travel, fitting, total) on the last part. One section per category that has rows. Without a start date the report asks for one instead of printing a partial grid. | unverified |
 | Daily Category Total | Needs Day Breaks. For what *Daily* and *Full* count, see M11. | partly unverified |
 | Breakdown Report | By strip: one sheet per page. By day: one block per day with each element once and the scenes it is in, `ANA [1, 3]`. | unverified |
 | Calendar Report | One month per page, Sunday first, with shoot day number, scenes, pages, estimated time, events, holidays and shaded off days. | unverified |
 | Element List | Board ID, name, scene count and numbers, day count and numbers. Element Detail: date, day, scene and set for each appearance. | unverified |
 | Excel | One sheet per section; integers and decimals are numbers, other text stays text (so `007` and `1A` keep their form). Not offered for the Calendar and Breakdown reports. | by design |
-| Not built yet | Saved report layouts and `.ksreport` files and the Conflict and Red Flag reports (M6/M7), One-line Vertical with the cast ID grid (M7), images in Element Detail (M7), "Header menu" beyond title, date and page numbers, drag-reordering of report pages, per-report category column choices in Excel. | gap |
 
 ## M6: Red flags, conflicts, linking, Find & Replace, split screen
 
@@ -91,7 +90,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | `.sex` import | Rewritten in M14, see below. | |
 | `.fdx` `Length` | Still read as pages in eighths; unchecked against a real export. | unverified |
 | Layout files | `.kslayout` holds a strip layout with categories by built-in key or name. Importing into another schedule matches them again; a missing category leaves its cell empty and is listed. Strip colours are not in the file. | by design |
-| Report settings | `.ksreport` holds the report's look and dates (no Board, Sub-Board or element) and its categories by name. | by design |
+| Report settings | `.ksreport` holds the report's look and dates, its categories by name and, since M15, its layouts. It names no Board, Sub-Board or element. | by design |
 | Images | PNG and JPEG, up to 25 MB, stored once by content hash inside the `.ksched` ZIP (`images/<hash>.<ext>`), shown on elements and sheets. A picture whose bytes are missing or damaged stays listed and shows a placeholder, and the file still opens. Templates drop pictures. | by design |
 | Pictures in reports | Element Detail shows the element's first picture in its heading (at most 80 pt tall). Other reports and Excel have no pictures yet. | partial |
 | One-line Vertical | A cover page lists the cast IDs; the schedule has one column per ID (at most 36), a white box with the ID where the person is in the scene, grey where not. The grid category is the first chosen one (default: Cast Members). IDs are the Board IDs, or the column number when an element has none. | unverified |
@@ -140,7 +139,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Element Quantity on a strip | The same count for that one scene. | unverified |
 | Omitted scenes | They stay in the Boneyard and count for nothing: days, totals, Day-Out-of-Days, conflicts, flags. The command to omit one is in the strip's menu since M12. | per manual |
 | Unit Banner | A Banner that names a Unit element. It totals the strips down to the next one or the Day Break; the Day Break still totals the whole day. Made and shown on the Board from M12. | per manual |
-| Stored, not shown yet | Script revisions, saved reports, header layouts, renamed labels, category colour and order, banner style, and the designs of day breaks and banners are in the file from now on, so that it does not have to change again. Banner styles and bar designs have their screens since M12; the rest come in M13 to M15. | gap |
+| Stored before it was shown | Everything the new model holds went into the file at once, so that it does not have to change again. The last of it, saved reports and header layouts, has its screens since M15. | done |
 
 ## M12: The Board
 
@@ -200,3 +199,23 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | CSV import | Separated by commas, semicolons or tabs, whichever the first line has most of. Cells that cannot be read stay empty and are counted in the status line. Rows never change scenes that exist. | by design |
 | CSV export | Column names are in English in every language, so that the file can be read back. Days and dates are those of the current Board. | by design |
 | Templates | The categories, sorts and limits (4, 7, 12 and 12 pages, or 12 hours for commercials) are ours, from common practice. An AD should confirm them. | unverified |
+
+## M15: Reports and printing
+
+| Area | Choice | Status |
+|---|---|---|
+| Order and own reports | Reports are dragged into order, and any of them can be saved under a new name. Both are kept in the schedule, and so in its templates. Our twelve can be changed but not deleted or renamed. | per manual |
+| Unsaved changes | Changes to a report stay while the program is open, and are marked, until **Save**. They print either way. | by design |
+| Which Sub-Boards | The current one, until others are ticked. Movie Magic starts with all of them. | by design, differs |
+| Several Sub-Boards | One document ordered by date. The unit's name is above its strips of each day, and in its own End of Day row. A unit that does not shoot that day has no row. Strips without a date come last. | per manual |
+| Page breaks per day | Units that shoot on the same date share the page. | unverified |
+| Filter by element | A scene stays if it has any of the chosen elements, and days without a match are left out. End of Day still totals the whole day, not only the scenes shown. | first part per manual, totals unverified |
+| Departments | There is no department in the model. A department's report is a saved report with its categories, or its elements in the filter. | by design |
+| Categories in the Shooting Schedule | Four columns that line up from scene to scene, or one category to a line. A day stays on one page where it fits; a longer one starts where it falls. | columns per manual, their number unverified |
+| Strip layout | A report uses the Board's, or any other of the schedule. The designer is that of the Board, and a change shows wherever the layout is used. | per manual |
+| Header layouts | Three texts at the top and three at the foot, with fields between braces. A line whose fields are all empty is left out. "Usual" is our own header, for reports without a layout. | per manual, fields ours |
+| Cover page | The title and the details of the production. It has no page number and is not counted. | unverified |
+| DOOD | Starts with Cast Members. The Summary follows the grid unless unticked. | per manual |
+| DOOD per episode | A grid for each Episode, with starts and finishes counted inside it, then one of the whole block. | unverified |
+| DOOD in Excel | One sheet per category, all days side by side. Totals are formulas that count the codes. *Worked* includes travel and fitting days, *Total* is worked plus held. If a count of the codes would not give our number, as with codes renamed to the same letter, the number is written instead. | by design |
+| Print dialog | Printer, copies, pages and two-sided, sent through the system's own print command on macOS and Linux. Elsewhere, or without a printer, the PDF opens in the viewer. The temporary PDF is removed after sending. | by design |

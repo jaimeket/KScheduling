@@ -199,15 +199,43 @@ flags in the list.
 
 ## 8. Reports (Cmd+7)
 
-Choose a report on the left, set its options, and see the pages as they will print.
+Choose a report on the left, set its options, and see the pages as they will print. **Export PDF**,
+**Export Excel** (not for the Calendar and Breakdown reports) and **Print** are above the pages.
 
-One-line Schedule, One-line Vertical, Shooting Schedule, DOOD Report, DOOD Summary, Daily Category
-Total, Breakdown Report, Calendar Report, Element List, Element Detail, Conflict Report, Red Flag
-Report. **Export PDF**, **Export Excel** (not for the Calendar and Breakdown reports) and
-**Print** (opens the PDF in your viewer). Daily Category Total adds the quantities: *Daily* leaves out what is
-unticked, *Full* counts everything. **Save settings...** and **Load settings...** keep a
-report's look in a `.ksreport` file. On the Board, **Print All** and **Print Selected** open the
-One-line Schedule.
+The reports are One-line Schedule, One-line Vertical, Shooting Schedule, DOOD Report, DOOD Summary, Daily
+Category Total, Breakdown Report, Calendar Report, Element List, Element Detail, Conflict Report and
+Red Flag Report. Daily Category Total adds the quantities: *Daily* leaves out what is unticked,
+*Full* counts everything. On the Board, **Print All** and **Print Selected** open the One-line Schedule.
+
+### Your own reports
+
+- **Save** keeps the options of a report in the schedule. **This Report > Save as New Report...** makes
+  one of your own, for example a Shooting Schedule for the wardrobe department.
+- Drag the reports into the order you like. **This Report** also renames and deletes your own.
+  **Save settings...** and **Load settings...** there carry one to another schedule as a `.ksreport`
+  file, with its layouts.
+
+### What is in it
+
+- **Sub-Boards:** tick several to get one schedule in order of date, with the name of each unit.
+- **Filter...** keeps only the scenes with the elements you choose. Days without any are left out;
+  the totals at the end of a day are still those of the whole day.
+- **Categories:** what the Shooting Schedule, the DOOD and the lists show.
+- **Layout** picks the strips' look, and **Design...** opens the Strip Designer. A change to a layout shows
+  on every Board and report that uses it.
+- The DOOD Report ends with the Summary. For a series, tick the option for a grid per episode; the
+  whole block follows. In Excel its totals are formulas, so they follow if you change a code.
+
+### Header, foot and cover
+
+**Header** picks what is at the top and the foot of each page, and **Edit...** opens the header
+layouts: type any text and add fields such as the title, the dates or the page number. **Cover page**
+puts the production's details on a page of its own, from **Production Info...**.
+
+### Print
+
+**Print** asks for the printer, the copies, the pages (`1-3, 5`, or nothing for all) and
+whether to use both sides. **Open in the PDF Viewer Instead** leaves printing to your viewer.
 
 ## 9. Split screen and Find & Replace
 
@@ -259,4 +287,5 @@ ksched-cli report film.ksched -k dood -o dood.pdf [--from 2027-03-01 --to 2027-0
 `export` makes `breakdown` or `dood`.
 
 Report names: one-line, vertical, shooting, dood, dood-summary, daily-total, breakdown,
-calendar, elements, element-detail, conflicts, red-flags.
+calendar, elements, element-detail, conflicts, red-flags. The name of a report saved in the
+schedule works too: `-k "For wardrobe"`. A DOOD written to `.xlsx` has its totals as formulas.

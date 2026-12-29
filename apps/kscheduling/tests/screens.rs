@@ -191,11 +191,31 @@ fn dialogs(h: &mut Harness<'_, Shell>, tab: &str, shot: &dyn Fn(&mut Harness<'_,
             (&["Edit "], "Elements-details"),
             (&["Edit ", "Days & Dates"], "Elements-days"),
         ],
+        "Reports" => &[
+            (&["Shooting Schedule", "Edit..."], "Reports-header"),
+            (&["Filter..."], "Reports-filter"),
+            (&["Design..."], "Reports-designer"),
+            (&["Print"], "Reports-print"),
+            (
+                &["DOOD Report", "THIS REPORT", "Save as New Report..."],
+                "Reports-name",
+            ),
+        ],
         _ => &[],
     };
     for (clicks, picture) in steps {
         for name in *clicks {
             // `Edit ` is the pencil of the first element, after that of the category.
+            let found = match *name {
+                "Edit " => h.get_all_by_label_contains("Edit ").nth(1),
+                name => h.get_all_by_label(name).next(),
+            };
+            // The left side of the Reports scrolls: what is below its edge has to be brought up first.
+            let found = found.expect(name);
+            if tab == "Reports" {
+                found.scroll_to_me();
+                h.run_steps(20);
+            }
             let found = match *name {
                 "Edit " => h.get_all_by_label_contains("Edit ").nth(1),
                 name => h.get_all_by_label(name).next(),

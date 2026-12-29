@@ -1,6 +1,7 @@
 //! The intermediate document every report builds: sections of rows of cells. The page layout,
 //! the Excel export and the test dump all read it.
 
+use crate::page::LineMode;
 use ksched_layout::ResolvedStrip;
 pub use ksched_layout::draw::Rgb;
 
@@ -68,6 +69,8 @@ pub struct Cell {
     /// Wrap onto several lines (else the text is cut with an ellipsis).
     pub wrap: bool,
     pub image: Option<CellImage>,
+    /// For Excel, instead of the text. `[0]` stands for the row it is on, `[-2]` for two rows above.
+    pub formula: Option<String>,
 }
 
 impl Cell {
@@ -83,7 +86,13 @@ impl Cell {
             fill: None,
             wrap: false,
             image: None,
+            formula: None,
         }
+    }
+
+    pub fn formula(mut self, formula: Option<String>) -> Self {
+        self.formula = formula;
+        self
     }
 
     pub fn with_image(mut self, image: Option<CellImage>) -> Self {
@@ -145,6 +154,10 @@ pub struct Row {
     pub kind: RowKind,
     pub page_break_before: bool,
     pub keep_with_next: bool,
+    /// Rows of the same group share a page if they fit on one.
+    pub group: Option<usize>,
+    /// Its own lines, instead of the report's.
+    pub lines_as: Option<LineMode>,
 }
 
 impl Row {
@@ -201,6 +214,49 @@ impl Row {
         self
     }
 
+    /// Changes the text of a cell of a strip or bar. A longer one gets the room it needs on a page
+    /// `width` points wide, up to two fifths of it, and wraps past that.
+    pub fn rename(&mut self, from: &str, to: &str, width: f32) {
+        if let Some(art) = &mut self.art {
+            let (scale, pad) = (art.scale, art.strip.pad_x);
+            // Cells that reach into the next row have to stay in line with it.
+            let single = art.strip.rows.len() == 1;
+            for row in &mut art.strip.rows {
+                let Some(at) = row.iter().position(|c| c.text == from) else {
+                    continue;
+                };
+                row[at].wrap = true;
+                let total: f32 = row.iter().map(|c| c.weight as f32).sum();
+                let cell = &row[at];
+                let text = crate::fonts::width(to, cell.pt * scale, cell.bold, cell.italic);
+                let needs = ((text + 2.0 * pad * scale + 2.0) / width).min(0.4);
+                let has = cell.weight as f32 / total;
+                if !single || needs <= has || has >= 1.0 {
+                    continue;
+                }
+                for (i, cell) in row.iter_mut().enumerate() {
+                    let share = cell.weight as f32 / total;
+                    let share = match i == at {
+                        true => needs,
+                        false => share * (1.0 - needs) / (1.0 - has),
+                    };
+                    cell.weight = (share * 10_000.0).round().max(1.0) as u32;
+                }
+            }
+        }
+        for cell in self.lines.iter_mut().flatten().filter(|c| c.text == from) {
+            cell.text = to.into();
+        }
+        let art = self
+            .art
+            .iter_mut()
+            .flat_map(|a| &mut a.strip.rows)
+            .flatten();
+        for cell in art.filter(|c| c.text == from) {
+            cell.text = to.into();
+        }
+    }
+
     /// The text of all cells, tab-separated, one line per row line (for tests and dumps).
     pub fn text(&self) -> String {
         self.lines
@@ -234,6 +290,28 @@ pub struct HeaderInfo {
     pub show_page_numbers: bool,
     /// The date printed in the header.
     pub printed: String,
+    /// The header layout the user designed, with its fields filled in but `{page}` and `{pages}`.
+    pub layout: Option<PageTexts>,
+}
+
+/// The lines at the top and foot of a page.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PageTexts {
+    /// Left, centre and right.
+    pub top: [Vec<String>; 3],
+    pub foot: [String; 3],
+}
+
+/// The first page.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cover {
+    pub title: String,
+    pub company: String,
+    pub report: String,
+    /// Lines under the title of the report: Sub-Boards, dates.
+    pub about: Vec<String>,
+    /// `Director`, and the name.
+    pub people: Vec<(String, String)>,
 }
 
 impl Default for HeaderInfo {
@@ -245,6 +323,7 @@ impl Default for HeaderInfo {
             show_date: true,
             show_page_numbers: true,
             printed: String::new(),
+            layout: None,
         }
     }
 }
@@ -254,6 +333,7 @@ pub struct Document {
     pub title: String,
     pub subtitle: String,
     pub header: HeaderInfo,
+    pub cover: Option<Cover>,
     pub sections: Vec<Section>,
 }
 

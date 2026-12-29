@@ -13,7 +13,7 @@ use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
 use ksched_core::{
     BoardId, CategoryId, DoodRule, ElementId, Event, EventKind, Item, Labels, PageCount, Schedule,
-    SubBoardId,
+    Sheet, SubBoardId,
 };
 
 use crate::{is_working_day, shoot_calendar};
@@ -354,7 +354,23 @@ pub fn compute(
     week_start: Weekday,
 ) -> Option<Dood> {
     let only = |c: CategoryId| c == category;
-    compute_with(s, board, sub, &only, week_start, DROP_RULE)
+    compute_with(s, board, sub, &only, &|_| true, week_start, DROP_RULE)
+}
+
+/// The grid of a category for some of the scenes, such as those of an episode. Starts, finishes and
+/// holds are those of these scenes. Whoever is in none of them is left out, whatever their events.
+pub fn compute_scenes(
+    s: &Schedule,
+    board: BoardId,
+    sub: SubBoardId,
+    category: CategoryId,
+    scenes: &dyn Fn(&Sheet) -> bool,
+    week_start: Weekday,
+) -> Option<Dood> {
+    let only = |c: CategoryId| c == category;
+    let mut grid = compute_with(s, board, sub, &only, scenes, week_start, DROP_RULE)?;
+    grid.rows.retain(|r| r.tally.first.is_some());
+    Some(grid)
 }
 
 /// The grid of every element that can be booked, in the order of the categories.
@@ -367,7 +383,7 @@ pub fn compute_all(
     let places: HashMap<CategoryId, usize> = s.all_categories().map(|c| c.id).zip(0..).collect();
     let bookable: BTreeSet<CategoryId> = s.bookable_elements().map(|e| e.category).collect();
     let only = |c: CategoryId| bookable.contains(&c);
-    let mut grid = compute_with(s, board, sub, &only, week_start, DROP_RULE)?;
+    let mut grid = compute_with(s, board, sub, &only, &|_| true, week_start, DROP_RULE)?;
     let place = |r: &DoodRow| s.element(r.element).and_then(|e| places.get(&e.category));
     grid.rows.sort_by_key(place);
     Some(grid)
@@ -385,8 +401,16 @@ pub fn had_more_drops(s: &Schedule) -> bool {
         b.sub_boards.iter().any(|sub| {
             s.all_categories().any(|c| {
                 let only = |id: CategoryId| id == c.id;
-                compute_with(s, b.id, sub.id, &only, Weekday::Sunday, DropRule::Every)
-                    .is_some_and(|grid| grid.rows.iter().any(twice))
+                compute_with(
+                    s,
+                    b.id,
+                    sub.id,
+                    &only,
+                    &|_| true,
+                    Weekday::Sunday,
+                    DropRule::Every,
+                )
+                .is_some_and(|grid| grid.rows.iter().any(twice))
             })
         })
     })
@@ -397,6 +421,7 @@ fn compute_with(
     board: BoardId,
     sub: SubBoardId,
     category: &dyn Fn(CategoryId) -> bool,
+    scenes: &dyn Fn(&Sheet) -> bool,
     week_start: Weekday,
     drop_rule: DropRule,
 ) -> Option<Dood> {
@@ -420,6 +445,7 @@ fn compute_with(
         for strip in &day.strips {
             for e in s
                 .sheet(*strip)
+                .filter(|x| scenes(x))
                 .into_iter()
                 .flat_map(|x| x.all_element_ids())
             {

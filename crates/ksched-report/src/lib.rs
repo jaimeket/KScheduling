@@ -10,9 +10,12 @@ pub mod page;
 pub mod pdf;
 pub mod xlsx;
 
-pub use build::{build as build_report, kind_title};
+pub use build::{
+    HEADER_FIELDS, build as build_report, build_sheet, header_preview, kind_title,
+    new_header_layout,
+};
 pub use defs::{
-    GroupBy, HeaderOptions, PageBreak, QuantityMode, ReportDef, ReportError, ReportFont,
+    GroupBy, HeaderOptions, Look, PageBreak, QuantityMode, ReportDef, ReportError, ReportFont,
     ReportKind, ReportSettings,
 };
 pub use doc::Document;

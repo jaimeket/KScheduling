@@ -2589,9 +2589,11 @@ dependencies = [
  "ksched-i18n",
  "ksched-io",
  "ksched-report",
+ "ksched-screen-board",
  "ksched-ui",
  "lopdf",
  "rfd",
+ "serde_json",
  "tempfile",
 ]
 
@@ -2599,6 +2601,7 @@ dependencies = [
 name = "ksched-testkit"
 version = "1.0.0-rc.1"
 dependencies = [
+ "calamine",
  "jiff",
  "ksched-core",
  "ksched-engine",

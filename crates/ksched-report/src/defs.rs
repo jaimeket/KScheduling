@@ -2,7 +2,9 @@
 //! can be saved with the schedule or shared as a `.ksreport` file.
 
 use jiff::civil::Date;
-use ksched_core::{BoardId, CategoryId, ElementId, Item, RedFlagId, SubBoardId, WeekStart};
+use ksched_core::{
+    BoardId, CategoryId, ElementId, Item, LayoutId, RedFlagId, SavedReport, SubBoardId, WeekStart,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::page::PageStyle;
@@ -38,6 +40,12 @@ impl ReportKind {
         ReportKind::Conflict,
         ReportKind::RedFlag,
     ];
+
+    /// Reports made of the strips of the Board.
+    pub fn shows_strips(self) -> bool {
+        use ReportKind::{OneLine, OneLineVertical, ShootingSchedule};
+        matches!(self, OneLine | OneLineVertical | ShootingSchedule)
+    }
 
     /// Reports that make sense as an Excel sheet.
     pub fn exports_excel(self) -> bool {
@@ -135,6 +143,61 @@ pub struct ReportDef {
     /// The first day of the week in the Calendar Report and the Day-Out-of-Days.
     #[serde(default)]
     pub week_start: WeekStart,
+    /// The strip layout of the reports with strips. `None`: the Board's.
+    #[serde(default)]
+    pub layout: Option<LayoutId>,
+    /// Reports with strips: only the scenes with one of these. Empty: every scene.
+    #[serde(default)]
+    pub elements: Vec<ElementId>,
+    #[serde(default)]
+    pub look: Look,
+}
+
+/// Settings added in M15. Their defaults are what older files mean.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    /// The title the user gave the report. Empty: the name of its kind.
+    pub title: String,
+    /// A header layout of the schedule, by name. Empty or unknown: the usual header.
+    pub header_layout: String,
+    /// A first page with the production and the names in Production Info.
+    pub cover: bool,
+    /// Strips in their colours, or white.
+    pub strip_colors: bool,
+    /// Leaves out the days without a strip.
+    pub skip_empty_days: bool,
+    /// Shooting Schedule: a line for each category, instead of columns.
+    pub one_column: bool,
+    /// Shooting Schedule: lines around the categories.
+    pub category_frame: bool,
+    /// DOOD Report: the DOOD Summary after the grids.
+    pub summary: bool,
+    /// DOOD Report: also a grid for each episode.
+    pub per_episode: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            title: String::new(),
+            header_layout: String::new(),
+            cover: false,
+            strip_colors: true,
+            skip_empty_days: false,
+            one_column: false,
+            category_frame: true,
+            summary: true,
+            per_episode: false,
+        }
+    }
+}
+
+impl std::ops::Deref for ReportDef {
+    type Target = Look;
+    fn deref(&self) -> &Look {
+        &self.look
+    }
 }
 
 impl ReportDef {
@@ -158,8 +221,49 @@ impl ReportDef {
             show_shoot_days: true,
             header: HeaderOptions::default(),
             week_start: WeekStart::Sunday,
+            layout: None,
+            elements: Vec::new(),
+            look: Look::default(),
         }
     }
+
+    /// The report as it is kept in the schedule under `name`.
+    pub fn save_as(&self, name: &str) -> SavedReport {
+        let kept = Kept {
+            settings: ReportSettings::of(self),
+            categories: self.categories.clone(),
+            layout: self.layout,
+            elements: self.elements.clone(),
+        };
+        SavedReport {
+            name: name.into(),
+            settings: serde_json::to_value(kept).unwrap_or_default(),
+        }
+    }
+
+    /// A report kept in the schedule. `None` if its settings cannot be read.
+    pub fn from_saved(saved: &SavedReport) -> Option<Self> {
+        let kept: Kept = serde_json::from_value(saved.settings.clone()).ok()?;
+        let mut def = ReportDef::new(kept.settings.kind);
+        kept.settings.apply(&mut def);
+        def.categories = kept.categories;
+        def.layout = kept.layout;
+        def.elements = kept.elements;
+        Some(def)
+    }
+}
+
+/// What a report in the schedule holds: the settings of a file, and IDs, which mean something here.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    #[serde(flatten)]
+    settings: ReportSettings,
+    #[serde(default)]
+    categories: Vec<CategoryId>,
+    #[serde(default)]
+    layout: Option<LayoutId>,
+    #[serde(default)]
+    elements: Vec<ElementId>,
 }
 
 /// The settings of a report that mean the same in any schedule (no Board, Sub-Board, element or
@@ -178,6 +282,8 @@ pub struct ReportSettings {
     pub show_shoot_days: bool,
     pub header: HeaderOptions,
     pub week_start: WeekStart,
+    #[serde(default)]
+    pub look: Look,
 }
 
 impl ReportSettings {
@@ -195,6 +301,7 @@ impl ReportSettings {
             show_shoot_days: def.show_shoot_days,
             header: def.header,
             week_start: def.week_start,
+            look: def.look.clone(),
         }
     }
 
@@ -212,6 +319,7 @@ impl ReportSettings {
         def.show_shoot_days = self.show_shoot_days;
         def.header = self.header;
         def.week_start = self.week_start;
+        def.look = self.look.clone();
     }
 }
 

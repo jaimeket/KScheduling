@@ -3,21 +3,34 @@
 //!
 //! The preview draws the same pages the PDF is made from.
 
+mod filter;
+mod headers;
+mod options;
+mod print;
+mod saved;
+
 use std::path::{Path, PathBuf};
 
 use egui::{Align2, Color32, Frame, Rect, RichText, Sense, Stroke, vec2};
 use jiff::civil::Date;
 use ksched_core::command::Command;
 use ksched_core::{
-    BoardId, CategoryId, History, Item, ProductionInfo, RedFlagId, Schedule, SubBoardId, WeekStart,
+    BoardCommand, BoardId, CategoryId, History, Item, ProductionInfo, RedFlagId, Schedule,
+    SubBoardId, WeekStart,
 };
 use ksched_i18n::{t, tr};
-use ksched_report::page::{LineMode, Page, Paper};
+use ksched_report::page::Page;
 use ksched_report::{
-    Document, GroupBy, PageBreak, QuantityMode, ReportDef, ReportError, ReportFont, ReportKind,
-    ReportSettings, build_report, kind_title, paginate, pdf, xlsx,
+    Document, ReportDef, ReportError, ReportKind, ReportSettings, build_report, build_sheet,
+    paginate, pdf, xlsx,
 };
-use ksched_ui::{ImageCache, Tokens};
+use ksched_screen_board::designer::{self, DesignerState};
+use ksched_ui::{ImageCache, Tokens, widgets};
+
+use filter::FilterDialog;
+use headers::HeaderDialog;
+use print::{Answer, PrintDialog};
+pub use saved::Which;
 
 type Built = Result<(Document, Vec<Page>), ReportError>;
 
@@ -31,8 +44,23 @@ struct ProductionDialog {
     info: ProductionInfo,
 }
 
+/// Asks for the name of a report.
+struct NameDialog {
+    /// The report being renamed. `None`: a new one.
+    renames: Option<String>,
+    name: String,
+}
+
 pub struct ReportsScreen {
+    which: Which,
     def: ReportDef,
+    /// Changes to other reports that were not saved, kept while the schedule is open.
+    drafts: Vec<(Which, ReportDef)>,
+    naming: Option<NameDialog>,
+    headers: Option<HeaderDialog>,
+    filter: Option<FilterDialog>,
+    designer: Option<DesignerState>,
+    printing: Option<PrintDialog>,
     chosen_subs: Vec<SubBoardId>,
     selection: Option<(BoardId, SubBoardId)>,
     from_text: String,
@@ -50,7 +78,14 @@ pub struct ReportsScreen {
 impl Default for ReportsScreen {
     fn default() -> Self {
         ReportsScreen {
+            which: Which::BuiltIn(ReportKind::OneLine),
             def: ReportDef::new(ReportKind::OneLine),
+            drafts: Vec::new(),
+            naming: None,
+            headers: None,
+            filter: None,
+            designer: None,
+            printing: None,
             chosen_subs: Vec::new(),
             selection: None,
             from_text: String::new(),
@@ -113,8 +148,63 @@ impl ReportsScreen {
         &self.def
     }
 
+    /// Shows another report of the list, with the changes made to it before.
+    fn select(&mut self, s: &Schedule, which: Which) {
+        if which == self.which {
+            return;
+        }
+        self.leave();
+        let draft = self.drafts.iter().position(|(w, _)| *w == which);
+        self.def = match draft {
+            Some(at) => self.drafts.remove(at).1,
+            None => self.fresh(s, &which),
+        };
+        self.which = which;
+        self.arrive();
+    }
+
+    /// Puts the current report aside. What the Board or the Red Flags tab chose does not stay.
+    fn leave(&mut self) {
+        let mut def = self.def.clone();
+        def.only_items = None;
+        def.only_flags = None;
+        self.drafts.retain(|(w, _)| *w != self.which);
+        self.drafts.push((self.which.clone(), def));
+    }
+
+    fn arrive(&mut self) {
+        self.from_text = self.def.from.map(|d| d.to_string()).unwrap_or_default();
+        self.to_text = self.def.to.map(|d| d.to_string()).unwrap_or_default();
+        self.date_error = false;
+        self.page = 0;
+    }
+
+    /// A report as it was saved, or the usual one on the paper and for the dates in use.
+    fn fresh(&self, s: &Schedule, which: &Which) -> ReportDef {
+        if let Some(def) = saved::stored(s, which) {
+            return def;
+        }
+        let kind = match which {
+            Which::BuiltIn(kind) => *kind,
+            Which::Own(_) => ReportKind::OneLine,
+        };
+        let mut def = saved::usual(s, kind);
+        def.page.paper = self.def.page.paper;
+        (def.from, def.to) = (self.def.from, self.def.to);
+        def
+    }
+
+    /// Whether the settings differ from those saved.
+    fn changed(&self, s: &Schedule) -> bool {
+        let saved = saved::stored(s, &self.which);
+        let saved = saved.unwrap_or_else(|| saved::usual(s, self.def.kind));
+        saved.save_as("") != self.def.save_as("")
+    }
+
     /// Switches to the One-line Schedule for the Board's "Print All" and "Print Selected".
     pub fn open_one_line(&mut self, current: (BoardId, SubBoardId), only: Option<Vec<Item>>) {
+        self.leave();
+        self.which = Which::BuiltIn(ReportKind::OneLine);
         self.def = ReportDef::new(ReportKind::OneLine);
         self.def.only_items = only;
         self.chosen_subs.clear();
@@ -127,6 +217,7 @@ impl ReportsScreen {
     /// Shows the Red Flag Report with only these flags.
     pub fn open_red_flags(&mut self, current: (BoardId, SubBoardId), only: Vec<RedFlagId>) {
         self.open_one_line(current, None);
+        self.which = Which::BuiltIn(ReportKind::RedFlag);
         self.def = ReportDef::new(ReportKind::RedFlag);
         self.def.only_flags = Some(only);
     }
@@ -191,33 +282,114 @@ impl ReportsScreen {
     }
 
     pub fn export_excel_to(&mut self, history: &History, path: &Path) -> Result<(), String> {
-        let doc = match self.built(history) {
-            Ok((doc, _)) => doc.clone(),
-            Err(e) => return Err(e.message()),
-        };
+        let def = self.effective(history.schedule());
+        let doc = build_sheet(history.schedule(), &def, self.today()).map_err(|e| e.message())?;
         let bytes = xlsx::write(&doc).map_err(|e| e.to_string())?;
         std::fs::write(path, bytes).map_err(|e| e.to_string())
     }
 
-    /// Writes this report's settings (no Board or element IDs) to a `.ksreport` file.
+    /// Writes this report to a `.ksreport` file, with the strip layout and the header layout it uses.
     pub fn save_settings_to(&self, s: &Schedule, path: &Path) -> Result<(), String> {
-        let settings = ReportSettings::of(&self.def);
+        let mut settings = ReportSettings::of(&self.def);
+        if settings.look.title.is_empty()
+            && let Which::Own(name) = &self.which
+        {
+            settings.look.title = name.clone();
+        }
         let bytes = ksched_io::portable::export_report_settings(s, &settings, &self.def.categories)
             .map_err(|e| e.to_string())?;
-        std::fs::write(path, bytes).map_err(|e| e.to_string())
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        if let Some(layout) = self
+            .strip_layout(s)
+            .filter(|_| self.def.kind.shows_strips())
+        {
+            let bytes = ksched_io::portable::export_layout(s, layout).map_err(|e| e.to_string())?;
+            file["strip_layout"] = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        }
+        let mut headers = s.header_layouts().iter();
+        if let Some(header) = headers.find(|l| l.name == self.def.look.header_layout) {
+            file["header_layout"] = serde_json::to_value(header).map_err(|e| e.to_string())?;
+        }
+        let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+        std::fs::write(path, text + "\n").map_err(|e| e.to_string())
     }
 
-    /// Loads settings from a `.ksreport` file. Returns the names of categories this schedule lacks.
-    pub fn load_settings_from(&mut self, s: &Schedule, path: &Path) -> Result<Vec<String>, String> {
+    /// The layout of the strips of this report.
+    fn strip_layout<'a>(&self, s: &'a Schedule) -> Option<&'a ksched_core::design::StripLayout> {
+        let of_board = || s.layout(s.board(self.selection?.0)?.layout);
+        self.def.layout.and_then(|l| s.layout(l)).or_else(of_board)
+    }
+
+    /// Adds the report of a `.ksreport` file to the list, with its layouts if this schedule does not
+    /// have them, and shows it. Returns the names of categories this schedule lacks.
+    pub fn load_settings_from(
+        &mut self,
+        history: &mut History,
+        path: &Path,
+    ) -> Result<Vec<String>, String> {
+        use ksched_io::portable::{import_layout, import_report_settings};
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let imported = ksched_io::portable::import_report_settings::<ReportSettings>(s, &bytes)
-            .map_err(|e| e.to_string())?;
-        imported.settings.apply(&mut self.def);
-        self.def.categories = imported.categories;
-        self.from_text = self.def.from.map(|d| d.to_string()).unwrap_or_default();
-        self.to_text = self.def.to.map(|d| d.to_string()).unwrap_or_default();
-        self.page = 0;
-        Ok(imported.missing)
+        let s = history.schedule();
+        let imported =
+            import_report_settings::<ReportSettings>(s, &bytes).map_err(|e| e.to_string())?;
+        let file: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let mut missing = imported.missing;
+        let mut def = ReportDef::new(imported.settings.kind);
+        imported.settings.apply(&mut def);
+        def.categories = imported.categories;
+
+        let mut commands = Vec::new();
+        if let Some(layout) = file.get("strip_layout") {
+            let bytes = serde_json::to_vec(layout).map_err(|e| e.to_string())?;
+            let id = history.schedule_mut_for_ids().new_layout_id();
+            let s = history.schedule();
+            let found = import_layout(s, &bytes, id).map_err(|e| e.to_string())?;
+            missing.extend(found.missing);
+            missing.sort();
+            missing.dedup();
+            let same = |l: &&ksched_core::design::StripLayout| {
+                let own = ksched_core::design::StripLayout {
+                    id: l.id,
+                    ..found.layout.clone()
+                };
+                **l == own
+            };
+            // One it has already is used, not added again.
+            def.layout = match s.layouts().iter().find(same) {
+                Some(l) => Some(l.id),
+                None => {
+                    commands.push(Command::Board(BoardCommand::InsertLayout {
+                        index: s.layouts().len(),
+                        layout: found.layout,
+                    }));
+                    Some(id)
+                }
+            };
+        }
+        let s = history.schedule();
+        if let Some(header) = file.get("header_layout") {
+            let header: ksched_core::HeaderLayout =
+                serde_json::from_value(header.clone()).map_err(|e| e.to_string())?;
+            let mut all = s.header_layouts().to_vec();
+            if !all.iter().any(|l| l.name == header.name) {
+                all.push(header);
+                commands.push(Command::Board(BoardCommand::SetHeaderLayouts(all)));
+            }
+        }
+        let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+        let wanted = match def.look.title.trim() {
+            "" => stem.unwrap_or_default(),
+            title => title.to_string(),
+        };
+        let name = saved::free_name(s, &wanted);
+        let mut all: Vec<_> = saved::list(s).into_iter().map(|(_, r)| r).collect();
+        all.push(def.save_as(&name));
+        commands.push(Command::Board(BoardCommand::SetSavedReports(all)));
+        let done = history.execute(Command::Compound(commands));
+        done.map_err(|e| e.to_string())?;
+        self.select(history.schedule(), Which::Own(name));
+        Ok(missing)
     }
 
     fn do_save_settings(&mut self, s: &Schedule) {
@@ -228,7 +400,7 @@ impl ReportsScreen {
             )
             .set_file_name(format!(
                 "{}.{}",
-                kind_title(self.def.kind),
+                self.which.title().replace(['/', '\\', ':'], "-"),
                 ksched_io::portable::REPORT_EXT
             ))
             .save_file();
@@ -240,7 +412,7 @@ impl ReportsScreen {
         }
     }
 
-    fn do_load_settings(&mut self, s: &Schedule) {
+    fn do_load_settings(&mut self, history: &mut History) {
         let picked = rfd::FileDialog::new()
             .add_filter(
                 t!("files_ui.settings_filter"),
@@ -248,7 +420,7 @@ impl ReportsScreen {
             )
             .pick_file();
         if let Some(path) = picked {
-            self.status = match self.load_settings_from(s, &path) {
+            self.status = match self.load_settings_from(history, &path) {
                 Ok(missing) if missing.is_empty() => {
                     t!("files_ui.settings_loaded", name = file_name(&path))
                 }
@@ -265,7 +437,7 @@ impl ReportsScreen {
         } else {
             name
         };
-        format!("{name} - {}", kind_title(self.def.kind)).replace(['/', '\\', ':'], "-")
+        format!("{name} - {}", self.which.title()).replace(['/', '\\', ':'], "-")
     }
 
     fn do_export_pdf(&mut self, history: &History) {
@@ -294,14 +466,15 @@ impl ReportsScreen {
         }
     }
 
+    /// Asks how to print the report.
     pub fn print(&mut self, history: &History) {
         if self.built(history).is_ok() {
-            self.do_print(history);
+            self.printing = Some(PrintDialog::new());
         }
     }
 
-    /// Writes the PDF to a temporary file and opens it in the system viewer, which prints.
-    fn do_print(&mut self, history: &History) {
+    /// Writes the PDF to a temporary file and opens it in the system viewer.
+    fn open_in_viewer(&mut self, history: &History) {
         let path: PathBuf = std::env::temp_dir().join(format!("{}.pdf", self.file_stem(history)));
         self.status = match self
             .export_pdf_to(history, &path)
@@ -312,14 +485,49 @@ impl ReportsScreen {
         };
     }
 
+    fn print_dialog(&mut self, ctx: &egui::Context, tokens: &Tokens, history: &History) {
+        let Some(mut dialog) = self.printing.take() else {
+            return;
+        };
+        let Ok((_, pages)) = self.built(history) else {
+            return;
+        };
+        let pages = pages.clone();
+        let (paper, title) = (self.def.page.paper, self.file_stem(history));
+        match dialog.show(ctx, tokens, pages.len(), paper, &title) {
+            None => self.printing = Some(dialog),
+            Some(Answer::Cancel) => {}
+            Some(Answer::Viewer) => self.open_in_viewer(history),
+            Some(Answer::Print(job, chosen)) => {
+                let chosen: Vec<Page> = chosen.iter().map(|i| pages[*i].clone()).collect();
+                let path = std::env::temp_dir().join(format!("{title}.pdf"));
+                let sent = pdf::write(&chosen)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string()))
+                    .and_then(|()| print::send(&job, &path));
+                // The print queue has its own copy.
+                let _ = std::fs::remove_file(&path);
+                self.status = match sent {
+                    Ok(()) => t!("print.sent", printer = job.printer),
+                    Err(e) => t!("file_actions.error", message = e),
+                };
+            }
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui, tokens: &Tokens, history: &mut History) {
+        // The report was deleted or renamed by an undo.
+        let gone = |(w, _): &(Which, _)| *w == self.which;
+        if !saved::list(history.schedule()).iter().any(gone) {
+            self.which = Which::BuiltIn(self.def.kind);
+        }
         egui::Panel::left("reports-options")
             .default_size(300.0)
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(10.0))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("report-options")
-                    .show(ui, |ui| self.options(ui, tokens, history.schedule()));
+                    .show(ui, |ui| self.options(ui, tokens, history));
             });
         egui::Panel::top("reports-bar")
             .frame(
@@ -334,6 +542,130 @@ impl ReportsScreen {
                 self.preview(ui, tokens, history);
             });
         self.production_dialog(ui.ctx(), history);
+        self.name_dialog(ui.ctx(), tokens, history);
+        self.header_dialog(ui.ctx(), tokens, history);
+        self.filter_dialog(ui.ctx(), tokens, history.schedule());
+        self.strip_designer(ui.ctx(), tokens, history);
+        self.print_dialog(ui.ctx(), tokens, history);
+    }
+
+    fn name_dialog(&mut self, ctx: &egui::Context, tokens: &Tokens, history: &mut History) {
+        let Some(mut dialog) = self.naming.take() else {
+            return;
+        };
+        let s = history.schedule();
+        let taken = saved::name_taken(s, &dialog.name, dialog.renames.as_deref());
+        let title = match &dialog.renames {
+            Some(_) => t!("reports_screen.rename"),
+            None => t!("reports_screen.save_as"),
+        };
+        let mut answer = None;
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_width(320.0);
+                let label = ui.label(t!("reports_screen.report_name"));
+                let edit = egui::TextEdit::singleline(&mut dialog.name);
+                let edit = ui.add(edit.desired_width(f32::INFINITY));
+                edit.labelled_by(label.id);
+                if taken {
+                    ui.colored_label(tokens.danger, t!("reports_screen.name_taken"));
+                }
+                let ready = !taken && !dialog.name.trim().is_empty();
+                answer = widgets::dialog_buttons(ui, ready, &t!("common.save"));
+            });
+        let name = dialog.name.trim().to_string();
+        let new = Which::Own(name.clone());
+        let done = match (answer, &dialog.renames) {
+            (None, _) => {
+                self.naming = Some(dialog);
+                return;
+            }
+            (Some(false), _) => return,
+            (Some(true), Some(old)) => saved::rename(history, old, &name),
+            (Some(true), None) => {
+                let done = saved::save(history, &new, &self.def, Some(&self.which));
+                // The one it was made from goes back to how it was saved.
+                self.drafts.retain(|(w, _)| *w != self.which);
+                done
+            }
+        };
+        match done {
+            Ok(()) => {
+                self.which = new;
+                self.status = t!("reports_screen.saved", name = name);
+            }
+            Err(e) => self.status = t!("file_actions.error", message = e),
+        }
+    }
+
+    fn header_dialog(&mut self, ctx: &egui::Context, tokens: &Tokens, history: &mut History) {
+        let Some(mut dialog) = self.headers.take() else {
+            return;
+        };
+        let s = history.schedule();
+        let def = self.effective(s);
+        match dialog.show(ctx, tokens, s, &def, self.today()) {
+            None => self.headers = Some(dialog),
+            Some(false) => {}
+            Some(true) => {
+                let renamed = dialog.renamed();
+                let rename = |def: &mut ReportDef| {
+                    let now = &mut def.look.header_layout;
+                    if let Some((_, new)) = renamed.iter().find(|(old, _)| old == now) {
+                        *now = new.clone();
+                    }
+                };
+                let mut commands: Vec<Command> = dialog.command(history).into_iter().collect();
+                // The reports that use a layout go on using it under its new name.
+                let mut reports = s.saved_reports().to_vec();
+                for report in &mut reports {
+                    if let Some(mut def) = ReportDef::from_saved(report) {
+                        rename(&mut def);
+                        *report = def.save_as(&report.name);
+                    }
+                }
+                if !renamed.is_empty() && reports != s.saved_reports() {
+                    commands.push(Command::Board(BoardCommand::SetSavedReports(reports)));
+                }
+                for (_, def) in &mut self.drafts {
+                    rename(def);
+                }
+                self.def.look.header_layout = dialog.chosen();
+                if !commands.is_empty()
+                    && let Err(e) = history.execute(Command::Compound(commands))
+                {
+                    self.status = t!("file_actions.error", message = e);
+                }
+            }
+        }
+    }
+
+    fn filter_dialog(&mut self, ctx: &egui::Context, tokens: &Tokens, s: &Schedule) {
+        if let Some(mut dialog) = self.filter.take() {
+            match dialog.show(ctx, tokens, s) {
+                None => self.filter = Some(dialog),
+                Some(true) => self.def.elements = dialog.chosen(),
+                Some(false) => {}
+            }
+        }
+    }
+
+    /// The Board's designer, for the layout of this report. Both draw their strips from one library.
+    fn strip_designer(&mut self, ctx: &egui::Context, tokens: &Tokens, history: &mut History) {
+        if let Some(mut state) = self.designer.take() {
+            let open = designer::show(&mut state, ctx, tokens, history);
+            let shown = self.strip_layout(history.schedule()).map(|l| l.id);
+            // Another layout chosen there is the one the report is for.
+            if shown != Some(state.layout()) {
+                self.def.layout = Some(state.layout());
+            }
+            if open {
+                self.designer = Some(state);
+            }
+        }
     }
 
     fn bar(&mut self, ui: &mut egui::Ui, tokens: &Tokens, history: &mut History) {
@@ -360,7 +692,7 @@ impl ReportsScreen {
                 .add_enabled(ready, egui::Button::new(t!("reports_screen.print")))
                 .clicked()
             {
-                self.do_print(history);
+                self.print(history);
             }
             ui.separator();
             if ksched_ui::widgets::icon_button_enabled(
@@ -393,270 +725,6 @@ impl ReportsScreen {
                 ui.label(RichText::new(&self.status).color(tokens.text_dim));
             }
         });
-    }
-
-    fn options(&mut self, ui: &mut egui::Ui, tokens: &Tokens, s: &Schedule) {
-        ksched_ui::widgets::caption(ui, tokens, &t!("reports_screen.choose"));
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for kind in ReportKind::ALL {
-                let selected = self.def.kind == kind;
-                if ksched_ui::widgets::list_row(ui, tokens, selected, &kind_title(kind)).clicked()
-                    && self.def.kind != kind
-                {
-                    let keep = self.def.clone();
-                    self.def = ReportDef {
-                        kind,
-                        only_flags: None,
-                        ..keep
-                    };
-                    self.page = 0;
-                }
-            }
-        });
-        ui.separator();
-        let kind = self.def.kind;
-        let uses_categories = !matches!(kind, ReportKind::OneLine | ReportKind::Calendar);
-        let has_dates = !matches!(kind, ReportKind::ElementList);
-
-        // Sub-Boards (One-line Schedule prints several in one document).
-        if let Some((board_id, current)) = self.selection
-            && let Some(board) = s.board(board_id)
-        {
-            ui.label(
-                RichText::new(format!("{}: {}", t!("reports_screen.board"), board.name))
-                    .color(tokens.text_dim),
-            );
-            if kind == ReportKind::OneLine {
-                ui.label(t!("reports_screen.sub_boards"));
-                for sub in board.sub_boards.iter().filter(|x| !x.boneyard) {
-                    let mut on = if self.chosen_subs.is_empty() {
-                        sub.id == current
-                    } else {
-                        self.chosen_subs.contains(&sub.id)
-                    };
-                    if ui.checkbox(&mut on, &sub.name).changed() {
-                        if self.chosen_subs.is_empty() {
-                            self.chosen_subs.push(current);
-                        }
-                        if on {
-                            self.chosen_subs.push(sub.id);
-                        } else {
-                            self.chosen_subs.retain(|x| *x != sub.id);
-                        }
-                        self.chosen_subs.dedup();
-                    }
-                }
-            }
-        }
-        if has_dates {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(t!("reports_screen.from"));
-                let a = ui.add(
-                    egui::TextEdit::singleline(&mut self.from_text)
-                        .desired_width(86.0)
-                        .hint_text(t!("reports_screen.dates_hint")),
-                );
-                ui.label(t!("reports_screen.to"));
-                let b = ui.add(
-                    egui::TextEdit::singleline(&mut self.to_text)
-                        .desired_width(86.0)
-                        .hint_text(t!("reports_screen.dates_hint")),
-                );
-                if a.lost_focus() || b.lost_focus() {
-                    let parse = |text: &str| -> Result<Option<Date>, ()> {
-                        if text.trim().is_empty() {
-                            Ok(None)
-                        } else {
-                            text.trim().parse::<Date>().map(Some).map_err(|_| ())
-                        }
-                    };
-                    match (parse(&self.from_text), parse(&self.to_text)) {
-                        (Ok(f), Ok(t)) => {
-                            self.def.from = f;
-                            self.def.to = t;
-                            self.date_error = false;
-                        }
-                        _ => self.date_error = true,
-                    }
-                }
-            });
-            if self.date_error {
-                ui.colored_label(tokens.danger, t!("reports_screen.invalid_date"));
-            }
-        }
-        if uses_categories {
-            ui.add_space(4.0);
-            ui.label(t!("reports_screen.categories"));
-            let all = self.def.categories.is_empty();
-            if ui
-                .selectable_label(all, t!("reports_screen.all_categories"))
-                .clicked()
-            {
-                self.def.categories.clear();
-            }
-            egui::CollapsingHeader::new(t!("reports_screen.categories"))
-                .id_salt("report-cats")
-                .show(ui, |ui| {
-                    for c in s.all_categories() {
-                        let mut on = self.def.categories.contains(&c.id);
-                        if ui.checkbox(&mut on, category_name(c)).changed() {
-                            toggle(&mut self.def.categories, c.id, on);
-                        }
-                    }
-                });
-        }
-        if matches!(kind, ReportKind::ElementDetail | ReportKind::ElementList) {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(t!("reports_screen.element"));
-                let current = self
-                    .def
-                    .element
-                    .and_then(|e| s.element(e))
-                    .map_or_else(|| t!("reports_screen.all_elements"), |e| e.name.clone());
-                egui::ComboBox::from_id_salt("report-element")
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut self.def.element,
-                            None,
-                            t!("reports_screen.all_elements"),
-                        );
-                        let chosen = &self.def.categories;
-                        let listed = |e: &&ksched_core::Element| {
-                            if chosen.is_empty() {
-                                s.header_of(e.id).is_none()
-                            } else {
-                                chosen.contains(&e.category)
-                            }
-                        };
-                        for e in s.elements().filter(listed).take(500) {
-                            ui.selectable_value(&mut self.def.element, Some(e.id), &e.name);
-                        }
-                    });
-            });
-        }
-        if kind == ReportKind::Breakdown {
-            ui.horizontal(|ui| {
-                ui.label(t!("reports_screen.group_by"));
-                ui.selectable_value(
-                    &mut self.def.group_by,
-                    GroupBy::Strip,
-                    t!("reports_screen.group_strip"),
-                );
-                ui.selectable_value(
-                    &mut self.def.group_by,
-                    GroupBy::Day,
-                    t!("reports_screen.group_day"),
-                );
-            });
-        }
-        if kind == ReportKind::DailyCategoryTotal {
-            ui.horizontal(|ui| {
-                ui.label(t!("reports_screen.quantity"));
-                ui.selectable_value(
-                    &mut self.def.quantity,
-                    QuantityMode::Daily,
-                    t!("reports_screen.quantity_daily"),
-                );
-                ui.selectable_value(
-                    &mut self.def.quantity,
-                    QuantityMode::Full,
-                    t!("reports_screen.quantity_full"),
-                );
-            });
-        }
-        if matches!(
-            kind,
-            ReportKind::OneLine | ReportKind::ShootingSchedule | ReportKind::ElementDetail
-        ) {
-            ui.horizontal(|ui| {
-                ui.label(t!("reports_screen.page_break"));
-                ui.selectable_value(
-                    &mut self.def.page_break,
-                    PageBreak::Continuous,
-                    t!("reports_screen.break_continuous"),
-                );
-                ui.selectable_value(
-                    &mut self.def.page_break,
-                    PageBreak::PerDay,
-                    t!("reports_screen.break_per_day"),
-                );
-            });
-        }
-        if matches!(kind, ReportKind::OneLine | ReportKind::ShootingSchedule) {
-            ui.checkbox(&mut self.def.show_banners, t!("board.banners"));
-            ui.checkbox(&mut self.def.show_shoot_days, t!("board_screen.shoot_days"));
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(t!("reports_screen.font_size"));
-            ui.selectable_value(
-                &mut self.def.font,
-                ReportFont::Small,
-                t!("reports_screen.font_small"),
-            );
-            ui.selectable_value(
-                &mut self.def.font,
-                ReportFont::Default,
-                t!("reports_screen.font_default"),
-            );
-            ui.selectable_value(
-                &mut self.def.font,
-                ReportFont::Large,
-                t!("reports_screen.font_large"),
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label(t!("reports_screen.lines"));
-            ui.selectable_value(
-                &mut self.def.page.lines,
-                LineMode::None,
-                t!("reports_screen.lines_none"),
-            );
-            ui.selectable_value(
-                &mut self.def.page.lines,
-                LineMode::Rows,
-                t!("reports_screen.lines_rows"),
-            );
-            ui.selectable_value(
-                &mut self.def.page.lines,
-                LineMode::Grid,
-                t!("reports_screen.lines_grid"),
-            );
-        });
-        ui.checkbox(&mut self.def.page.dotted, t!("reports_screen.dotted"));
-        ui.horizontal(|ui| {
-            ui.label(t!("reports_screen.paper"));
-            ui.selectable_value(&mut self.def.page.paper, Paper::Letter, "Letter");
-            ui.selectable_value(&mut self.def.page.paper, Paper::A4, "A4");
-        });
-        ui.separator();
-        ui.label(t!("reports_screen.header"));
-        ui.checkbox(
-            &mut self.def.header.production,
-            t!("reports_screen.show_production"),
-        );
-        ui.checkbox(&mut self.def.header.date, t!("reports_screen.show_date"));
-        ui.checkbox(
-            &mut self.def.header.page_numbers,
-            t!("reports_screen.show_page_numbers"),
-        );
-        ui.horizontal(|ui| {
-            if ui.button(t!("files_ui.save_settings")).clicked() {
-                self.do_save_settings(s);
-            }
-            if ui.button(t!("files_ui.load_settings")).clicked() {
-                self.do_load_settings(s);
-            }
-        });
-        if ui.button(t!("reports_screen.production_info")).clicked() {
-            self.dialog = Some(ProductionDialog {
-                info: s.production().clone(),
-            });
-        }
     }
 
     fn preview(&mut self, ui: &mut egui::Ui, tokens: &Tokens, history: &History) {
@@ -787,6 +855,8 @@ mod tests {
     use egui_kittest::kittest::Queryable;
     use jiff::civil::date;
     use ksched_core::{DayBreak, Sheet, SubBoardSettings, ops};
+    use ksched_report::ReportFont;
+    use ksched_report::page::Paper;
 
     type State = (ReportsScreen, History, bool);
 
@@ -993,7 +1063,7 @@ mod tests {
             );
         }
         // Another schedule, another screen: the settings come back and the Board stays its own.
-        let other = production();
+        let mut other = production();
         let mut screen = ReportsScreen::default();
         screen.set_current(
             other
@@ -1002,7 +1072,7 @@ mod tests {
                 .first()
                 .map(|b| (b.id, b.sub_boards[0].id)),
         );
-        let missing = screen.load_settings_from(other.schedule(), &path).unwrap();
+        let missing = screen.load_settings_from(&mut other, &path).unwrap();
         assert!(missing.is_empty());
         assert_eq!(
             (screen.kind(), screen.def.font, screen.def.page.paper),
@@ -1013,7 +1083,7 @@ mod tests {
         assert_eq!(screen.def.categories.len(), 1);
         assert!(
             screen
-                .load_settings_from(other.schedule(), &dir.path().join("missing.ksreport"))
+                .load_settings_from(&mut other, &dir.path().join("missing.ksreport"))
                 .is_err()
         );
     }
@@ -1039,5 +1109,151 @@ mod tests {
         assert_eq!(h.state().0.kind(), ReportKind::OneLine);
         let (screen, history, _) = h.state_mut();
         assert_eq!(screen.built(history).as_ref().unwrap().0.row_count(), 1);
+    }
+
+    fn name(h: &mut Harness<'static, State>, text: &str) {
+        h.state_mut().0.naming.as_mut().unwrap().name = text.into();
+        h.run_steps(2);
+        h.get_by_label("Save").click();
+        h.run_steps(3);
+    }
+
+    #[test]
+    fn a_report_of_ones_own_is_saved_renamed_and_deleted() {
+        let mut h = harness(production());
+        h.get_by_label("Shooting Schedule").click();
+        h.run_steps(3);
+        h.state_mut().0.def.look.cover = true;
+        h.run_steps(2);
+        h.get_by_label("THIS REPORT").click();
+        h.run_steps(3);
+        h.get_by_label("Save as New Report...").click();
+        h.run_steps(3);
+        name(&mut h, "For wardrobe");
+        assert_eq!(h.state().0.which, Which::Own("For wardrobe".into()));
+        assert_eq!(h.state().1.schedule().saved_reports().len(), 13);
+
+        // The one it came from is as before, and changes that were not saved stay with their report.
+        h.state_mut().0.def.font = ReportFont::Large;
+        h.get_by_label("Shooting Schedule").click();
+        h.run_steps(3);
+        assert!(!h.state().0.def.look.cover);
+        h.get_by_label("For wardrobe").click();
+        h.run_steps(3);
+        assert!(h.state().0.def.look.cover && h.state().0.def.font == ReportFont::Large);
+        h.get_by_label("SAVE").click();
+        h.run_steps(3);
+        assert!(!h.state().0.changed(h.state().1.schedule()));
+
+        h.get_by_label("THIS REPORT").click();
+        h.run_steps(3);
+        h.get_by_label("Rename...").click();
+        h.run_steps(3);
+        name(&mut h, "Wardrobe");
+        h.get_by_label("Wardrobe");
+        h.get_by_label("THIS REPORT").click();
+        h.run_steps(3);
+        h.get_by_label("Delete Report").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("Wardrobe").is_none());
+        assert_eq!(h.state().0.kind(), ReportKind::ShootingSchedule);
+        assert!(h.state_mut().1.undo());
+        h.run_steps(3);
+        h.get_by_label("Wardrobe").click();
+        h.run_steps(3);
+        assert!(h.state().0.def.look.cover);
+    }
+
+    #[test]
+    fn a_header_layout_is_made_used_and_renamed_with_its_reports() {
+        let mut h = harness(production());
+        h.get_by_label("Edit...").click();
+        h.run_steps(3);
+        h.get_by_label("Header Layouts");
+        h.get_by_label("Save & Close").click();
+        h.run_steps(3);
+        assert_eq!(h.state().0.def.look.header_layout, "My header");
+        let (screen, history, _) = h.state_mut();
+        let built = screen.built(history).as_ref().unwrap();
+        assert!(built.0.header.layout.is_some());
+        let one = screen.which.clone();
+        saved::save(history, &one, &screen.def.clone(), None).unwrap();
+
+        let mut dialog = HeaderDialog::new(history.schedule(), "My header");
+        dialog.rename_for_test("Studio");
+        screen.headers = Some(dialog);
+        h.run_steps(3);
+        h.get_by_label("Save & Close").click();
+        h.run_steps(3);
+        let s = h.state().1.schedule();
+        assert_eq!(s.header_layouts()[0].name, "Studio");
+        let kept = saved::stored(s, &one).unwrap();
+        assert_eq!(kept.look.header_layout, "Studio");
+        assert_eq!(h.state().0.def.look.header_layout, "Studio");
+    }
+
+    #[test]
+    fn a_report_file_brings_its_layouts_and_adds_a_report() {
+        let mut h = harness(production());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("handout.ksreport");
+        let (screen, history, _) = h.state_mut();
+        let mut layout = history.schedule().layouts()[0].clone();
+        layout.id = history.schedule_mut_for_ids().new_layout_id();
+        layout.name = "Handout".into();
+        layout.show_red_flags = false;
+        screen.def.layout = Some(layout.id);
+        let add = BoardCommand::InsertLayout { index: 1, layout };
+        history.execute(Command::Board(add)).unwrap();
+        screen.save_settings_to(history.schedule(), &path).unwrap();
+
+        let mut other = production();
+        let mut screen = ReportsScreen::default();
+        screen.load_settings_from(&mut other, &path).unwrap();
+        assert_eq!(screen.which, Which::Own("handout".into()));
+        assert_eq!(other.schedule().layouts().len(), 2);
+        let shown = screen.strip_layout(other.schedule()).unwrap();
+        assert_eq!(
+            (shown.name.as_str(), shown.show_red_flags),
+            ("Handout", false)
+        );
+        // Again: another report, but the layout is there already.
+        screen.load_settings_from(&mut other, &path).unwrap();
+        assert_eq!(screen.which, Which::Own("handout 2".into()));
+        assert_eq!(other.schedule().layouts().len(), 2);
+        assert!(other.undo() && other.undo());
+        assert!(other.schedule().saved_reports().is_empty());
+        assert_eq!(other.schedule().layouts().len(), 1);
+    }
+
+    #[test]
+    fn printing_asks_first_and_the_strip_designer_opens_from_a_report() {
+        let mut h = harness(production());
+        // No printer is asked in a test: the dialog is given one, and is cancelled.
+        h.state_mut().0.printing = Some(PrintDialog::with(print::Printers {
+            names: vec!["Office".into()],
+            usual: None,
+        }));
+        h.run_steps(3);
+        h.get_by_label("Two-sided");
+        h.get_by_label("Cancel").click();
+        h.run_steps(3);
+        assert!(h.state().0.printing.is_none());
+
+        h.get_by_label("Design...").click();
+        h.run_steps(3);
+        h.get_by_label("Strip Designer");
+        h.get_by_label("Cancel").click();
+        h.run_steps(3);
+        assert!(h.state().0.designer.is_none() && h.state().0.def.layout.is_none());
+
+        h.get_by_label("Filter...").click();
+        h.run_steps(3);
+        h.get_by_label("Cast Members (0/1)").click();
+        h.run_steps(3);
+        h.get_by_label("Apply").click();
+        h.run_steps(3);
+        assert_eq!(h.state().0.def.elements.len(), 1);
+        h.get_by_label("Scenes with 1 element");
     }
 }

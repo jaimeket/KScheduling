@@ -197,7 +197,8 @@ pub struct SavedReport {
     pub settings: serde_json::Value,
 }
 
-/// The top of a report page: lines of text at the left, centre and right.
+/// The top and foot of a report page: lines of text at the left, centre and right. A field is written
+/// as its name in braces, like `{title}`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeaderLayout {
     pub name: String,
@@ -207,6 +208,13 @@ pub struct HeaderLayout {
     pub center: Vec<String>,
     #[serde(default)]
     pub right: Vec<String>,
+    /// The foot of the page, at the left, centre and right.
+    #[serde(default, skip_serializing_if = "no_footer")]
+    pub footer: [String; 3],
+}
+
+fn no_footer(footer: &[String; 3]) -> bool {
+    footer.iter().all(String::is_empty)
 }
 
 /// Words the user renamed. Empty or missing means the usual one.

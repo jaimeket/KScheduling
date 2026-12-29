@@ -6,7 +6,7 @@
 
 pub mod actions;
 mod banner;
-mod designer;
+pub mod designer;
 mod dialogs;
 pub mod rows;
 

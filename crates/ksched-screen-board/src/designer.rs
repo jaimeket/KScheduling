@@ -59,6 +59,11 @@ impl DesignerState {
         }
     }
 
+    /// The layout that is open.
+    pub fn layout(&self) -> LayoutId {
+        self.layout.id
+    }
+
     fn dirty(&self) -> bool {
         self.layout != self.saved || self.colors != self.saved_colors
     }

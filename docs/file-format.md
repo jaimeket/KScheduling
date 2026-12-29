@@ -35,8 +35,8 @@ than it knows. Older versions are migrated on load, and the first save over one 
 | `red_flag_types`, `red_flags` | Kinds with a colour, and `element` x `date` x `kind` x `note` |
 | `layouts`, `color_rules` | Strip layouts (rows of cells, and `bars`: the designs of day breaks, shoot days, banners and unit banners) and the strip colours by I/E and time of day, with an optional `text` colour. See below |
 | `revisions` | Script revisions: `{id, name, color, date}`. A sheet's `revision` is the last one that changed it |
-| `saved_reports` | `{name, settings}`, with the settings of a `.ksreport` file |
-| `header_layouts` | `{name, left, center, right}`: lines of text at the top of a report page |
+| `saved_reports` | `{name, settings}`, in the order of the list. The settings are those of a `.ksreport` file plus `categories`, `layout` and `elements` as IDs. Without a name it is one of the twelve built-in reports, the one its `kind` says |
+| `header_layouts` | `{name, left, center, right, footer}`: lines of text at the top of a report page, and three texts for its foot (left out when empty). Fields are written `{title}`. Reports refer to a layout by its name |
 | `labels` | Renamed words: `shoot_day`, and `dood` codes by their usual letters, as in `{"TR": "T"}` |
 | `planning` | What the dialogs start with: `{sort, day_limit}`, from the template. `day_limit` is `{"PageEighths": n}`, `{"ShootMinutes": n}` or `{"ScreenSeconds": n}`. Left out when empty |
 | `calendar_strip` | The design of the strips on the Calendar, like one of the `bars` of a layout. Left out for the usual look |
@@ -90,8 +90,9 @@ schedule. On import a missing category leaves its cell empty and is reported.
 ## `.ksreport`: report settings
 
 JSON. `{"format_version", "kind": "report-settings", "settings", "categories"}`. The settings
-hold the report kind, dates, font, page style, page breaks and header options. They contain no
-Board, Sub-Board or element, and categories are named as in layouts.
+hold the report kind, dates, font, page style, page breaks, header options and look. They contain no
+Board, Sub-Board or element, and categories are named as in layouts. `strip_layout` and `header_layout`, both
+optional, hold the layouts the report uses, as in a `.kslayout` file and in `header_layouts`.
 
 ## `preferences.json`
 

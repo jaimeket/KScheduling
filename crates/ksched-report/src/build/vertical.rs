@@ -4,10 +4,11 @@
 use ksched_core::design::strip_color;
 use ksched_core::{Element, Item, Sheet};
 use ksched_i18n::t;
-use ksched_layout::text_color_for;
+use ksched_layout::{Bar, resolve_bar, text_color_for};
 
-use super::{BAND, BLACK, Ctx, DARK, date_text, minutes_text, segments};
-use crate::defs::{PageBreak, ReportError};
+use super::strips::days;
+use super::{BAND, BLACK, Ctx, DARK, date_text, minutes_text};
+use crate::defs::ReportError;
 use crate::doc::{Align, Cell, Row, RowKind, Section};
 
 /// Columns the grid can hold on a page.
@@ -120,27 +121,17 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
         Row::single(cells).with_fill(BAND).kind(RowKind::Header)
     };
     let mut rows = vec![heading(ctx)];
-    for (n, sub) in ctx.subs.iter().enumerate() {
-        let calendar = ctx.calendar(sub);
-        if ctx.subs.len() > 1 {
-            let mut banner = Row::single(vec![
-                ctx.cell(format!("{} — {}", ctx.board.name, sub.name), 1.0)
-                    .bold()
-                    .align(Align::Center),
-            ])
-            .with_fill(DARK);
-            banner.page_break_before = n > 0;
-            rows.push(banner);
+    let days = days(ctx);
+    for part in &days.parts {
+        let (sub, calendar) = &days.units[part.unit];
+        let day = days.day(part);
+        let first = rows.len();
+        if days.merged() {
+            let cell = ctx.cell(sub.name.clone(), 1.0).bold().align(Align::Center);
+            rows.push(Row::single(vec![cell]).with_fill(DARK).keep_with_next());
         }
-        for seg in segments(&sub.items) {
-            let day = seg.day.and_then(|d| calendar.days.get(d));
-            if (ctx.def.from.is_some() || ctx.def.to.is_some())
-                && !ctx.in_range(day.and_then(|d| d.date))
-            {
-                continue;
-            }
-            let first = rows.len();
-            for item in &seg.items {
+        {
+            for item in &part.items {
                 match item {
                     Item::Strip(id) => {
                         let Some(sheet) = ctx.s.sheet(*id) else {
@@ -150,12 +141,17 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                     }
                     Item::Banner(id) => {
                         if let (true, Some(b)) = (ctx.def.show_banners, ctx.board.banner(*id)) {
-                            rows.push(
-                                Row::single(vec![
-                                    ctx.cell(b.text.clone(), 1.0).bold().align(Align::Center),
-                                ])
-                                .with_fill(BAND),
-                            );
+                            let bar = Bar::Banner {
+                                banner: b,
+                                segment: calendar.units.get(id),
+                            };
+                            // A Unit Banner with its unit and totals, as on the Board.
+                            let bar = resolve_bar(&ctx.layout, &bar, ctx.s);
+                            let texts = bar.rows.iter().flatten().map(|c| c.text.trim());
+                            let texts: Vec<&str> = texts.filter(|t| !t.is_empty()).collect();
+                            let cell = ctx.cell(texts.join("   "), 1.0).bold();
+                            let row = Row::single(vec![cell.align(Align::Center)]);
+                            rows.push(row.with_fill(BAND));
                         }
                     }
                     Item::DayBreak(_) => {
@@ -189,9 +185,9 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                     }
                 }
             }
-            if ctx.def.page_break == PageBreak::PerDay && first > 1 && rows.len() > first {
-                rows[first].page_break_before = true;
-            }
+        }
+        if rows.len() > first {
+            rows[first].page_break_before = part.page_break;
         }
     }
     sections.push(Section {

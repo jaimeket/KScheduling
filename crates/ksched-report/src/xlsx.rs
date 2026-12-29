@@ -1,6 +1,6 @@
 //! Excel back-end: every section becomes a sheet, every line of a row an Excel row.
 
-use rust_xlsxwriter::{Color, Format, FormatAlign, Workbook, XlsxError};
+use rust_xlsxwriter::{Color, Format, FormatAlign, Formula, Workbook, XlsxError};
 
 use crate::doc::{Align, Cell, Document};
 
@@ -63,6 +63,22 @@ fn as_number(text: &str) -> Option<f64> {
     ok.then(|| t.parse().ok()).flatten()
 }
 
+/// Turns `[0]` into the number of the row, counted from 1, and `[-2]` into that of two rows above.
+fn place(formula: &str, row: u32) -> String {
+    let mut out = String::new();
+    let mut rest = formula;
+    while let Some((before, after)) = rest.split_once('[') {
+        let Some((offset, tail)) = after.split_once(']') else {
+            break;
+        };
+        let offset: i64 = offset.parse().unwrap_or_default();
+        out.push_str(before);
+        out.push_str(&(i64::from(row) + 1 + offset).to_string());
+        rest = tail;
+    }
+    out + rest
+}
+
 pub fn write(doc: &Document) -> Result<Vec<u8>, XlsxError> {
     let mut wb = Workbook::new();
     let mut names: Vec<String> = Vec::new();
@@ -91,6 +107,12 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, XlsxError> {
                 for (c, cell) in line.iter().enumerate() {
                     let col = c as u16;
                     let fmt = format_for(cell, row.fill, header);
+                    if let Some(formula) = &cell.formula {
+                        // With its value, for programs that do not work formulas out.
+                        let formula = Formula::new(place(formula, r)).set_result(&cell.text);
+                        ws.write_formula_with_format(r, col, formula, &fmt)?;
+                        continue;
+                    }
                     match as_number(&cell.text) {
                         Some(n) => ws.write_number_with_format(r, col, n, &fmt)?,
                         None => ws.write_string_with_format(r, col, &cell.text, &fmt)?,

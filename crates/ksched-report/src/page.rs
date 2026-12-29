@@ -1,7 +1,7 @@
 //! Page layout: turns a [`Document`] into pages of drawing operations (the "draw list").
 //! The same pages feed the on-screen preview and the PDF.
 
-use crate::doc::{Align, Cell, Document, Rgb, Row, RowKind, Section};
+use crate::doc::{Align, Cell, Cover, Document, Rgb, Row, RowKind, Section};
 use crate::fonts;
 
 use ksched_core::design::Lines;
@@ -82,6 +82,9 @@ const PAD_Y: f32 = 2.2;
 const LINE_FACTOR: f32 = 1.2;
 const HEADER_H: f32 = 46.0;
 const FOOTER_H: f32 = 22.0;
+const BULLET: &str = "\u{2022} ";
+/// About as wide as the bullet.
+const HANGING: &str = "\u{2002}\u{200A}";
 const GREY: Rgb = [0x88, 0x88, 0x88];
 
 fn luminance(c: Rgb) -> f32 {
@@ -92,7 +95,23 @@ fn luminance(c: Rgb) -> f32 {
 fn cell_lines(cell: &Cell, width: f32) -> Vec<String> {
     let inner = (width - 2.0 * PAD_X).max(4.0);
     if cell.wrap || cell.text.contains('\n') {
-        fonts::wrap(&cell.text, inner, cell.size, cell.bold, cell.italic)
+        let wrap = |text: &str, max| fonts::wrap(text, max, cell.size, cell.bold, cell.italic);
+        let mut lines = Vec::new();
+        for paragraph in cell.text.split('\n') {
+            // What follows a bullet stays to the right of it.
+            match paragraph.strip_prefix(BULLET) {
+                Some(rest) => {
+                    let indent = fonts::width(BULLET, cell.size, cell.bold, cell.italic);
+                    let parts = wrap(rest, (inner - indent).max(4.0)).into_iter();
+                    lines.extend(parts.enumerate().map(|(i, part)| match i {
+                        0 => format!("{BULLET}{part}"),
+                        _ => format!("{HANGING}{part}"),
+                    }));
+                }
+                None => lines.extend(wrap(paragraph, inner)),
+            }
+        }
+        lines
     } else {
         vec![fonts::truncate(
             &cell.text,
@@ -152,6 +171,10 @@ fn draw_row(ops: &mut Vec<Op>, row: &Row, x0: f32, y0: f32, total: f32, style: &
         strip.dotted |= style.dotted;
         return draw::strip(ops, &strip, (x0, y0), total, art.scale);
     }
+    let style = &PageStyle {
+        lines: row.lines_as.unwrap_or(style.lines),
+        ..*style
+    };
     let height = row_height(row, total);
     if let Some(fill) = row.fill {
         ops.push(Op::Rect {
@@ -270,13 +293,37 @@ fn draw_row(ops: &mut Vec<Op>, row: &Row, x0: f32, y0: f32, total: f32, style: &
     height
 }
 
+/// The height of the header of every page.
+fn header_height(doc: &Document) -> f32 {
+    match &doc.header.layout {
+        Some(texts) => {
+            let lines = texts.top.iter().map(Vec::len).max().unwrap_or_default();
+            if lines == 0 {
+                0.0
+            } else {
+                lines as f32 * TOP_LINE + 14.0
+            }
+        }
+        None if doc.header.show_production || !doc.title.is_empty() => HEADER_H,
+        None => 0.0,
+    }
+}
+
+/// The top and the foot of a page, with little between them.
+pub fn page_frame(doc: &Document, style: &PageStyle) -> Page {
+    let header_h = header_height(doc);
+    let mut page = Page {
+        width: style.paper.size().1,
+        height: 2.0 * style.margin + header_h + 46.0,
+        ops: Vec::new(),
+    };
+    decorate(&mut page, doc, style, 1, 1, header_h);
+    page
+}
+
 /// Lays out the whole document. Every section starts on a new page.
 pub fn paginate(doc: &Document, style: &PageStyle) -> Vec<Page> {
-    let header_h = if doc.header.show_production || !doc.title.is_empty() {
-        HEADER_H
-    } else {
-        0.0
-    };
+    let header_h = header_height(doc);
     let mut pages: Vec<Page> = Vec::new();
     for section in &doc.sections {
         layout_section(section, style, header_h, &mut pages);
@@ -292,6 +339,11 @@ pub fn paginate(doc: &Document, style: &PageStyle) -> Vec<Page> {
     let total = pages.len();
     for (i, page) in pages.iter_mut().enumerate() {
         decorate(page, doc, style, i + 1, total, header_h);
+    }
+    // The cover has no number: the page after it is the first.
+    if let Some(cover) = &doc.cover {
+        let (w, h) = (pages[0].width, pages[0].height);
+        pages.insert(0, cover_page(cover, (w, h), style.margin));
     }
     pages
 }
@@ -327,12 +379,27 @@ fn layout_section(section: &Section, style: &PageStyle, header_h: f32, pages: &m
             y += draw_row(&mut page.ops, row, x0, y, total, style);
             continue;
         }
-        let next_h = if row.keep_with_next {
-            rows.get(i + 1).map_or(0.0, |r| row_height(r, total))
-        } else {
-            0.0
-        };
-        if has_body && (row.page_break_before || y + height + next_h > bottom) {
+        let room = bottom - top - repeat.iter().map(|r| row_height(r, total)).sum::<f32>();
+        let mut need = height;
+        let mut last = i;
+        while rows[last].keep_with_next && last + 1 < rows.len() {
+            last += 1;
+            let more = need + row_height(&rows[last], total);
+            // More than a page cannot stay together.
+            if more > room {
+                break;
+            }
+            need = more;
+        }
+        // A group that fits on a page starts a new one rather than be cut in two.
+        if row.group.is_some() && row.group != i.checked_sub(1).and_then(|p| rows[p].group) {
+            let mates = rows[i..].iter().take_while(|r| r.group == row.group);
+            let whole: f32 = mates.map(|r| row_height(r, total)).sum();
+            if whole <= room {
+                need = need.max(whole);
+            }
+        }
+        if has_body && (row.page_break_before || y + need > bottom) {
             pages.push(Page {
                 width: w,
                 height: h,
@@ -360,6 +427,32 @@ fn decorate(
     header_h: f32,
 ) {
     let (m, w) = (style.margin, page.width);
+    if let Some(texts) = &doc.header.layout {
+        let mut ops = Vec::new();
+        let fill = |t: &str| {
+            let t = t.replace("{pages}", &total.to_string());
+            t.replace("{page}", &number.to_string())
+        };
+        let aligns = [Align::Left, Align::Center, Align::Right];
+        let across = (m, w - 2.0 * m);
+        for (lines, align) in texts.top.iter().zip(aligns) {
+            for (i, line) in lines.iter().enumerate() {
+                let y = m + 10.0 + i as f32 * TOP_LINE;
+                let font = if i == 0 { (11.0, true) } else { (9.0, false) };
+                ops.push(text_at(&fill(line), across, y, align, font));
+            }
+        }
+        if header_h > 0.0 {
+            ops.push(rule(m, w - m, m + header_h - 6.0));
+        }
+        for (text, align) in texts.foot.iter().zip(aligns) {
+            let y = page.height - m - 6.0;
+            ops.push(text_at(&fill(text), across, y, align, (8.5, false)));
+        }
+        ops.append(&mut page.ops);
+        page.ops = ops;
+        return;
+    }
     let mut ops = Vec::new();
     if header_h > 0.0 {
         let h = &doc.header;
@@ -423,15 +516,7 @@ fn decorate(
                 });
             }
         }
-        ops.push(Op::Line {
-            x1: m,
-            y1: m + header_h - 6.0,
-            x2: w - m,
-            y2: m + header_h - 6.0,
-            color: [0, 0, 0],
-            width: 0.8,
-            dotted: false,
-        });
+        ops.push(rule(m, w - m, m + header_h - 6.0));
     }
     let footer_y = page.height - m - 6.0;
     if doc.header.show_page_numbers {
@@ -459,6 +544,73 @@ fn decorate(
     // Header and footer go under the body so a row never hides them.
     ops.append(&mut page.ops);
     page.ops = ops;
+}
+
+/// The height of a line of a header layout.
+const TOP_LINE: f32 = 13.0;
+
+fn rule(x1: f32, x2: f32, y: f32) -> Op {
+    Op::Line {
+        x1,
+        y1: y,
+        x2,
+        y2: y,
+        color: [0, 0, 0],
+        width: 0.8,
+        dotted: false,
+    }
+}
+
+/// A line of text in the space from `x`, `w` wide. `font` is its size, and whether it is bold.
+fn text_at(text: &str, (x, w): (f32, f32), y: f32, align: Align, font: (f32, bool)) -> Op {
+    let (size, bold) = font;
+    let text = fonts::truncate(text, w, size, bold, false);
+    let wide = fonts::width(&text, size, bold, false);
+    let x = match align {
+        Align::Left => x,
+        Align::Center => x + (w - wide) / 2.0,
+        Align::Right => x + w - wide,
+    };
+    Op::Text {
+        x,
+        y,
+        text,
+        size,
+        bold,
+        italic: false,
+        color: [0, 0, 0],
+    }
+}
+
+fn cover_page(cover: &Cover, (width, height): (f32, f32), margin: f32) -> Page {
+    let across = (margin, width - 2.0 * margin);
+    let mut ops = Vec::new();
+    let mut y = height * 0.3;
+    let mut center = |text: &str, font: (f32, bool), step: f32| {
+        // A long title takes more lines rather than be cut.
+        for line in fonts::wrap(text, across.1, font.0, font.1, false) {
+            ops.push(text_at(&line, across, y, Align::Center, font));
+            y += step;
+        }
+    };
+    center(&cover.title, (30.0, true), 36.0);
+    if !cover.company.is_empty() {
+        center(&cover.company, (13.0, false), 20.0);
+    }
+    center("", (9.0, false), 24.0);
+    center(&cover.report, (18.0, true), 24.0);
+    for line in &cover.about {
+        center(line, (11.0, false), 16.0);
+    }
+    center("", (9.0, false), 30.0);
+    let half = across.1 / 2.0;
+    for (role, name) in &cover.people {
+        let (left, right) = ((margin, half - 6.0), (margin + half + 6.0, half - 6.0));
+        ops.push(text_at(role, left, y, Align::Right, (10.5, false)));
+        ops.push(text_at(name, right, y, Align::Left, (10.5, true)));
+        y += 17.0;
+    }
+    Page { width, height, ops }
 }
 
 #[cfg(test)]

@@ -90,7 +90,7 @@ Unchanged: Rust stable (edition 2024), Cargo workspace, `xtask`, CI on three sys
 |---|---|---|
 | Native macOS menu bar | `muda` | **Not adopted in M10**, and not tried: the in-window menus are the same on every system and already carry the shortcuts. Look again in M16 if the owner misses the Mac menu bar. |
 | Mac Roman text in `.sex` | `encoding_rs` | |
-| Print dialog | Decide in M15 | Today "Print" opens the PDF in the default viewer. |
+| Print dialog | Our own, over the system's `lp` command | No new dependency. Without it, the PDF opens in the default viewer. |
 
 Licences stay MIT, Apache-2.0 or similar, checked by `cargo-deny`.
 
@@ -349,7 +349,7 @@ and a build to try.
 - Templates: Feature, Episodic, Commercial/Music Video, Vertical Series, Multi-Camera. Each sets
   categories, layout, sort and day limits (pages, or shoot time for commercials).
 
-### M15: Reports and printing (L)
+### M15: Reports and printing (L): built, awaiting owner's review
 
 - Report designer built on the Board's designer. Saved, named and reorderable reports.
 - Header layouts, cover page and footer with page number. Department filters.
@@ -478,14 +478,16 @@ session waits for a licence.
 
 ## 8. Immediate next steps
 
-M9 to M14 are built. Next:
+M9 to M15 are built. Next:
 
 1. Owner tries the new look in both themes, and opens a copy of a real schedule to check that nothing is missing.
 2. Owner tries the Board: Strip Designer, banners, split and omitted scenes, a printed page.
 3. Owner tries the Calendar, Day-Out-of-Days, Elements and Red Flags tabs.
 4. Owner imports a real script, its next revision and, if there is one, a script with tags or a `.sex`
    export: neither could be tested on a real file. An AD checks the limits of the five templates.
-5. Reports and printing (M15).
+5. Owner prints a One-line, a Shooting Schedule and a DOOD on a real printer: no test does that. An AD
+   checks the printed pages, which closes M15.
+6. Release 1.0 (M16). It needs the Apple Developer ID.
 
 ---
 

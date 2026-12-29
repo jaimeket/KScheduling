@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use ksched_core::{History, Production, Schedule, new_production};
-use ksched_report::{ReportDef, ReportKind, build_report, csv, paginate, pdf, xlsx};
+use ksched_report::{ReportDef, ReportKind, build_report, build_sheet, csv, paginate, pdf, xlsx};
 
 #[derive(Parser)]
 #[command(
@@ -50,7 +50,7 @@ enum Command {
     Report {
         file: PathBuf,
         /// one-line, vertical, shooting, dood, dood-summary, daily-total, breakdown, calendar,
-        /// elements, element-detail, conflicts, red-flags
+        /// elements, element-detail, conflicts, red-flags, or the name of a report saved in the schedule
         #[arg(short, long)]
         kind: String,
         #[arg(short, long)]
@@ -200,25 +200,37 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
         } => {
             let s = ksched_io::load(&file)
                 .with_context(|| format!("cannot open {}", file.display()))?;
-            let Some((_, kind)) = KINDS.iter().find(|(n, _)| *n == kind) else {
-                bail!(
-                    "unknown report `{kind}`; choose one of: {}",
-                    KINDS.iter().map(|k| k.0).collect::<Vec<_>>().join(", ")
-                );
+            let own = s.saved_reports().iter().find(|r| r.name == kind);
+            let mut def = match KINDS.iter().find(|(n, _)| *n == kind) {
+                Some((_, kind)) => ReportDef::new(*kind),
+                None => match own.and_then(ReportDef::from_saved) {
+                    Some(def) => def,
+                    None => bail!(
+                        "unknown report `{kind}`; choose one of: {}, or one saved in the schedule",
+                        KINDS.iter().map(|k| k.0).collect::<Vec<_>>().join(", ")
+                    ),
+                },
             };
-            let mut def = ReportDef::new(*kind);
-            def.from = from.as_deref().map(|d| parse_date("from", d)).transpose()?;
-            def.to = to.as_deref().map(|d| parse_date("to", d)).transpose()?;
+            let kind = def.kind;
+            if let Some(date) = from.as_deref() {
+                def.from = Some(parse_date("from", date)?);
+            }
+            if let Some(date) = to.as_deref() {
+                def.to = Some(parse_date("to", date)?);
+            }
             if a4 {
                 def.page.paper = ksched_report::Paper::A4;
             }
             let today = jiff::Zoned::now().date();
-            let doc =
-                build_report(&s, &def, today).map_err(|e| anyhow::anyhow!("{}", e.message()))?;
             let ext = output
                 .extension()
                 .map(|e| e.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
+            let make = match ext.as_str() {
+                "xlsx" => build_sheet,
+                _ => build_report,
+            };
+            let doc = make(&s, &def, today).map_err(|e| anyhow::anyhow!("{}", e.message()))?;
             let bytes = match ext.as_str() {
                 "pdf" => pdf::write(&paginate(&doc, &def.page))?,
                 "xlsx" => {
@@ -518,5 +530,29 @@ mod tests {
                 "{kind:?} has no command-line name"
             );
         }
+    }
+
+    #[test]
+    fn a_report_saved_in_the_schedule_prints_by_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut h, ..) = ksched_testkit::midnight_express::midnight_express();
+        let mut def = ReportDef::new(ReportKind::Dood);
+        def.look.title = "For wardrobe".into();
+        let kept = vec![def.save_as("Wardrobe")];
+        let set = ksched_core::BoardCommand::SetSavedReports(kept);
+        h.execute(Cmd::Board(set)).unwrap();
+        let file = dir.path().join("a.ksched");
+        ksched_io::save(&file, h.schedule()).unwrap();
+        let (file, out) = (file.to_str().unwrap(), dir.path().join("out.xlsx"));
+        let out = out.to_str().unwrap();
+        run(args(&["report", file, "-k", "Wardrobe", "-o", out])).unwrap();
+        // The totals of the workbook are formulas.
+        use calamine::Reader;
+        let mut book: calamine::Xlsx<_> = calamine::open_workbook(out).unwrap();
+        let formulas = book.worksheet_formula("Cast Members").unwrap();
+        assert!(formulas.used_cells().any(|(.., f)| f.contains("SUM(")));
+        let wrong = run(args(&["report", file, "-k", "Grips", "-o", out]));
+        let message = wrong.unwrap_err().to_string();
+        assert!(message.contains("one saved in the schedule"), "{message}");
     }
 }

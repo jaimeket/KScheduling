@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use ksched_core::{CategoryId, Item, Sheet};
+use ksched_core::{Item, Sheet};
 use ksched_engine::DayInfo;
 use ksched_i18n::t;
 
-use super::{BAND, Ctx, SOFT, date_text, minutes_text, segments};
+use super::{BAND, Ctx, SOFT, date_text, element_text, minutes_text, segments};
 use crate::defs::{GroupBy, ReportError};
 use crate::doc::{Align, Row, RowKind, Section};
 
@@ -143,12 +143,7 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                     rows.extend(fact_lines(ctx, sheet));
                     rows.extend(text_rows(ctx, sheet));
                     for cat in &cats {
-                        let names: Vec<String> = sheet
-                            .all_element_ids()
-                            .filter_map(|e| ctx.s.element(e))
-                            .filter(|e| e.category == *cat)
-                            .map(|e| e.name.clone())
-                            .collect();
+                        let names = element_text(ctx, sheet, *cat, false);
                         if !names.is_empty() {
                             rows.push(
                                 Row::single(vec![
@@ -196,15 +191,9 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                 for cat in &cats {
                     let mut by_element: BTreeMap<String, Vec<String>> = BTreeMap::new();
                     for sheet in &strips {
-                        for e in sheet
-                            .all_element_ids()
-                            .filter_map(|e| ctx.s.element(e))
-                            .filter(|e| e.category == *cat)
-                        {
-                            by_element
-                                .entry(e.name.clone())
-                                .or_default()
-                                .push(sheet.scene_number.clone());
+                        for name in element_text(ctx, sheet, *cat, false) {
+                            let scenes = by_element.entry(name).or_default();
+                            scenes.push(sheet.scene_number.clone());
                         }
                     }
                     if !by_element.is_empty() {
@@ -228,7 +217,6 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
             }
         }
     }
-    let _ = CategoryId::default();
     Ok(vec![Section {
         name: "Breakdown".into(),
         landscape: false,

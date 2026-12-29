@@ -7,16 +7,18 @@ mod dood;
 mod elements;
 mod flags;
 mod oneline;
+mod strips;
 mod vertical;
 
 use jiff::civil::Date;
 use ksched_core::design::StripLayout;
-use ksched_core::{Board, CategoryId, Item, Schedule, SubBoard};
+use ksched_core::{Board, CategoryId, HeaderLayout, Item, Schedule, Sheet, SubBoard};
 use ksched_engine::Calendar;
 use ksched_i18n::{t, tr};
 
 use crate::defs::{ReportDef, ReportError, ReportKind};
-use crate::doc::{Cell, Document, HeaderInfo, Rgb, Row, Section};
+use crate::doc::{Cell, Cover, Document, HeaderInfo, PageTexts, Rgb, Row, Section};
+use crate::page::{Page, page_frame};
 
 pub(crate) const DARK: Rgb = [0x2B, 0x2B, 0x2B];
 pub(crate) const BLACK: Rgb = [0, 0, 0];
@@ -32,6 +34,8 @@ pub(crate) struct Ctx<'a> {
     pub layout: StripLayout,
     /// Base font size in points.
     pub base: f32,
+    /// For a spreadsheet: no pages to fit on.
+    pub sheet: bool,
 }
 
 impl<'a> Ctx<'a> {
@@ -59,7 +63,8 @@ impl<'a> Ctx<'a> {
             return Err(ReportError::NoBoard);
         }
         let layout = s
-            .layout(board.layout)
+            .layout(def.layout.unwrap_or(board.layout))
+            .or_else(|| s.layout(board.layout))
             .or_else(|| s.layouts().first())
             .cloned()
             .ok_or(ReportError::NoBoard)?;
@@ -70,6 +75,7 @@ impl<'a> Ctx<'a> {
             subs,
             layout,
             base: def.font.points(),
+            sheet: false,
         })
     }
 
@@ -189,6 +195,7 @@ fn header(s: &Schedule, def: &ReportDef, today: Date) -> HeaderInfo {
         show_date: def.header.date,
         show_page_numbers: def.header.page_numbers,
         printed: today.strftime("%b %d, %Y").to_string(),
+        layout: None,
     }
 }
 
@@ -209,9 +216,193 @@ pub fn kind_title(kind: ReportKind) -> String {
     }
 }
 
+/// The names of a scene's elements of a category, with how many. `ids` puts the Board ID first.
+pub(crate) fn element_text(
+    ctx: &Ctx,
+    sheet: &Sheet,
+    category: CategoryId,
+    ids: bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for id in sheet.all_element_ids() {
+        let Some(e) = ctx.s.element(id).filter(|e| e.category == category) else {
+            continue;
+        };
+        let mut text = e.name.clone();
+        if ids && !e.board_id.trim().is_empty() {
+            text = format!("{}. {text}", e.board_id.trim());
+        }
+        let mut assigned = sheet.elements.iter().filter(|a| a.element == id);
+        if let Some(n) = assigned.find_map(|a| a.quantity) {
+            text = format!("{text} ({n})");
+        }
+        out.push(text);
+    }
+    out
+}
+
+/// The fields of a header layout, as they are written in it.
+pub const HEADER_FIELDS: [&str; 13] = [
+    "title",
+    "company",
+    "producer",
+    "director",
+    "first_ad",
+    "prepared_by",
+    "report",
+    "board",
+    "sub_boards",
+    "dates",
+    "date",
+    "page",
+    "pages",
+];
+
+/// The header a new header layout starts with. It looks like the usual one.
+pub fn new_header_layout(name: &str) -> HeaderLayout {
+    let line = |t: &str| t.to_string();
+    HeaderLayout {
+        name: name.into(),
+        left: vec![line("{title}"), line("{company}")],
+        center: vec![line("{report}"), line("{sub_boards}")],
+        right: vec![line("{date}"), line("{dates}")],
+        footer: [
+            line("{prepared_by}"),
+            String::new(),
+            line("{page} / {pages}"),
+        ],
+    }
+}
+
+/// Puts the values in a line. `None` for a line whose fields are all empty, such as `Director: ` for a
+/// production without one.
+fn fill_line(line: &str, values: &[(&str, String)]) -> Option<String> {
+    let mut out = line.to_string();
+    let (mut fields, mut empty) = (0, 0);
+    for (name, value) in values {
+        let field = format!("{{{name}}}");
+        if out.contains(&field) {
+            fields += 1;
+            empty += usize::from(value.is_empty());
+            out = out.replace(&field, value);
+        }
+    }
+    let numbers = line.contains("{page}") || line.contains("{pages}");
+    (numbers || fields == 0 || empty < fields).then_some(out)
+}
+
+/// The first and last date of the days that print.
+fn dates_text(ctx: &Ctx) -> String {
+    let calendars = ctx.subs.iter().map(|sub| ctx.calendar(sub));
+    let days = calendars.flat_map(|c| c.days).filter_map(|d| d.date);
+    let dates: Vec<Date> = days.filter(|d| ctx.in_range(Some(*d))).collect();
+    match (dates.iter().min(), dates.iter().max()) {
+        (Some(a), Some(b)) if a == b => date_text(*a),
+        (Some(a), Some(b)) => format!("{} \u{2013} {}", date_text(*a), date_text(*b)),
+        _ => String::new(),
+    }
+}
+
+/// Fills in the header layout and the cover.
+fn dress(ctx: &Ctx, doc: &mut Document, layout: Option<&HeaderLayout>) {
+    let p = ctx.s.production();
+    let dates = dates_text(ctx);
+    let sub_boards = sub_boards(ctx);
+    if let Some(layout) = layout {
+        let values = [
+            ("title", doc.header.production.clone()),
+            ("company", p.company.clone()),
+            ("producer", p.producer.clone()),
+            ("director", p.director.clone()),
+            ("first_ad", p.first_ad.clone()),
+            ("prepared_by", p.prepared_by.clone()),
+            ("report", doc.title.clone()),
+            ("board", ctx.board.name.clone()),
+            ("sub_boards", sub_boards.clone()),
+            ("dates", dates.clone()),
+            ("date", doc.header.printed.clone()),
+        ];
+        let lines = |lines: &[String]| -> Vec<String> {
+            lines.iter().filter_map(|l| fill_line(l, &values)).collect()
+        };
+        doc.header.layout = Some(PageTexts {
+            top: [
+                lines(&layout.left),
+                lines(&layout.center),
+                lines(&layout.right),
+            ],
+            foot: layout
+                .footer
+                .each_ref()
+                .map(|l| fill_line(l, &values).unwrap_or_default()),
+        });
+    }
+    if ctx.def.cover {
+        let people = [
+            (t!("reports_screen.production_producer"), &p.producer),
+            (t!("reports_screen.production_director"), &p.director),
+            (t!("reports_screen.production_first_ad"), &p.first_ad),
+            (t!("reports_screen.production_prepared_by"), &p.prepared_by),
+        ];
+        let known = people
+            .into_iter()
+            .filter(|(_, name)| !name.trim().is_empty());
+        let about = [sub_boards, dates, doc.header.printed.clone()];
+        doc.cover = Some(Cover {
+            title: doc.header.production.clone(),
+            company: p.company.clone(),
+            report: doc.title.clone(),
+            about: about.into_iter().filter(|x| !x.is_empty()).collect(),
+            people: known.map(|(role, name)| (role, name.clone())).collect(),
+        });
+    }
+}
+
+fn sub_boards(ctx: &Ctx) -> String {
+    let names: Vec<&str> = ctx.subs.iter().map(|x| x.name.as_str()).collect();
+    names.join(", ")
+}
+
+/// A report with its title and nothing in it.
+fn bare(ctx: &Ctx, today: Date) -> Document {
+    let title = match ctx.def.title.trim() {
+        "" => kind_title(ctx.def.kind),
+        own => own.to_string(),
+    };
+    Document {
+        title,
+        subtitle: format!("{} — {}", ctx.board.name, sub_boards(ctx)),
+        header: header(ctx.s, ctx.def, today),
+        ..Default::default()
+    }
+}
+
+/// How a header layout looks on this report.
+pub fn header_preview(
+    s: &Schedule,
+    def: &ReportDef,
+    layout: &HeaderLayout,
+    today: Date,
+) -> Result<Page, ReportError> {
+    let ctx = Ctx::new(s, def)?;
+    let mut doc = bare(&ctx, today);
+    dress(&ctx, &mut doc, Some(layout));
+    Ok(page_frame(&doc, &def.page))
+}
+
 /// Builds a report. `today` is printed in the page header.
 pub fn build(s: &Schedule, def: &ReportDef, today: Date) -> Result<Document, ReportError> {
+    build_with(Ctx::new(s, def)?, today)
+}
+
+/// Builds a report for a spreadsheet, where a table can be as wide as it needs.
+pub fn build_sheet(s: &Schedule, def: &ReportDef, today: Date) -> Result<Document, ReportError> {
     let ctx = Ctx::new(s, def)?;
+    build_with(Ctx { sheet: true, ..ctx }, today)
+}
+
+fn build_with(ctx: Ctx, today: Date) -> Result<Document, ReportError> {
+    let (s, def) = (ctx.s, ctx.def);
     let sections = match def.kind {
         ReportKind::OneLine => oneline::build(&ctx, false)?,
         ReportKind::OneLineVertical => vertical::build(&ctx)?,
@@ -231,18 +422,12 @@ pub fn build(s: &Schedule, def: &ReportDef, today: Date) -> Result<Document, Rep
     } else {
         sections
     };
-    let subtitle = ctx
-        .subs
-        .iter()
-        .map(|x| x.name.clone())
-        .collect::<Vec<_>>()
-        .join(", ");
-    Ok(Document {
-        title: kind_title(def.kind),
-        subtitle: format!("{} — {}", ctx.board.name, subtitle),
-        header: header(s, def, today),
-        sections,
-    })
+    let mut doc = bare(&ctx, today);
+    doc.sections = sections;
+    let mut layouts = s.header_layouts().iter();
+    let layout = layouts.find(|l| l.name == def.header_layout);
+    dress(&ctx, &mut doc, layout);
+    Ok(doc)
 }
 
 #[cfg(test)]
@@ -254,7 +439,7 @@ mod tests {
     use crate::page::PageStyle;
     use crate::{paginate, pdf};
     use jiff::civil::date;
-    use ksched_core::BoardCommand;
+    use ksched_core::{BoardCommand, Command};
 
     fn doc(f: &Fixture, def: &ReportDef) -> Document {
         build(f.history.schedule(), def, date(2026, 10, 13)).unwrap()
@@ -583,14 +768,52 @@ mod tests {
         let mut def = ReportDef::new(ReportKind::OneLine);
         def.subs = vec![f.sub, id];
         let d = doc(&f, &def);
-        let banners: Vec<&Row> = d.sections[0]
-            .rows
-            .iter()
-            .filter(|r| r.text().contains(" — "))
-            .collect();
-        assert_eq!(banners.len(), 2);
-        assert!(banners[1].page_break_before);
-        assert!(banners[1].text().contains("Unit 2"));
+        // The second unit has nothing to shoot: no banner, and no empty day.
+        assert!(!d.dump().contains("Unit 2"), "{}", d.dump());
+        // The second one shoots scene 3 again on the first unit's second day.
+        let first = f.history.schedule().board(f.board).unwrap();
+        let settings = first.sub_board(f.sub).unwrap().settings.clone();
+        let set = BoardCommand::SetSubBoardSettings {
+            board: f.board,
+            id,
+            settings: ksched_core::SubBoardSettings {
+                start_date: Some(date(2026, 10, 19)),
+                ..settings
+            },
+        };
+        f.history.execute(Command::Board(set)).unwrap();
+        let mut sheet = f.history.schedule().sheets().next().unwrap().clone();
+        sheet.id = f.history.schedule_mut_for_ids().new_sheet_id();
+        sheet.scene_number = "77".into();
+        let add = ksched_core::ops::add_sheet(f.history.schedule(), sheet, f.board, id, None);
+        f.history.execute(add.unwrap()).unwrap();
+        let day = f.history.schedule_mut_for_ids().new_day_break_id();
+        let add = BoardCommand::InsertDayBreak {
+            board: f.board,
+            sub: id,
+            index: 1,
+            day_break: ksched_core::DayBreak {
+                id: day,
+                label: String::new(),
+            },
+        };
+        f.history.execute(Command::Board(add)).unwrap();
+        def.page_break = PageBreak::PerDay;
+        let d = doc(&f, &def);
+        let text = lines(&d);
+        let at = |part: &str| text.iter().position(|l| l.starts_with(part)).expect(part);
+        // By date: day 2 of the first unit and day 1 of the second share Monday.
+        assert!(at("End of Day #2 Sub-Board 1") < at("Unit 2"), "{text:#?}");
+        assert!(at("Unit 2") < at("77\t") && at("77\t") < at("End of Day #1 Unit 2"));
+        assert!(at("End of Day #1 Unit 2") < at("End of Day #3 Sub-Board 1"));
+        assert_eq!(
+            text.last().unwrap().split('\t').next(),
+            Some("5"),
+            "no date: last"
+        );
+        let rows = &d.sections[0].rows;
+        assert!(!rows[at("Unit 2")].page_break_before, "the same date");
+        assert_eq!(rows.iter().filter(|r| r.page_break_before).count(), 3);
         assert!(d.subtitle.contains("Sub-Board 1, Unit 2"));
     }
 
@@ -671,8 +894,17 @@ mod tests {
         let f = production();
         let d = doc(&f, &ReportDef::new(ReportKind::ShootingSchedule));
         let text = d.dump();
-        assert!(text.contains("Cast Members\tANA, BEN"), "{text}");
-        assert!(text.contains("Cast Members\tANA, CARLA") && text.contains("Props\tGUN"));
+        assert!(text.contains("\u{2022} 1. ANA / \u{2022} 2. BEN"), "{text}");
+        assert!(
+            text.contains(
+                "Cast Members\tProps\t\t | \u{2022} 1. ANA / \u{2022} 3. CARLA\t\u{2022} GUN"
+            ),
+            "{text}"
+        );
+        let mut lists = ReportDef::new(ReportKind::ShootingSchedule);
+        lists.look.one_column = true;
+        let text = doc(&f, &lists).dump();
+        assert!(text.contains("Cast Members\t1. ANA, 2. BEN"), "{text}");
         let rows = &d.sections[0].rows;
         assert!(rows[0].keep_with_next, "a strip stays with its lists");
 
@@ -680,13 +912,134 @@ mod tests {
         def.categories = vec![f.history.schedule().categories().nth(6).unwrap().id];
         let text = doc(&f, &def).dump();
         // The names of the cast; the End of Day still counts them.
-        assert!(text.contains("Props\tGUN") && !text.contains("Cast Members\t"));
+        assert!(text.contains("Props\t\t\t | \u{2022} GUN") && !text.contains("Cast Members\t"));
+    }
+
+    #[test]
+    fn an_element_filter_drops_the_days_without_a_match_and_old_reports_still_open() {
+        let f = production();
+        let mut def = ReportDef::new(ReportKind::OneLine);
+        def.elements = vec![f.carla];
+        let text = doc(&f, &def).dump();
+        assert!(
+            text.contains("End of Day #2") && !text.contains("End of Day #1"),
+            "{text}"
+        );
+        assert!(!text.contains("KITCHEN"), "{text}");
+
+        // It is kept in the schedule whole, and one without the newer settings is read too.
+        def.look.title = "Carla's days".into();
+        def.look.cover = true;
+        let saved = def.save_as("Mine");
+        assert_eq!(ReportDef::from_saved(&saved), Some(def));
+        let mut old = saved.clone();
+        for key in ["look", "elements", "layout", "categories"] {
+            old.settings.as_object_mut().unwrap().remove(key);
+        }
+        let usual = ReportDef::new(ReportKind::OneLine);
+        assert_eq!(ReportDef::from_saved(&old), Some(usual));
+        old.settings = Default::default();
+        assert_eq!(ReportDef::from_saved(&old), None);
+    }
+
+    #[test]
+    fn a_header_layout_fills_its_fields_and_the_cover_has_no_number() {
+        let mut f = production();
+        let mut layout = new_header_layout("Mine");
+        layout.left.push("Director: {director}".into());
+        layout.left.push("Confidential".into());
+        let set = BoardCommand::SetHeaderLayouts(vec![layout]);
+        f.history.execute(Command::Board(set)).unwrap();
+        let mut def = ReportDef::new(ReportKind::OneLine);
+        def.page_break = PageBreak::PerDay;
+        def.look.header_layout = "Mine".into();
+        def.look.cover = true;
+        let pages = paginate(&doc(&f, &def), &PageStyle::default());
+        assert_eq!(pages.len(), 5);
+        let cover = pages[0].texts();
+        assert!(cover.contains(&"Night Train") && cover.contains(&"One-line Schedule"));
+        assert!(!cover.iter().any(|t| t.contains("/ 4")), "{cover:?}");
+        let texts = pages[1].texts();
+        assert!(
+            texts.contains(&"Confidential") && texts.contains(&"1 / 4"),
+            "{texts:?}"
+        );
+        assert!(!texts.iter().any(|t| t.contains("Director")), "it has none");
+        assert!(pages[4].texts().contains(&"4 / 4"));
+        // A layout that was deleted: the usual header.
+        def.look.header_layout = "Gone".into();
+        let pages = paginate(&doc(&f, &def), &PageStyle::default());
+        assert!(!pages[1].texts().contains(&"Confidential"));
+    }
+
+    #[test]
+    fn a_dood_for_each_episode_counts_only_its_scenes() {
+        let mut f = production();
+        for (at, sheet) in f.history.schedule().clone().sheets().enumerate() {
+            let mut sheet = sheet.clone();
+            sheet.episode = if at < 2 { "101" } else { "102" }.into();
+            f.history.execute(Command::UpdateSheet(sheet)).unwrap();
+        }
+        let mut def = ReportDef::new(ReportKind::Dood);
+        def.look.per_episode = true;
+        def.look.summary = false;
+        let d = doc(&f, &def);
+        let names: Vec<&str> = d.sections.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Cast Members",
+                "Props",
+                "Episode 101, Cast Members",
+                "Episode 102, Cast Members",
+                "Episode 102, Props"
+            ]
+        );
+        let first = d.sections[2].rows.iter().map(Row::text).collect::<String>();
+        assert!(first.contains("ANA") && !first.contains("CARLA"), "{first}");
+        assert!(first.contains("SWF"), "ANA has one day in it: {first}");
+    }
+
+    #[test]
+    fn a_day_moves_to_the_next_page_rather_than_be_cut() {
+        use crate::doc::Cell;
+        let row = |text: String, group| Row {
+            group: Some(group),
+            ..Row::single(vec![Cell::new(text, 1.0, 10.0)])
+        };
+        // Three days of eighteen rows; two fit on a page.
+        let rows = (0..54).map(|i| row(format!("d{} r{i}", i / 18), i / 18));
+        let document = Document {
+            sections: vec![Section {
+                rows: rows.collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let pages = paginate(&document, &PageStyle::default());
+        assert_eq!(pages.len(), 2);
+        assert!(pages[1].texts().contains(&"d2 r36") && !pages[0].texts().contains(&"d2 r36"));
+        // A day longer than a page flows on as before.
+        let rows = (0..200).map(|i| row(format!("r{i}"), 1));
+        let document = Document {
+            sections: vec![Section {
+                rows: rows.collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let pages = paginate(&document, &PageStyle::default());
+        assert!(pages.len() > 3 && pages[0].texts().len() > 30);
     }
 
     #[test]
     fn dood_report_shows_codes_per_element_and_totals() {
         let f = production();
-        let d = doc(&f, &ReportDef::new(ReportKind::Dood));
+        let mut def = ReportDef::new(ReportKind::Dood);
+        let last = doc(&f, &def).sections.pop().unwrap();
+        assert_eq!(last.name, "DOOD Summary", "it comes after the grids");
+        def.look.summary = false;
+        let d = doc(&f, &def);
         let names: Vec<&str> = d.sections.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["Cast Members", "Props"], "categories with rows");
         let rows = &d.sections[0].rows;
