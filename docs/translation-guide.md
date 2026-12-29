@@ -1,8 +1,8 @@
 # Translating KScheduling
 
 All text is in `locales/*.toml`. `locales/en.toml` is the source of truth and the fallback:
-anything a translation leaves out shows in English. `locales/es.toml` is a sample (partial,
-unreviewed) so you can see how it works.
+anything a translation leaves out shows in English. `locales/es.toml` is complete, but no
+scheduler who works in Spanish has reviewed it yet.
 
 ## Make a translation
 
@@ -16,7 +16,10 @@ unreviewed) so you can see how it works.
 5. Plurals: `import_done_one` and `import_done_other` are the singular and plural forms. Add
    `_zero`, `_few` or `_many` if your language needs them.
 6. Check it: `cargo xtask i18n-check` reports unknown keys, placeholder mismatches and how many
-   keys are still untranslated.
+   keys are still untranslated. For Spanish a missing key is an error: add new text to both files.
+
+The `[dates]` section sets the order of the words in a date, such as `{weekday} {day} {month}`. Months are
+shortened to their first three letters.
 
 ## Use it
 

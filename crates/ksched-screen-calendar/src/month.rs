@@ -375,7 +375,7 @@ impl CalendarScreen {
                 totals.push(t!("calendar_screen.scene_count", count = count));
             }
             if self.view.pages {
-                totals.push(format!("{} pg", info.totals.pages));
+                totals.push(t!("report.pages_short", pages = info.totals.pages));
             }
             if self.view.estimated_time && info.totals.minutes > 0 {
                 totals.push(minutes_text(info.totals.minutes));

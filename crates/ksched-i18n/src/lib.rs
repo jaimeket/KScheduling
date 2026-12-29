@@ -307,8 +307,7 @@ mod tests {
             "Se importaron 4 escenas."
         );
         assert_eq!(tr("months.m3"), "Marzo");
-        // Keys the translation does not have are English.
-        assert_eq!(tr("board_screen.rename"), "Rename");
+        assert_eq!(tr("board_screen.rename"), "Renombrar");
         use_locale(&found[0]).unwrap();
         assert_eq!(tr("tabs.board"), "Board");
     }

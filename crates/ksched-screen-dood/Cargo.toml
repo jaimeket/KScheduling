@@ -11,6 +11,7 @@ description = "The Day-Out-of-Days screen: elements by calendar days, per catego
 ksched-core.workspace = true
 ksched-engine.workspace = true
 ksched-i18n.workspace = true
+ksched-layout.workspace = true
 ksched-ui.workspace = true
 egui.workspace = true
 jiff.workspace = true

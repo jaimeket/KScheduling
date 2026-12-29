@@ -154,8 +154,15 @@ fn i18n_check() -> Result<()> {
                 _ => {}
             }
         }
-        let missing = en.keys().filter(|k| !strings.contains_key(*k)).count();
-        println!("{name}: {missing} untranslated key(s) (English fallback)");
+        let missing: Vec<_> = en.keys().filter(|k| !strings.contains_key(*k)).collect();
+        println!(
+            "{name}: {} untranslated key(s) (English fallback)",
+            missing.len()
+        );
+        // We keep Spanish complete. Other translations may be partial.
+        if name == "es.toml" {
+            errors.extend(missing.iter().map(|k| format!("{name}: no `{k}`")));
+        }
     }
 
     println!(

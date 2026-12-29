@@ -24,7 +24,7 @@ Linux builds are planned (see [plan.md](plan.md), "Future").
 
 Also: several schedules open at once, a guided tour, import of Final Draft scripts and of `.sex`, `.uss` and CSV
 files, Conflicts and Red Flags across units, Advanced Find & Replace, a split screen, undo and
-redo for everything, English and a sample Spanish translation.
+redo for everything, in English and Spanish.
 
 ## Try it
 

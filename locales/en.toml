@@ -747,6 +747,7 @@ holiday = "Holiday"
 off_day = "Off"
 move_day = "Move"
 episode_grid = "Episode {episode}, {category}"
+pages_short = "{pages} pg"
 
 [reports_screen]
 title = "Reports"
@@ -1322,3 +1323,10 @@ reports_try = "Try it: open the Shooting Schedule."
 next_title = "That is all of it"
 next_text = "Help has the user guide, a page for those who know Movie Magic, and the keyboard shortcuts."
 next_try = "Close Night Train without saving, or keep it to practise."
+
+[dates]
+weekday_month_day = "{weekday} {month} {day}"
+day_month_year = "{day} {month} {year}"
+printed = "{month} {day}, {year}"
+month_day = "{month} {day}"
+week = "{from} - {to}, {year}"

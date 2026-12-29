@@ -96,10 +96,10 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                 if let Some(day) = by_date.get(&date) {
                     lines.push(t!("report.day_title", number = day.number));
                     lines.push(format!(
-                        "{} {} · {} pg",
+                        "{} {} · {}",
                         day.totals.strips,
                         t!("report.sc_short"),
-                        day.totals.pages
+                        t!("report.pages_short", pages = day.totals.pages)
                     ));
                     if day.totals.minutes > 0 {
                         lines.push(format!(

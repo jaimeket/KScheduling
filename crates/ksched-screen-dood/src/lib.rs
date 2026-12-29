@@ -908,16 +908,9 @@ fn element_label(s: &Schedule, id: ElementId) -> String {
     }
 }
 
-fn short(text: String) -> String {
-    text.chars().take(3).collect()
-}
-
 fn month_day(d: Date) -> String {
-    format!(
-        "{} {}",
-        short(tr(&format!("months.m{}", d.month()))),
-        d.day()
-    )
+    let month = ksched_layout::short_month(d);
+    t!("dates.month_day", month = month, day = d.day())
 }
 
 /// `Mar 1 - Mar 7, 2027`.
@@ -927,7 +920,12 @@ fn week_range(dates: &[Date], week: usize) -> String {
         .nth(week)
         .and_then(|w| w.first().zip(w.last()))
     {
-        Some((a, b)) => format!("{} - {}, {}", month_day(*a), month_day(*b), b.year()),
+        Some((a, b)) => t!(
+            "dates.week",
+            from = month_day(*a),
+            to = month_day(*b),
+            year = b.year()
+        ),
         None => String::new(),
     }
 }

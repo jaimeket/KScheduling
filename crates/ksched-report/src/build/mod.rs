@@ -194,7 +194,7 @@ fn header(s: &Schedule, def: &ReportDef, today: Date) -> HeaderInfo {
         show_production: def.header.production,
         show_date: def.header.date,
         show_page_numbers: def.header.page_numbers,
-        printed: today.strftime("%b %d, %Y").to_string(),
+        printed: ksched_layout::printed_date(today),
         layout: None,
     }
 }

@@ -381,7 +381,7 @@ impl Shell {
         let z = time.to_zoned(jiff::tz::TimeZone::system());
         format!(
             "{} {:02}:{:02}",
-            self.prefs.date_format.format(z.date()),
+            ksched_layout::date_text(self.prefs.date_format, z.date()),
             z.hour(),
             z.minute()
         )

@@ -298,13 +298,13 @@ impl Shell {
                         ui.label(t!("prefs.date_format"));
                         let sample = jiff::civil::date(2026, 10, 16);
                         egui::ComboBox::from_id_salt("prefs-date-format")
-                            .selected_text(prefs.date_format.format(sample))
+                            .selected_text(ksched_layout::date_text(prefs.date_format, sample))
                             .show_ui(ui, |ui| {
                                 for f in ksched_core::DateFormat::ALL {
                                     ui.selectable_value(
                                         &mut prefs.date_format,
                                         f,
-                                        f.format(sample),
+                                        ksched_layout::date_text(f, sample),
                                     );
                                 }
                             });

@@ -249,7 +249,45 @@ pub fn date_format() -> DateFormat {
 
 /// A date in the chosen format (default `Fri Oct 16`).
 pub fn format_date(date: jiff::civil::Date) -> String {
-    date_format().format(date)
+    date_text(date_format(), date)
+}
+
+/// A date in a format, with the names and the word order of the language.
+pub fn date_text(format: DateFormat, date: jiff::civil::Date) -> String {
+    match format {
+        DateFormat::WeekdayMonthDay => written("dates.weekday_month_day", date),
+        DateFormat::DayMonthNameYear => written("dates.day_month_year", date),
+        _ => format.format(date),
+    }
+}
+
+/// `Oct 16, 2026`: the day a report was made.
+pub fn printed_date(date: jiff::civil::Date) -> String {
+    written("dates.printed", date)
+}
+
+/// `Oct`.
+pub fn short_month(date: jiff::civil::Date) -> String {
+    let name = tr(&format!("months.m{}", date.month()));
+    name.chars().take(3).collect()
+}
+
+fn written(key: &str, date: jiff::civil::Date) -> String {
+    use jiff::civil::Weekday;
+    let weekday = match date.weekday() {
+        Weekday::Monday => t!("weekdays.mon"),
+        Weekday::Tuesday => t!("weekdays.tue"),
+        Weekday::Wednesday => t!("weekdays.wed"),
+        Weekday::Thursday => t!("weekdays.thu"),
+        Weekday::Friday => t!("weekdays.fri"),
+        Weekday::Saturday => t!("weekdays.sat"),
+        Weekday::Sunday => t!("weekdays.sun"),
+    };
+    tr(key)
+        .replace("{weekday}", &weekday)
+        .replace("{month}", &short_month(date))
+        .replace("{day}", &format!("{:02}", date.day()))
+        .replace("{year}", &date.year().to_string())
 }
 
 /// A sheet laid out for a strip: colours and the text of every cell.
