@@ -54,6 +54,7 @@ board = "Board"
 calendar = "Calendar"
 dood = "Day-Out-of-Days"
 elements = "Elements"
+red_flags = "Red Flags"
 reports = "Reports"
 home = "Home"
 
@@ -131,6 +132,14 @@ comments = "Comments"
 
 # ---------------------------------------------------------------- built-in categories
 [categories]
+int_ext = "Int/Ext"
+set = "Set"
+time_of_day = "Day/Night"
+location = "Location"
+unit = "Unit"
+script_day = "Script Day"
+sequence = "Sequence"
+episode = "Episode"
 cast_members = "Cast Members"
 extras = "Extras"
 background_actors = "Background Actors"
@@ -378,6 +387,7 @@ new_category_hint = "New category name"
 
 # ---------------------------------------------------------------- elements screen (M2)
 [elements_screen]
+name_taken = 'This name is already in use here. To make two into one, use "Merge into".'
 categories = "Categories"
 elements_in = "Elements in {category}"
 used_in_scenes = "Scenes"
@@ -500,11 +510,15 @@ colors_help = "The first matching rule colours the strip."
 
 # ---------------------------------------------------------------- calendar screen (M4)
 [calendar_screen]
+actions = "ACTIONS"
+view = "VIEW"
+show_strips = "Show scenes"
+day_number = "Day {number}"
 rail = "Boards"
 no_sub_board = "Select a Sub-Board to see its calendar."
 boneyard_note = "The Boneyard has no dates."
 start_date = "Start"
-today = "Today"
+today = "TODAY"
 first_item = "First scheduled day"
 last_item = "Last scheduled day"
 go_to = "Go to"
@@ -518,7 +532,7 @@ move_day = "Move Day"
 toggle_off_day = "Off day (this Sub-Board)"
 toggle_holiday = "Company holiday"
 toggle_move_day = "Company move day"
-add_event = "+ EVENT"
+add_event = "ADD EVENT"
 add_event_here = "Add event here"
 edit_event = "Edit Event"
 event_kind = "Type"
@@ -554,6 +568,9 @@ m12 = "December"
 
 # ---------------------------------------------------------------- DOOD screen (M4)
 [dood_screen]
+previous_week = "Previous week"
+next_week = "Next week"
+off = "OFF"
 category = "Category"
 needs_start_date = "Set a start date on this Sub-Board (Calendar tab) to see the Day-Out-of-Days."
 no_rows = "No element of this category works or has an event on this Sub-Board."
@@ -688,6 +705,19 @@ no_flags = "No red flags."
 
 # ---------------------------------------------------------------- flags UI (M6)
 [flags_ui]
+filter_hint = "Filter by element or note"
+all_types = "All types"
+only_hits = "Only on working days"
+new_flag = "NEW RED FLAG"
+no_flags = "No red flags to show."
+col_date = "Date"
+col_element = "Element"
+col_type = "Type"
+col_note = "Note"
+col_scheduled = "Scheduled"
+works_that_day = "Works, day {number}"
+not_working = "Not working"
+show_strip = "Show on the Board"
 title = "Conflicts & Red Flags"
 conflicts = "Conflicts"
 red_flags = "Red Flags"
@@ -766,6 +796,11 @@ flyout_tooltip = "Conflicts & Red Flags"
 
 # ---------------------------------------------------------------- preferences (M7)
 [prefs]
+theme = "Theme"
+theme_dark = "Dark"
+theme_light_grey = "Light Grey"
+scale = "Interface size"
+compact = "Compact rows"
 title = "Preferences"
 language = "Language"
 reload_translations = "Reload translations"
@@ -826,6 +861,7 @@ not_found = "The sample schedule was not found next to the app."
 
 # ---------------------------------------------------------------- recovery, backups, recent files (M9)
 [recovery]
+drop_rule_changed = "Opened {name}. Each element is now dropped only once, in its first gap that is long enough: check the DOOD."
 title = "Unsaved work was found"
 intro = "KScheduling did not close normally. These changes were not saved:"
 restore = "Restore"
@@ -852,3 +888,56 @@ from_template = "New schedule from {name}"
 pref_label = "Saving"
 pref_autosave = "Save changes to my file automatically"
 pref_autosave_tooltip = "Unsaved changes are always kept in a recovery copy. With this on, a schedule that already has a file is also saved to it after a short pause."
+
+# ---------------------------------------------------------------- shared Board bar (M10)
+[board_bar]
+board = "BOARD:"
+sub_board = "SUB-BOARD:"
+layout = "LAYOUT:"
+start = "START:"
+no_start = "Not set"
+view = "VIEW"
+off_days = "OFF DAYS"
+move_to = "MOVE TO"
+merge = "MERGE"
+sort = "SORT"
+new_banner = "NEW BANNER"
+new_day_break = "NEW DAY BREAK"
+more_day_breaks = "More day break actions"
+resize_column = "Drag to change the column width"
+summary = "{strips}  ·  {pages} pages  ·  {days}"
+day_count_one = "{count} day"
+day_count_other = "{count} days"
+selected = "  ·  {count} selected ({pages} pages)"
+
+# ---------------------------------------------------------------- title bar and Home (M10)
+[home]
+home = "Home"
+start = "Start"
+recent = "Recent schedules"
+back = "Back to the open schedule"
+edited = "edited"
+conflicts = "Conflicts: {count}"
+red_flags = "Red flags: {count}"
+swap = "Swap the two panes"
+split_menu = "Split screen"
+
+[shortcuts]
+title = "Keyboard Shortcuts"
+everywhere = "Everywhere"
+move_selection = "Move the selection (also Up, Page Up, Page Down, Home, End)"
+extend_selection = "Extend the selection"
+open_strip = "Open the strip in the Breakdown"
+clear_selection = "Clear the selection"
+select_all = "Select everything"
+
+[breakdown_bar]
+quantity = "Quantity: {name}"
+use_in_daily = "Use in Daily Qty: {name}"
+use_in_daily_hint = "Untick it when this scene reuses what another scene of the same day already needs. The day total is then marked with *."
+new_sheet = "NEW SHEET"
+new_category = "NEW CATEGORY"
+not_scheduled = "Not scheduled"
+go_to_strip = "Double-click to show the strip on the Board"
+add_to = "Add to {category}: pick, or type a name and press Enter"
+remove = "Remove {name}"

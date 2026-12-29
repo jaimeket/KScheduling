@@ -287,6 +287,12 @@ impl ReportsScreen {
         }
     }
 
+    pub fn print(&mut self, history: &History) {
+        if self.built(history).is_ok() {
+            self.do_print(history);
+        }
+    }
+
     /// Writes the PDF to a temporary file and opens it in the system viewer, which prints.
     fn do_print(&mut self, history: &History) {
         let path: PathBuf = std::env::temp_dir().join(format!("{}.pdf", self.file_stem(history)));
@@ -330,10 +336,8 @@ impl ReportsScreen {
         self.page = self.page.min(pages.saturating_sub(1));
         ui.horizontal_wrapped(|ui| {
             let ready = error.is_none();
-            if ui
-                .add_enabled(ready, egui::Button::new(t!("reports_screen.export_pdf")))
-                .clicked()
-            {
+            let pdf = t!("reports_screen.export_pdf");
+            if ksched_ui::widgets::primary_button_enabled(ui, tokens, ready, pdf).clicked() {
                 self.do_export_pdf(history);
             }
             let excel = ready && self.def.kind.exports_excel();
@@ -354,7 +358,7 @@ impl ReportsScreen {
             if ksched_ui::widgets::icon_button_enabled(
                 ui,
                 self.page > 0,
-                "◀",
+                ksched_ui::Icon::Previous,
                 &t!("board_screen.previous"),
             )
             .clicked()
@@ -369,7 +373,7 @@ impl ReportsScreen {
             if ksched_ui::widgets::icon_button_enabled(
                 ui,
                 self.page + 1 < pages,
-                "▶",
+                ksched_ui::Icon::Next,
                 &t!("board_screen.next"),
             )
             .clicked()
@@ -384,18 +388,20 @@ impl ReportsScreen {
     }
 
     fn options(&mut self, ui: &mut egui::Ui, tokens: &Tokens, s: &Schedule) {
-        ui.label(RichText::new(t!("reports_screen.choose")).family(fonts::semibold()));
-        for kind in ReportKind::ALL {
-            if ui
-                .selectable_label(self.def.kind == kind, kind_title(kind))
-                .clicked()
-                && self.def.kind != kind
-            {
-                let keep = self.def.clone();
-                self.def = ReportDef { kind, ..keep };
-                self.page = 0;
+        ksched_ui::widgets::caption(ui, tokens, &t!("reports_screen.choose"));
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for kind in ReportKind::ALL {
+                let selected = self.def.kind == kind;
+                if ksched_ui::widgets::list_row(ui, tokens, selected, &kind_title(kind)).clicked()
+                    && self.def.kind != kind
+                {
+                    let keep = self.def.clone();
+                    self.def = ReportDef { kind, ..keep };
+                    self.page = 0;
+                }
             }
-        }
+        });
         ui.separator();
         let kind = self.def.kind;
         let uses_categories = !matches!(kind, ReportKind::OneLine | ReportKind::Calendar);
@@ -481,7 +487,7 @@ impl ReportsScreen {
             egui::CollapsingHeader::new(t!("reports_screen.categories"))
                 .id_salt("report-cats")
                 .show(ui, |ui| {
-                    for c in s.categories() {
+                    for c in s.all_categories() {
                         let mut on = self.def.categories.contains(&c.id);
                         if ui.checkbox(&mut on, category_name(c)).changed() {
                             toggle(&mut self.def.categories, c.id, on);
@@ -506,7 +512,15 @@ impl ReportsScreen {
                             None,
                             t!("reports_screen.all_elements"),
                         );
-                        for e in s.elements().take(500) {
+                        let chosen = &self.def.categories;
+                        let listed = |e: &&ksched_core::Element| {
+                            if chosen.is_empty() {
+                                s.header_of(e.id).is_none()
+                            } else {
+                                chosen.contains(&e.category)
+                            }
+                        };
+                        for e in s.elements().filter(listed).take(500) {
                             ui.selectable_value(&mut self.def.element, Some(e.id), &e.name);
                         }
                     });
@@ -862,7 +876,7 @@ mod tests {
                 set: "KITCHEN".into(),
                 int_ext: "INT".into(),
                 time_of_day: "DAY".into(),
-                elements: vec![ana],
+                elements: vec![ana.into()],
                 ..Default::default()
             };
             let last = h

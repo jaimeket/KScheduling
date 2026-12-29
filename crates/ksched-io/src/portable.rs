@@ -5,7 +5,9 @@
 //! category that is missing leaves its cell empty and is reported (the "missing Category"
 //! warning).
 
-use ksched_core::design::{Align, Cell, FieldKind, FontSize, MAX_ROWS, StripLayout};
+use ksched_core::design::{
+    Align, BarDesign, BarDesigns, Cell, CellStyle, FieldKind, FontSize, MAX_ROWS, StripLayout,
+};
 use ksched_core::{CategoryId, LayoutId, Schedule};
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +33,7 @@ pub(crate) fn reference(s: &Schedule, id: CategoryId) -> Option<CategoryRef> {
 
 /// The category a reference names in this schedule.
 pub(crate) fn resolve(s: &Schedule, r: &CategoryRef) -> Option<CategoryId> {
-    s.categories()
+    s.all_categories()
         .find(|c| match (&r.builtin, &c.builtin) {
             (Some(a), Some(b)) => a == b,
             (None, None) => c.name.eq_ignore_ascii_case(&r.name),
@@ -151,6 +153,15 @@ struct PortableCell {
     align: Align,
     #[serde(default)]
     size: FontSize,
+    #[serde(default)]
+    style: CellStyle,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PortableBar {
+    rows: Vec<Vec<PortableCell>>,
+    #[serde(default)]
+    fill: Option<[u8; 3]>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -163,6 +174,45 @@ struct LayoutFile {
     show_conflicts: bool,
     #[serde(default = "yes")]
     show_red_flags: bool,
+    #[serde(default)]
+    day_break: Option<PortableBar>,
+    #[serde(default)]
+    shoot_day: Option<PortableBar>,
+    #[serde(default)]
+    banner: Option<PortableBar>,
+    #[serde(default)]
+    unit_banner: Option<PortableBar>,
+}
+
+fn export_rows(s: &Schedule, rows: &[Vec<Cell>]) -> Vec<Vec<PortableCell>> {
+    let cell = |c: &Cell| PortableCell {
+        field: to_portable(s, &c.field),
+        weight: c.weight,
+        align: c.align,
+        size: c.size,
+        style: c.style,
+    };
+    rows.iter()
+        .map(|row| row.iter().map(cell).collect())
+        .collect()
+}
+
+fn import_rows(
+    s: &Schedule,
+    rows: &[Vec<PortableCell>],
+    missing: &mut Vec<String>,
+) -> Vec<Vec<Cell>> {
+    let mut cell = |c: &PortableCell| Cell {
+        field: from_portable(s, &c.field, missing),
+        weight: c.weight.max(1),
+        align: c.align,
+        size: c.size,
+        style: c.style,
+    };
+    rows.iter()
+        .take(MAX_ROWS)
+        .map(|row| row.iter().map(&mut cell).collect())
+        .collect()
 }
 
 fn yes() -> bool {
@@ -181,26 +231,23 @@ pub struct ImportedLayout {
 }
 
 pub fn export_layout(s: &Schedule, layout: &StripLayout) -> Result<Vec<u8>, IoError> {
+    let bar = |b: &Option<BarDesign>| {
+        b.as_ref().map(|b| PortableBar {
+            rows: export_rows(s, &b.rows),
+            fill: b.fill,
+        })
+    };
     let file = LayoutFile {
         format_version: FORMAT_VERSION,
         kind: LAYOUT_KIND.into(),
         name: layout.name.clone(),
-        rows: layout
-            .rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|c| PortableCell {
-                        field: to_portable(s, &c.field),
-                        weight: c.weight,
-                        align: c.align,
-                        size: c.size,
-                    })
-                    .collect()
-            })
-            .collect(),
+        rows: export_rows(s, &layout.rows),
         show_conflicts: layout.show_conflicts,
         show_red_flags: layout.show_red_flags,
+        day_break: bar(&layout.bars.day_break),
+        shoot_day: bar(&layout.bars.shoot_day),
+        banner: bar(&layout.bars.banner),
+        unit_banner: bar(&layout.bars.unit_banner),
     };
     let mut bytes = serde_json::to_vec_pretty(&file)?;
     bytes.push(b'\n');
@@ -221,21 +268,19 @@ pub fn import_layout(s: &Schedule, bytes: &[u8], id: LayoutId) -> Result<Importe
         )));
     }
     let mut missing = Vec::new();
-    let rows = file
-        .rows
-        .iter()
-        .take(MAX_ROWS)
-        .map(|row| {
-            row.iter()
-                .map(|c| Cell {
-                    field: from_portable(s, &c.field, &mut missing),
-                    weight: c.weight.max(1),
-                    align: c.align,
-                    size: c.size,
-                })
-                .collect()
+    let rows = import_rows(s, &file.rows, &mut missing);
+    let mut bar = |b: &Option<PortableBar>| {
+        b.as_ref().map(|b| BarDesign {
+            rows: import_rows(s, &b.rows, &mut missing),
+            fill: b.fill,
         })
-        .collect();
+    };
+    let bars = BarDesigns {
+        day_break: bar(&file.day_break),
+        shoot_day: bar(&file.shoot_day),
+        banner: bar(&file.banner),
+        unit_banner: bar(&file.unit_banner),
+    };
     Ok(ImportedLayout {
         layout: StripLayout {
             id,
@@ -243,6 +288,7 @@ pub fn import_layout(s: &Schedule, bytes: &[u8], id: LayoutId) -> Result<Importe
             rows,
             show_conflicts: file.show_conflicts,
             show_red_flags: file.show_red_flags,
+            bars,
         },
         missing,
     })
@@ -336,7 +382,17 @@ mod tests {
     #[test]
     fn a_layout_round_trips_and_gets_the_new_id() {
         let (mut h, cast, _) = schedule_with_extra_category();
-        let layout = default_layout(LayoutId(1), "My strip", Some(cast));
+        let mut layout = default_layout(LayoutId(1), "My strip", Some(cast));
+        layout.rows[0][0].style = CellStyle {
+            bold: true,
+            merge_down: 1,
+            color: Some([1, 2, 3]),
+            ..Default::default()
+        };
+        layout.bars.unit_banner = Some(BarDesign {
+            rows: vec![vec![Cell::new(FieldKind::ElementQuantity(cast), 5)]],
+            fill: Some([9, 8, 7]),
+        });
         let bytes = export_layout(h.schedule(), &layout).unwrap();
         let id = h.schedule_mut_for_ids().new_layout_id();
         let imported = import_layout(h.schedule(), &bytes, id).unwrap();

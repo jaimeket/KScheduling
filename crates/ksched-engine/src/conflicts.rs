@@ -3,7 +3,8 @@
 //! - A **conflict**: the same element is scheduled on the same shooting date in two or more
 //!   Sub-Boards of a Board. Only Sub-Boards with Day Breaks and dates take part. Elements (and
 //!   categories) marked "Exclude from Board" are left out, and so are elements that have a red
-//!   flag that day (those show up in the Red Flag Report instead).
+//!   flag that day (those show up in the Red Flag Report instead). Of the header fields, only a
+//!   Set or a Location can conflict: two units may share a time of day or a script day.
 //! - A **red flag hit**: an element with a red flag on a date is scheduled that day.
 
 use std::collections::{BTreeMap, HashMap};
@@ -42,8 +43,9 @@ pub struct RedFlagHit {
 fn counts_for_conflicts(s: &Schedule, element: ElementId) -> bool {
     s.element(element).is_some_and(|e| {
         !e.exclude_from_board
-            && s.category(e.category)
-                .is_some_and(|c| !c.exclude_from_board)
+            && s.category(e.category).is_some_and(|c| {
+                !c.exclude_from_board && c.header().is_none_or(|h| h.can_conflict())
+            })
     })
 }
 
@@ -75,8 +77,8 @@ pub fn conflicts(s: &Schedule, board: BoardId) -> Vec<Conflict> {
         let mut per_element: BTreeMap<ElementId, Vec<SheetId>> = BTreeMap::new();
         for id in strips {
             let Some(sheet) = s.sheet(id) else { continue };
-            for e in &sheet.elements {
-                per_element.entry(*e).or_default().push(id);
+            for e in sheet.all_element_ids() {
+                per_element.entry(e).or_default().push(id);
             }
         }
         for (element, sheets) in per_element {
@@ -124,10 +126,7 @@ pub fn red_flag_hits(s: &Schedule, board: BoardId, sub: SubBoardId) -> Vec<RedFl
             let sheets: Vec<SheetId> = strips
                 .iter()
                 .copied()
-                .filter(|id| {
-                    s.sheet(*id)
-                        .is_some_and(|sh| sh.elements.contains(&flag.element))
-                })
+                .filter(|id| s.sheet(*id).is_some_and(|sh| sh.has(flag.element)))
                 .collect();
             if !sheets.is_empty() {
                 out.push(RedFlagHit {
@@ -220,7 +219,7 @@ mod tests {
                 h.schedule(),
                 Sheet {
                     id,
-                    elements: els.to_vec(),
+                    elements: els.iter().map(|e| (*e).into()).collect(),
                     ..Default::default()
                 },
                 board,
@@ -284,6 +283,28 @@ mod tests {
     }
 
     #[test]
+    fn of_the_header_fields_only_the_set_and_the_location_conflict() {
+        let mut w = world();
+        for id in w.h.schedule().sheets().map(|s| s.id).collect::<Vec<_>>() {
+            let mut sheet = w.h.schedule().sheet(id).unwrap().clone();
+            sheet.elements.clear();
+            for key in ksched_core::HeaderKey::ALL {
+                *sheet.header_text_mut(key) = "SAME".into();
+            }
+            w.h.execute(Command::UpdateSheet(sheet)).unwrap();
+        }
+        let s = w.h.schedule();
+        let mut found: Vec<_> = conflicts(s, w.board)
+            .iter()
+            .filter(|c| c.date == date(2026, 10, 19))
+            .map(|c| s.header_of(c.element).unwrap())
+            .collect();
+        found.sort();
+        use ksched_core::HeaderKey::{Location, Set};
+        assert_eq!(found, [Set, Location]);
+    }
+
+    #[test]
     fn moving_a_unit_by_a_day_removes_the_conflict() {
         let mut w = world();
         w.h.execute(Command::Board(BoardCommand::SetSubBoardSettings {
@@ -305,7 +326,7 @@ mod tests {
         let id = w.h.schedule_mut_for_ids().new_sheet_id();
         let sheet = Sheet {
             id,
-            elements: vec![w.ana],
+            elements: vec![w.ana.into()],
             ..Default::default()
         };
         let cmd = ops::add_sheet(w.h.schedule(), sheet, w.board, w.unit1, None).unwrap();

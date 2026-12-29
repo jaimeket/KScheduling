@@ -75,6 +75,58 @@ pub struct Cell {
     pub align: Align,
     #[serde(default)]
     pub size: FontSize,
+    #[serde(default)]
+    pub style: CellStyle,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VAlign {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineStyle {
+    #[default]
+    Solid,
+    Dotted,
+    None,
+}
+
+/// The finer look of a cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CellStyle {
+    pub bold: bool,
+    pub italic: bool,
+    pub valign: VAlign,
+    /// How many rows below this one the cell also covers.
+    pub merge_down: u8,
+    /// The line at its right edge.
+    pub line: LineStyle,
+    /// Shrink the text until it fits.
+    pub scale_to_fit: bool,
+    pub color: Option<[u8; 3]>,
+}
+
+/// The design of a Day Break, Shoot Day, Banner or Unit Banner.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarDesign {
+    pub rows: Vec<Vec<Cell>>,
+    pub fill: Option<[u8; 3]>,
+}
+
+/// The four bars of a layout. `None` is the usual look.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarDesigns {
+    pub day_break: Option<BarDesign>,
+    pub shoot_day: Option<BarDesign>,
+    pub banner: Option<BarDesign>,
+    pub unit_banner: Option<BarDesign>,
 }
 
 impl Cell {
@@ -84,6 +136,7 @@ impl Cell {
             weight,
             align: Align::Left,
             size: FontSize::Default,
+            style: CellStyle::default(),
         }
     }
 }
@@ -100,6 +153,8 @@ pub struct StripLayout {
     /// Show the red flag icon on strips drawn with this layout.
     #[serde(default = "yes")]
     pub show_red_flags: bool,
+    #[serde(default)]
+    pub bars: BarDesigns,
 }
 
 fn yes() -> bool {
@@ -128,10 +183,16 @@ impl ColorRule {
 }
 
 /// The conventional stripboard colours (a general breakdown convention, editable by the user):
-/// day exterior yellow, night exterior green, day interior white, night interior blue.
+/// day exterior yellow, night exterior green, day interior white, night interior blue, and pink to
+/// peach between day and night.
 pub fn default_color_rules() -> Vec<ColorRule> {
     let rule = |ie: &str, tod: &str, fill: [u8; 3]| ColorRule {
         int_ext: Some(ie.into()),
+        time_of_day: Some(tod.into()),
+        fill,
+    };
+    let any = |tod: &str, fill: [u8; 3]| ColorRule {
+        int_ext: None,
         time_of_day: Some(tod.into()),
         fill,
     };
@@ -140,6 +201,11 @@ pub fn default_color_rules() -> Vec<ColorRule> {
         rule("EXT", "NIGHT", [0x7F, 0xC8, 0x7B]),
         rule("INT", "DAY", [0xF2, 0xF2, 0xF2]),
         rule("INT", "NIGHT", [0x6F, 0xA3, 0xE0]),
+        any("DAWN", [0xF6, 0xC1, 0xCB]),
+        any("MORNING", [0xF9, 0xD3, 0xC4]),
+        any("MAGIC HOUR", [0xF7, 0xB7, 0x9B]),
+        any("DUSK", [0xEE, 0xA3, 0xAE]),
+        any("EVENING", [0xE7, 0x9A, 0x8C]),
         ColorRule {
             int_ext: None,
             time_of_day: None,
@@ -182,6 +248,7 @@ pub fn default_layout(id: LayoutId, name: &str, cast: Option<CategoryId>) -> Str
         rows: vec![first, second],
         show_conflicts: true,
         show_red_flags: true,
+        bars: BarDesigns::default(),
     }
 }
 
@@ -194,7 +261,8 @@ mod tests {
         let rules = default_color_rules();
         assert_eq!(strip_color(&rules, "EXT", "DAY"), [0xF2, 0xD5, 0x5B]);
         assert_eq!(strip_color(&rules, "int", " night "), [0x6F, 0xA3, 0xE0]);
-        assert_eq!(strip_color(&rules, "INT/EXT", "DAWN"), [0xD9, 0xD9, 0xD9]);
+        assert_eq!(strip_color(&rules, "INT/EXT", "DAWN"), [0xF6, 0xC1, 0xCB]);
+        assert_eq!(strip_color(&rules, "INT/EXT", "DAY"), [0xD9, 0xD9, 0xD9]);
         assert_eq!(strip_color(&[], "EXT", "DAY"), [0xD9, 0xD9, 0xD9]);
     }
 }

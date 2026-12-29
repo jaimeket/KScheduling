@@ -45,9 +45,8 @@ fn category_rows(ctx: &Ctx, sheet: &Sheet) -> Vec<Row> {
         .into_iter()
         .filter_map(|cat| {
             let names: Vec<String> = sheet
-                .elements
-                .iter()
-                .filter_map(|e| ctx.s.element(*e))
+                .all_element_ids()
+                .filter_map(|e| ctx.s.element(e))
                 .filter(|e| e.category == cat)
                 .map(|e| e.name.clone())
                 .collect();

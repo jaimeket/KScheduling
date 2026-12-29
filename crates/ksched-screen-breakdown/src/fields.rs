@@ -90,8 +90,42 @@ impl HeaderField {
         }
     }
 
-    pub fn multiline(self) -> bool {
-        matches!(self, HeaderField::Synopsis | HeaderField::Comments)
+    /// The order a new user sees, as in Movie Magic; fields can be dragged to another place.
+    pub const DEFAULT_ORDER: [HeaderField; 17] = [
+        HeaderField::IntExt,
+        HeaderField::SceneNumber,
+        HeaderField::Set,
+        HeaderField::TimeOfDay,
+        HeaderField::ShootTime,
+        HeaderField::Synopsis,
+        HeaderField::Pages,
+        HeaderField::ScriptPages,
+        HeaderField::ScriptDay,
+        HeaderField::Location,
+        HeaderField::ScreenTime,
+        HeaderField::Unit,
+        HeaderField::Sequence,
+        HeaderField::Episode,
+        HeaderField::Sunrise,
+        HeaderField::Sunset,
+        HeaderField::Comments,
+    ];
+
+    /// The narrowest the text box may be, and its share of the space left in its row.
+    pub fn width(self) -> (f32, f32) {
+        match self {
+            HeaderField::Synopsis => (300.0, 5.0),
+            HeaderField::Set => (220.0, 3.0),
+            HeaderField::Comments => (200.0, 4.0),
+            HeaderField::Location => (170.0, 2.0),
+            HeaderField::TimeOfDay
+            | HeaderField::Unit
+            | HeaderField::Sequence
+            | HeaderField::Episode => (90.0, 1.0),
+            HeaderField::ScriptDay => (70.0, 0.5),
+            HeaderField::IntExt | HeaderField::SceneNumber => (64.0, 0.5),
+            _ => (54.0, 0.0),
+        }
     }
 
     /// The field as shown in its text box.

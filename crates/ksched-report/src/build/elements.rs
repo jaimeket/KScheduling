@@ -8,16 +8,12 @@ use super::{BAND, Ctx, date_text};
 use crate::defs::{PageBreak, ReportError};
 use crate::doc::{Align, Cell, CellImage, Row, RowKind, Section};
 
-/// Elements of a category in Board ID order (numbers first), then by name.
+/// Elements of a category in the order chosen for it.
 fn elements_of<'a>(ctx: &Ctx<'a>, cat: CategoryId) -> Vec<&'a Element> {
-    let mut list: Vec<&Element> = ctx.s.elements().filter(|e| e.category == cat).collect();
+    let mut list = ksched_core::ops::elements_in_order(ctx.s, cat);
     if let Some(only) = ctx.def.element {
         list.retain(|e| e.id == only);
     }
-    list.sort_by(|a, b| {
-        ksched_core::ops::natural_cmp(&a.board_id, &b.board_id)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
     list
 }
 
@@ -31,7 +27,7 @@ fn scheduled<'a>(
         .iter()
         .filter_map(|i| {
             if let Item::Strip(id) = i {
-                ctx.s.sheet(*id)
+                ctx.s.sheet(*id).filter(|sh| !sh.is_omitted())
             } else {
                 None
             }
@@ -69,10 +65,7 @@ pub(super) fn list(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
             .kind(RowKind::Header),
         );
         for e in elements {
-            let mine: Vec<_> = strips
-                .iter()
-                .filter(|(sh, _)| sh.elements.contains(&e.id))
-                .collect();
+            let mine: Vec<_> = strips.iter().filter(|(sh, _)| sh.has(e.id)).collect();
             let mut days: Vec<u32> = mine
                 .iter()
                 .filter_map(|(_, d)| d.map(|d| d.number))
@@ -126,7 +119,7 @@ pub(super) fn detail(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
         let mine: Vec<_> = strips
             .iter()
             .filter(|(sh, day)| {
-                sh.elements.contains(&id)
+                sh.has(id)
                     && (ctx.def.from.is_none() && ctx.def.to.is_none()
                         || ctx.in_range(day.and_then(|d| d.date)))
             })

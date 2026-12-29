@@ -162,7 +162,7 @@ impl EventDialog {
         ui.horizontal_wrapped(|ui| {
             for id in &self.event.elements {
                 if let Some(e) = s.element(*id)
-                    && ui.small_button(format!("{} ✕", e.name)).clicked()
+                    && ui.small_button(format!("{}  ×", e.name)).clicked()
                 {
                     remove = Some(*id);
                 }
@@ -178,7 +178,7 @@ impl EventDialog {
         );
         let needle = self.search.trim().to_lowercase();
         let matches: Vec<(ElementId, String)> = s
-            .elements()
+            .bookable_elements()
             .filter(|e| {
                 !self.event.elements.contains(&e.id)
                     && (needle.is_empty() || e.name.to_lowercase().contains(&needle))
@@ -186,7 +186,7 @@ impl EventDialog {
             .take(8)
             .map(|e| (e.id, e.name.clone()))
             .collect();
-        if s.elements().next().is_none() {
+        if s.bookable_elements().next().is_none() {
             ui.label(RichText::new(t!("calendar_screen.event_no_elements")).weak());
         }
         for (id, name) in matches {

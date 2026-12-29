@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
+use crate::design::{Align, FontSize};
 use crate::ids::{
     BannerId, BoardId, DayBreakId, ElementId, EventId, LayoutId, SheetId, SubBoardId,
 };
@@ -36,6 +37,39 @@ pub struct Banner {
     /// Minutes added to the day's estimated time.
     #[serde(default)]
     pub duration_minutes: u32,
+    /// A Unit Banner: the strips below it, down to the next one or the Day Break, are this unit's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<ElementId>,
+    #[serde(default)]
+    pub style: BannerStyle,
+}
+
+/// How a Banner looks. The defaults are the usual orange banner (teal for a Unit Banner).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BannerStyle {
+    pub bold: bool,
+    pub italic: bool,
+    pub size: FontSize,
+    pub align: Align,
+    pub color: Option<[u8; 3]>,
+}
+
+pub const BANNER_COLOR: [u8; 3] = [0xF2, 0xA6, 0x5A];
+pub const UNIT_BANNER_COLOR: [u8; 3] = [0x5F, 0xB8, 0xAE];
+
+impl Banner {
+    pub fn is_unit(&self) -> bool {
+        self.unit.is_some()
+    }
+
+    pub fn fill(&self) -> [u8; 3] {
+        self.style.color.unwrap_or(if self.is_unit() {
+            UNIT_BANNER_COLOR
+        } else {
+            BANNER_COLOR
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

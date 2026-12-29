@@ -8,25 +8,28 @@ pub mod command;
 pub mod design;
 pub mod drag;
 pub mod find;
+pub mod header;
 pub mod ids;
 pub mod model;
 pub mod ops;
 pub mod values;
 
 pub use board::{
-    Banner, BannerSize, Board, DayBreak, DoodRule, Event, EventKind, Item, SubBoard,
+    Banner, BannerSize, BannerStyle, Board, DayBreak, DoodRule, Event, EventKind, Item, SubBoard,
     SubBoardSettings,
 };
 pub use board_cmds::BoardCommand;
 pub use command::{Command, History};
 pub use drag::StripDrag;
+pub use header::HeaderKey;
 pub use ids::{
     BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId,
-    RedFlagTypeId, SheetId, SubBoardId,
+    RedFlagTypeId, RevisionId, SheetId, SubBoardId,
 };
 pub use model::{
-    BUILTIN_CATEGORIES, Category, Element, ElementLink, EpisodeScope, Image, ProductionInfo,
-    RedFlag, RedFlagType, Schedule, Sheet,
+    Assignment, BUILTIN_CATEGORIES, Category, Element, ElementLink, ElementSort, EpisodeScope,
+    HeaderLayout, Image, Labels, ProductionInfo, RedFlag, RedFlagType, SavedReport, Schedule,
+    ScriptRevision, Sheet, SheetStatus,
 };
 pub use values::{ClockTime, DateFormat, PageCount, ScreenTime, ValueError, WeekStart};
 

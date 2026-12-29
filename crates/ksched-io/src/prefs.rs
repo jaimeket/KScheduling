@@ -7,8 +7,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::IoError;
 
+/// Preferences > Appearance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    #[default]
+    Dark,
+    LightGrey,
+}
+
+/// Interface sizes offered, in percent.
+pub const SCALES: [u16; 7] = [90, 100, 110, 120, 130, 140, 150];
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preferences {
+    #[serde(default)]
+    pub theme: ThemeChoice,
+    /// Interface size in percent.
+    #[serde(default = "full_size")]
+    pub scale: u16,
+    /// Tighter rows and buttons.
+    #[serde(default)]
+    pub compact: bool,
     /// A language code (`en`, `es`...).
     #[serde(default = "english")]
     pub language: String,
@@ -24,6 +43,10 @@ pub struct Preferences {
     pub autosave_to_file: bool,
 }
 
+fn full_size() -> u16 {
+    100
+}
+
 fn english() -> String {
     "en".into()
 }
@@ -31,6 +54,9 @@ fn english() -> String {
 impl Default for Preferences {
     fn default() -> Self {
         Preferences {
+            theme: ThemeChoice::default(),
+            scale: full_size(),
+            compact: false,
             language: english(),
             week_start: WeekStart::default(),
             date_format: DateFormat::default(),
@@ -183,6 +209,9 @@ mod tests {
             week_start: WeekStart::Monday,
             date_format: DateFormat::Iso,
             show_keys: true,
+            theme: ThemeChoice::LightGrey,
+            scale: 120,
+            compact: true,
             autosave_to_file: true,
         };
         prefs.save(&path).unwrap();

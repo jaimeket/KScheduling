@@ -6,26 +6,18 @@
 use std::collections::HashMap;
 
 use egui::{Frame, Id, RichText, TextEdit, vec2};
-use ksched_core::command::Command;
+use ksched_core::command::{Command, CommandError};
 use ksched_core::{
-    Category, CategoryId, Element, ElementId, ElementLink, EpisodeScope, History, ops,
+    Category, CategoryId, Element, ElementId, ElementLink, ElementSort, EpisodeScope, History, ops,
 };
 use ksched_i18n::{t, tr};
 use ksched_screen_flags::FlagsUi;
 use ksched_screen_images::ImagesUi;
 use ksched_ui::{Tokens, fonts};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Sort {
-    #[default]
-    BoardId,
-    Name,
-}
-
 pub struct Elements {
     category: Option<CategoryId>,
     element: Option<ElementId>,
-    sort: Sort,
     renumber_start: u64,
     new_element: String,
     new_category: String,
@@ -36,6 +28,8 @@ pub struct Elements {
     link_target: Option<ElementId>,
     link_scope: String,
     link_retroactive: bool,
+    /// The last change was refused, and why.
+    refused: Option<CommandError>,
 }
 
 impl Default for Elements {
@@ -43,7 +37,6 @@ impl Default for Elements {
         Elements {
             category: None,
             element: None,
-            sort: Sort::default(),
             renumber_start: 1,
             new_element: String::new(),
             new_category: String::new(),
@@ -54,6 +47,7 @@ impl Default for Elements {
             link_target: None,
             link_scope: String::new(),
             link_retroactive: true,
+            refused: None,
         }
     }
 }
@@ -63,25 +57,6 @@ fn category_name(c: &Category) -> String {
         Some(key) => tr(&format!("categories.{key}")),
         None => c.name.clone(),
     }
-}
-
-/// Elements in display order: numeric Board IDs first (by number), then other IDs, then by name.
-fn sorted_elements(history: &History, category: CategoryId, sort: Sort) -> Vec<Element> {
-    let mut list: Vec<Element> = history
-        .schedule()
-        .elements()
-        .filter(|e| e.category == category)
-        .cloned()
-        .collect();
-    let by_name = |e: &Element| e.name.to_lowercase();
-    match sort {
-        Sort::Name => list.sort_by_key(by_name),
-        Sort::BoardId => list.sort_by_key(|e| {
-            let number = e.board_id.trim().parse::<u64>().ok();
-            (number.is_none(), number, e.board_id.clone(), by_name(e))
-        }),
-    }
-    list
 }
 
 impl Elements {
@@ -99,7 +74,9 @@ impl Elements {
         egui::Panel::left("elements-categories")
             .default_size(240.0)
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(8.0))
-            .show(ui, |ui| self.category_list(ui, history, &mut commands));
+            .show(ui, |ui| {
+                self.category_list(ui, tokens, history, &mut commands)
+            });
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(16.0))
             .show(ui, |ui| {
@@ -114,32 +91,29 @@ impl Elements {
                 });
             });
         self.flags_ui.show(ui.ctx(), history);
-        match commands.len() {
-            0 => {}
-            1 => {
-                let _ = history.execute(commands.remove(0));
-            }
-            _ => {
-                let _ = history.execute(Command::Compound(commands));
-            }
-        }
+        let command = match commands.len() {
+            0 => return,
+            1 => commands.remove(0),
+            _ => Command::Compound(commands),
+        };
+        self.refused = history.execute(command).err();
     }
 
     fn category_list(
         &mut self,
         ui: &mut egui::Ui,
+        tokens: &Tokens,
         history: &mut History,
         commands: &mut Vec<Command>,
     ) {
-        ui.label(RichText::new(t!("elements_screen.categories")).family(fonts::semibold()));
-        ui.separator();
+        ksched_ui::widgets::caption(ui, tokens, &t!("elements_screen.categories"));
         let mut counts: HashMap<CategoryId, usize> = HashMap::new();
         for e in history.schedule().elements() {
             *counts.entry(e.category).or_default() += 1;
         }
         let rows: Vec<(CategoryId, String)> = history
             .schedule()
-            .categories()
+            .all_categories()
             .map(|c| {
                 (
                     c.id,
@@ -154,14 +128,13 @@ impl Elements {
         egui::ScrollArea::vertical()
             .max_height(ui.available_height() - 40.0)
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 for (id, label) in rows {
-                    let resp = ui.add_sized(
-                        vec2(ui.available_width(), 22.0),
-                        egui::Button::selectable(self.category == Some(id), label),
-                    );
-                    if resp.clicked() {
+                    let selected = self.category == Some(id);
+                    if ksched_ui::widgets::list_row(ui, tokens, selected, &label).clicked() {
                         self.category = Some(id);
                         self.element = None;
+                        self.refused = None;
                     }
                 }
             });
@@ -214,39 +187,53 @@ impl Elements {
             });
         }
 
-        ui.add_space(8.0);
-        if ui.button(t!("flags_ui.types_button")).clicked() {
-            self.flags_ui.open_types();
-        }
-        ui.checkbox(
-            &mut updated.auto_board_id,
-            t!("elements.automatic_board_id"),
-        );
-        ui.checkbox(
-            &mut updated.exclude_from_board,
-            t!("elements.exclude_from_board"),
-        );
-        ui.checkbox(
-            &mut updated.allow_drop_pickup,
-            t!("elements.allow_drop_pickup"),
-        );
-        ui.checkbox(
-            &mut updated.use_in_daily_quantity,
-            t!("elements.use_in_daily_quantity"),
-        );
+        ui.add_space(6.0);
+        // A sheet has one of each header element, with no quantity.
+        let header = cat.header().is_some();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            if !header {
+                ui.checkbox(
+                    &mut updated.use_in_daily_quantity,
+                    t!("elements.use_in_daily_quantity"),
+                );
+            }
+            for (value, name) in [
+                (
+                    &mut updated.auto_board_id,
+                    t!("elements.automatic_board_id"),
+                ),
+                (
+                    &mut updated.exclude_from_board,
+                    t!("elements.exclude_from_board"),
+                ),
+                (
+                    &mut updated.allow_drop_pickup,
+                    t!("elements.allow_drop_pickup"),
+                ),
+            ] {
+                ui.checkbox(value, name);
+            }
+        });
         ui.horizontal(|ui| {
             ui.label(t!("elements.min_days_between_drop_pickup"));
             ui.add(egui::DragValue::new(&mut updated.min_days_drop_pickup).range(0..=365));
+            ui.add_space(12.0);
+            if ui.button(t!("flags_ui.types_button")).clicked() {
+                self.flags_ui.open_types();
+            }
         });
 
         ui.add_space(8.0);
-        ui.label(RichText::new(t!("elements.element_properties")).color(tokens.accent));
+        ui.label(RichText::new(t!("elements.element_properties")).family(fonts::semibold()));
         let mut remove = None;
         for (i, name) in cat.property_schema.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.add_space(16.0);
                 ui.label(name);
-                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
+                if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
+                    .clicked()
+                {
                     remove = Some(i);
                 }
             });
@@ -311,23 +298,32 @@ impl Elements {
                 }
             }
             ui.add_space(16.0);
-            ui.selectable_value(
-                &mut self.sort,
-                Sort::BoardId,
+            let mut sort = cat.sort;
+            let (id, name) = (
                 t!("elements_screen.sort_by_id"),
-            );
-            ui.selectable_value(
-                &mut self.sort,
-                Sort::Name,
                 t!("elements_screen.sort_by_name"),
             );
+            ui.selectable_value(&mut sort, ElementSort::BoardId, id);
+            ui.selectable_value(&mut sort, ElementSort::Name, name);
+            if sort != cat.sort {
+                commands.push(Command::UpdateCategory(Category {
+                    sort,
+                    ..cat.clone()
+                }));
+            }
         });
+        if let Some(e) = &self.refused {
+            let text = match e {
+                CommandError::Duplicate => t!("elements_screen.name_taken"),
+                other => other.to_string(),
+            };
+            ui.colored_label(tokens.danger, text);
+        }
         ui.horizontal(|ui| {
-            ui.label(t!("elements.renumber_id"));
             ui.label(t!("elements_screen.renumber_from"));
             ui.add(egui::DragValue::new(&mut self.renumber_start).range(0..=100_000));
             if ui.button(t!("elements.renumber_id")).clicked() {
-                let order: Vec<ElementId> = sorted_elements(history, cat.id, self.sort)
+                let order: Vec<ElementId> = ops::elements_in_order(history.schedule(), cat.id)
                     .iter()
                     .map(|e| e.id)
                     .collect();
@@ -340,15 +336,18 @@ impl Elements {
         });
         ui.add_space(6.0);
 
-        let list = sorted_elements(history, cat.id, self.sort);
+        let list: Vec<Element> = ops::elements_in_order(history.schedule(), cat.id)
+            .into_iter()
+            .cloned()
+            .collect();
         if list.is_empty() {
             ui.label(RichText::new(t!("elements_screen.no_elements")).color(tokens.text_dim));
             return;
         }
         let mut used: HashMap<ElementId, usize> = HashMap::new();
         for sheet in history.schedule().sheets() {
-            for e in &sheet.elements {
-                *used.entry(*e).or_default() += 1;
+            for e in sheet.all_element_ids() {
+                *used.entry(e).or_default() += 1;
             }
         }
         let others: Vec<Category> = history
@@ -357,6 +356,8 @@ impl Elements {
             .filter(|c| c.id != cat.id)
             .cloned()
             .collect();
+        // A Location stays a Location.
+        let can_move = cat.header().is_none();
 
         egui::Grid::new("element-table")
             .striped(true)
@@ -401,15 +402,17 @@ impl Elements {
                             Some(e.id)
                         };
                     }
-                    egui::ComboBox::from_id_salt(("move", e.id.0))
-                        .selected_text(t!("common.move_to"))
-                        .show_ui(ui, |ui| {
-                            for c in &others {
-                                if ui.selectable_label(false, category_name(c)).clicked() {
-                                    updated.category = c.id;
+                    ui.add_enabled_ui(can_move, |ui| {
+                        egui::ComboBox::from_id_salt(("move", e.id.0))
+                            .selected_text(t!("common.move_to"))
+                            .show_ui(ui, |ui| {
+                                for c in &others {
+                                    if ui.selectable_label(false, category_name(c)).clicked() {
+                                        updated.category = c.id;
+                                    }
                                 }
-                            }
-                        });
+                            });
+                    });
                     egui::ComboBox::from_id_salt(("merge", e.id.0))
                         .selected_text(t!("common.merge"))
                         .show_ui(ui, |ui| {
@@ -422,7 +425,13 @@ impl Elements {
                                 }
                             }
                         });
-                    if ui.button(t!("elements.delete_element")).clicked() {
+                    if ksched_ui::widgets::icon_button(
+                        ui,
+                        ksched_ui::Icon::Trash,
+                        &t!("elements.delete_element"),
+                    )
+                    .clicked()
+                    {
                         commands.push(Command::RemoveElement(e.id));
                     }
                     ui.end_row();
@@ -460,7 +469,7 @@ impl Elements {
                 t!("elements_screen.edit_element"),
                 e.name
             ))
-            .color(tokens.accent),
+            .color(tokens.accent_ink),
         );
         let mut updated = e.clone();
         ui.checkbox(
@@ -494,7 +503,7 @@ impl Elements {
         ui.label(
             RichText::new(t!("images_ui.images"))
                 .family(fonts::semibold())
-                .color(tokens.accent),
+                .color(tokens.accent_ink),
         );
         self.images.gallery(
             ui,
@@ -503,7 +512,9 @@ impl Elements {
             ksched_core::ops::ImageOwner::Element(e.id),
             72.0,
         );
-        self.links_section(ui, tokens, history, e, commands);
+        if cat.header().is_none() {
+            self.links_section(ui, tokens, history, e, commands);
+        }
         ui.add_space(8.0);
         if ksched_screen_flags::element_flags(ui, tokens, history, e.id) {
             self.flags_ui.open_add(Some(e.id), None);
@@ -524,7 +535,7 @@ impl Elements {
         ui.label(
             RichText::new(t!("elements_links.links"))
                 .family(fonts::semibold())
-                .color(tokens.accent),
+                .color(tokens.accent_ink),
         );
         for link in &e.links {
             let name = s
@@ -537,7 +548,8 @@ impl Elements {
             };
             ui.horizontal(|ui| {
                 ui.label(format!("{name}  ({scope})"));
-                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked()
+                if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
+                    .clicked()
                     && let Ok(cmd) = ops::remove_link(s, e.id, link.target)
                 {
                     commands.push(cmd);
@@ -553,7 +565,7 @@ impl Elements {
                 .selected_text(current)
                 .show_ui(ui, |ui| {
                     for other in s
-                        .elements()
+                        .panel_elements()
                         .filter(|o| o.id != e.id && !e.links.iter().any(|l| l.target == o.id))
                         .take(300)
                     {
@@ -605,7 +617,11 @@ impl Elements {
         if !focused {
             *buf = current.to_string();
         }
-        let resp = ui.add(TextEdit::singleline(buf).id(id).desired_width(width));
+        // In a table a text box is otherwise squeezed to what the column had last frame.
+        let resp = ui.add_sized(
+            vec2(width, 20.0),
+            TextEdit::singleline(buf).id(id).desired_width(width),
+        );
         (resp.lost_focus() && buf.trim() != current).then(|| buf.clone())
     }
 }
@@ -698,6 +714,51 @@ mod tests {
     }
 
     #[test]
+    fn locations_are_listed_and_a_name_already_taken_is_refused_with_a_reason() {
+        let mut history = with_cast(&[]);
+        for location in ["Stage 1", "Stage 2", "Stage 1"] {
+            let id = history.schedule_mut_for_ids().new_sheet_id();
+            history
+                .execute(Command::InsertSheet(ksched_core::Sheet {
+                    id,
+                    location: location.into(),
+                    ..Default::default()
+                }))
+                .unwrap();
+        }
+        let s = history.schedule();
+        let category = s
+            .header_category(ksched_core::HeaderKey::Location)
+            .unwrap()
+            .id;
+        let first = s.elements().find(|e| e.name == "Stage 1").unwrap().id;
+        let mut h = harness(history);
+        h.state_mut().0.category = Some(category);
+        h.run();
+        h.get_by_label("Location  (2)");
+        h.get_by_label("Elements in Location");
+
+        let rename = |h: &mut Harness<State>, from: &str, to: &str| {
+            let mut e = h.state().1.schedule().element(first).unwrap().clone();
+            assert_eq!(e.name, from);
+            e.name = to.into();
+            let id = Id::new(("el-name", first.0));
+            h.ctx.memory_mut(|m| m.request_focus(id));
+            h.run();
+            h.state_mut().0.buffers.insert(id, to.into());
+            h.key_press(egui::Key::Enter);
+            h.run();
+        };
+        rename(&mut h, "Stage 1", "stage 2");
+        h.get_by_label_contains("already in use");
+        rename(&mut h, "Stage 1", "Studio");
+        assert!(h.query_by_label_contains("already in use").is_none());
+        let sheets = h.state().1.schedule().sheets();
+        let names: Vec<&str> = sheets.map(|s| s.location.as_str()).collect();
+        assert_eq!(names, ["Studio", "Stage 2", "Studio"], "on every sheet");
+    }
+
+    #[test]
     fn adding_and_deleting_a_user_category() {
         let mut h = harness(with_cast(&[]));
         h.state_mut().0.new_category = "Drones".into();
@@ -718,7 +779,7 @@ mod tests {
         history
             .execute(Command::InsertSheet(ksched_core::Sheet {
                 id: sheet,
-                elements: vec![ids[0]],
+                elements: vec![ids[0].into()],
                 ..Default::default()
             }))
             .unwrap();
@@ -734,7 +795,7 @@ mod tests {
         );
         assert_eq!(
             h.state().1.schedule().sheet(sheet).unwrap().elements,
-            [ids[0], ids[1]]
+            [ids[0].into(), ids[1].into()]
         );
         h.get_by_label("DOUBLE  (all episodes)");
         assert!(h.state_mut().1.undo(), "one step");
@@ -749,7 +810,7 @@ mod tests {
         );
         assert_eq!(
             h.state().1.schedule().sheet(sheet).unwrap().elements,
-            [ids[0]]
+            [ids[0].into()]
         );
     }
 
@@ -787,7 +848,7 @@ mod tests {
         let mut b = h.schedule().element(ids[0]).unwrap().clone();
         b.board_id = "1A".into();
         h.execute(Command::UpdateElement(b)).unwrap();
-        let order: Vec<_> = sorted_elements(&h, cast, Sort::BoardId)
+        let order: Vec<_> = ops::elements_in_order(h.schedule(), cast)
             .iter()
             .map(|e| e.board_id.clone())
             .collect();

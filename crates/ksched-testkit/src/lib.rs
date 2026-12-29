@@ -152,7 +152,7 @@ pub fn big_production(shape: Shape) -> Production {
             pages: ksched_core::PageCount::from_eighths(2 + rng.next(14) as u32),
             description: format!("Synopsis of scene {}.", n + 1),
             episode,
-            elements,
+            elements: elements.into_iter().map(Into::into).collect(),
             ..Default::default()
         };
         let last = h

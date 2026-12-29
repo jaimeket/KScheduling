@@ -107,7 +107,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
                 file.display(),
                 s.name(),
                 s.sheets().count(),
-                s.elements().count(),
+                s.panel_elements().count(),
                 s.boards().len(),
                 s.red_flags().count(),
                 s.images().count()

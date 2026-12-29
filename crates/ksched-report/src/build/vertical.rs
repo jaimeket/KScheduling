@@ -13,19 +13,11 @@ use crate::doc::{Align, Cell, Row, RowKind, Section};
 /// Columns the grid can hold on a page.
 pub const MAX_COLUMNS: usize = 36;
 
-/// The elements of the grid in column order: Board ID order, then name.
+/// The elements of the grid in column order.
 fn grid_elements<'a>(ctx: &Ctx<'a>) -> Vec<&'a Element> {
     let cat = ctx.categories().into_iter().next();
-    let mut list: Vec<&Element> = ctx
-        .s
-        .elements()
-        .filter(|e| Some(e.category) == cat)
-        .collect();
-    list.sort_by(|a, b| {
-        ksched_core::ops::natural_cmp(&a.board_id, &b.board_id)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
-    list
+    cat.map(|c| ksched_core::ops::elements_in_order(ctx.s, c))
+        .unwrap_or_default()
 }
 
 /// What a grid column is headed with: the Board ID, or its number when the element has none.
@@ -60,7 +52,7 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                         None
                     }
                 })
-                .filter(|sh| sh.elements.contains(&id))
+                .filter(|sh| sh.has(id))
                 .count()
         };
         let cat_name = columns
@@ -223,7 +215,7 @@ fn strip_row(ctx: &Ctx, sheet: &Sheet, columns: &[&Element], id_w: f32) -> Row {
             .color(ink),
     ];
     for (i, e) in columns.iter().enumerate() {
-        let present = sheet.elements.contains(&e.id);
+        let present = sheet.has(e.id);
         let text = if present {
             column_label(e, i)
         } else {

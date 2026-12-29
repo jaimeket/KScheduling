@@ -9,6 +9,8 @@ description = "The Breakdown screen: scene list, sheet header editor, category p
 
 [dependencies]
 ksched-core.workspace = true
+ksched-layout.workspace = true
+ksched-engine.workspace = true
 ksched-i18n.workspace = true
 ksched-ui.workspace = true
 ksched-screen-images.workspace = true

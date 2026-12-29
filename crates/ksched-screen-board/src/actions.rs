@@ -3,8 +3,8 @@
 
 use ksched_core::command::{Command, CommandError};
 use ksched_core::{
-    Banner, BannerId, BannerSize, BoardCommand, BoardId, DayBreak, DayBreakId, History, Item,
-    Schedule, SheetId, SubBoardId, ops,
+    Banner, BannerId, BoardCommand, BoardId, DayBreak, DayBreakId, History, Item, Schedule,
+    SheetId, SubBoardId, ops,
 };
 
 /// A banner or day break held on the clipboard by Copy (strips cannot be copied: every sheet
@@ -301,8 +301,7 @@ pub fn insert_banner(
     let banner = Banner {
         id,
         text: text.to_string(),
-        size: BannerSize::Standard,
-        duration_minutes: 0,
+        ..Default::default()
     };
     Ok((
         id,
@@ -348,9 +347,8 @@ pub fn find_matches(s: &Schedule, board: BoardId, sub: SubBoardId, needle: &str)
                 &sheet.unit,
             ];
             let names: Vec<&String> = sheet
-                .elements
-                .iter()
-                .filter_map(|e| s.element(*e))
+                .element_ids()
+                .filter_map(|e| s.element(e))
                 .map(|e| &e.name)
                 .collect();
             fields.extend(names);

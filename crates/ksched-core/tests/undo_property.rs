@@ -5,7 +5,7 @@ use ksched_core::BoardCommand;
 use ksched_core::board::{Banner, DayBreak, Item, SubBoard};
 use ksched_core::command::Command;
 use ksched_core::ops;
-use ksched_core::{Element, History, PageCount, Schedule, Sheet};
+use ksched_core::{Element, HeaderKey, History, PageCount, Schedule, Sheet};
 use proptest::prelude::*;
 
 #[derive(Clone, Debug)]
@@ -46,6 +46,11 @@ enum Op {
     AttachLinked(usize, usize),
     AddImage(bool, usize, u8),
     RemoveImage(bool, usize, usize),
+    SetHeader(usize, usize, String),
+    SetOmitted(usize, bool),
+    SetQuantity(usize, usize, Option<u32>, bool),
+    AddUnitBanner(usize, usize, usize, usize),
+    ColorCategory(usize, u32),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -91,6 +96,19 @@ fn op() -> impl Strategy<Value = Op> {
             .prop_map(|(on_sheet, o, b)| Op::AddImage(on_sheet, o, b)),
         (any::<bool>(), 0..50usize, 0..4usize)
             .prop_map(|(on_sheet, o, i)| Op::RemoveImage(on_sheet, o, i)),
+        // Few names, in both cases and blank, so that sheets share, change and lose elements.
+        (0..50usize, 0..8usize, "[ABab]{0,1}").prop_map(|(s, k, n)| Op::SetHeader(s, k, n)),
+        (0..50usize, any::<bool>()).prop_map(|(s, on)| Op::SetOmitted(s, on)),
+        (
+            0..50usize,
+            0..5usize,
+            prop::option::of(0..40u32),
+            any::<bool>()
+        )
+            .prop_map(|(s, e, q, on)| Op::SetQuantity(s, e, q, on)),
+        (0..3usize, 0..4usize, 0..60usize, 0..50usize)
+            .prop_map(|(b, s, x, e)| Op::AddUnitBanner(b, s, x, e)),
+        (0..30usize, 0..5u32).prop_map(|(c, o)| Op::ColorCategory(c, o)),
     ]
 }
 
@@ -145,7 +163,7 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
             let mut elements = Vec::new();
             for i in idx {
                 let e = pick(&els, *i)?;
-                if !elements.contains(&e) {
+                if !elements.contains(&e) && h.schedule().header_of(e).is_none() {
                     elements.push(e);
                 }
             }
@@ -155,7 +173,7 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
                 scene_number: id.0.to_string(),
                 set: "SET".into(),
                 pages: PageCount::ZERO,
-                elements,
+                elements: elements.into_iter().map(Into::into).collect(),
                 ..Default::default()
             })
         }
@@ -170,7 +188,7 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
         },
         Op::Attach(s, e, at) => Command::AttachElement {
             sheet: pick(&sheets, *s)?,
-            element: pick(&els, *e)?,
+            element: pick(&els, *e)?.into(),
             index: *at,
         },
         Op::Detach(s, e) => Command::DetachElement {
@@ -234,6 +252,45 @@ fn build(h: &mut History, op: &Op) -> Option<Command> {
                     label: String::new(),
                 },
             })
+        }
+        Op::AddUnitBanner(b, sb, x, e) => {
+            let (board, sub) = board_sub(h, *b, *sb)?;
+            let id = h.schedule_mut_for_ids().new_banner_id();
+            let units: Vec<_> = els
+                .iter()
+                .copied()
+                .filter(|e| h.schedule().header_of(*e) == Some(HeaderKey::Unit))
+                .collect();
+            Command::Board(BoardCommand::InsertBanner {
+                board,
+                sub,
+                index: *x,
+                banner: Banner {
+                    id,
+                    unit: Some(pick(&units, *e)?),
+                    ..Default::default()
+                },
+            })
+        }
+        Op::SetHeader(s, k, name) => {
+            let mut sheet = h.schedule().sheet(pick(&sheets, *s)?)?.clone();
+            *sheet.header_text_mut(HeaderKey::ALL[*k]) = name.clone();
+            Command::UpdateSheet(sheet)
+        }
+        Op::SetOmitted(s, on) => ops::set_omitted(h.schedule(), pick(&sheets, *s)?, *on).ok()?,
+        Op::SetQuantity(s, e, quantity, on) => {
+            let mut sheet = h.schedule().sheet(pick(&sheets, *s)?)?.clone();
+            let n = sheet.elements.len();
+            let a = sheet.elements.get_mut(e % n.max(1))?;
+            (a.quantity, a.in_daily_qty) = (*quantity, *on);
+            Command::UpdateSheet(sheet)
+        }
+        Op::ColorCategory(c, order) => {
+            let all: Vec<_> = h.schedule().all_categories().cloned().collect();
+            let mut category = pick(&all, *c)?;
+            category.color = Some([*order as u8, 0, 0]);
+            category.order = *order;
+            Command::UpdateCategory(category)
         }
         Op::RemoveBanner(b, i) => {
             let board = pick(h.schedule().boards(), *b)?;
@@ -458,5 +515,15 @@ proptest! {
 
         for _ in 0..applied { prop_assert!(h.redo()); }
         prop_assert_eq!(h.schedule(), &finished);
+
+        // What is saved is what comes back.
+        let json = serde_json::to_string(&finished).expect("saves");
+        let mut back: Schedule = serde_json::from_str(&json).expect("loads");
+        // The bytes of the pictures are kept beside the JSON.
+        for image in finished.images() {
+            back.restore_image_data(&image.hash, image.data.to_vec());
+        }
+        prop_assert_eq!(&back, &finished);
+        prop_assert_eq!(back.check_invariants(), Ok(()));
     }
 }

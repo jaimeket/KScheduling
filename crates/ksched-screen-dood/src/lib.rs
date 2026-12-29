@@ -9,15 +9,24 @@ use ksched_core::{
     BoardCommand, BoardId, CategoryId, DoodRule, ElementId, History, Schedule, SubBoardId,
 };
 use ksched_engine::conflicts::conflicts;
-use ksched_engine::dood::{self, Code, Dood, SortRule};
+use ksched_engine::dood::{self, Code, CompanyDay, Dood, DoodRow, SortRule};
 use ksched_i18n::{t, tr};
-use ksched_ui::{Tokens, fonts};
+use ksched_ui::{Icon, Tokens, fonts, icons, widgets};
 
-const CELL_W: f32 = 28.0;
-const ROW_H: f32 = 22.0;
-const NAME_W: f32 = 210.0;
-const TOTAL_W: f32 = 52.0;
-const HEADER_H: f32 = 54.0;
+const CELL_W: f32 = 38.0;
+const ROW_H: f32 = 24.0;
+/// The name column and each total column: they stay in place while the days scroll.
+const NAME_W: f32 = 190.0;
+const TOTAL_W: f32 = 50.0;
+/// Three rows of heading: the week, the date, the shoot day.
+const WEEK_H: f32 = 20.0;
+const DATE_H: f32 = 32.0;
+const NUMBER_H: f32 = 20.0;
+const HEADER_H: f32 = WEEK_H + DATE_H + NUMBER_H;
+/// Days down the side: the date column, the shoot day column and the height of the names.
+const DATE_W: f32 = 110.0;
+const NUMBER_W: f32 = 44.0;
+const NAMES_H: f32 = 120.0;
 
 /// A rules dialog for one element.
 struct RuleDialog {
@@ -42,14 +51,11 @@ pub struct DoodScreen {
     sort: [Option<SortRule>; 4],
     week_start: Weekday,
     dialog: Option<RuleDialog>,
-    scroll: Option<Scroll>,
+    /// The week to scroll to on the next frame.
+    scroll: Option<usize>,
+    /// The first week in view.
+    week: usize,
     last: Option<Dood>,
-}
-
-#[derive(Clone, Copy)]
-enum Scroll {
-    First,
-    Last,
 }
 
 impl Default for DoodScreen {
@@ -64,6 +70,7 @@ impl Default for DoodScreen {
             week_start: Weekday::Sunday,
             dialog: None,
             scroll: None,
+            week: 0,
             last: None,
         }
     }
@@ -87,30 +94,20 @@ fn category_name(c: &ksched_core::Category) -> String {
     }
 }
 
-fn faded(c: Color32, alpha: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
-}
-
-/// Fill and text colour for a code.
-fn code_colors(tokens: &Tokens, code: Code, company_off: bool) -> (Color32, Color32) {
-    match code {
-        Code::Work { .. } => (faded(tokens.success, 190), Color32::WHITE),
-        Code::Hold => (faded(tokens.warning, 170), Color32::BLACK),
-        Code::Travel | Code::Fitting | Code::Rehearsal => {
-            (faded(tokens.accent, 200), tokens.on_accent)
-        }
-        Code::Unavailable => (faded(tokens.danger, 170), Color32::WHITE),
-        Code::Holiday | Code::Move => (tokens.pressed, tokens.text),
-        Code::Off => (tokens.pressed, tokens.text_faint),
-        Code::Blank => (
-            if company_off {
-                tokens.pressed
-            } else {
-                tokens.panel_bg
-            },
-            tokens.text_dim,
-        ),
-    }
+/// Fill and text colour for a code; blank days show the empty grid.
+fn code_colors(tokens: &Tokens, code: Code) -> Option<(Color32, Color32)> {
+    Some(match code {
+        Code::Work { .. } => (tokens.day_work, tokens.on_day_work),
+        Code::Hold => (tokens.day_hold, tokens.on_day_hold),
+        Code::Travel
+        | Code::Fitting
+        | Code::Rehearsal
+        | Code::Unavailable
+        | Code::Holiday
+        | Code::Move => (tokens.day_event, tokens.on_day_event),
+        Code::Off => (tokens.pressed, tokens.text_dim),
+        Code::Blank => return None,
+    })
 }
 
 impl DoodScreen {
@@ -208,7 +205,7 @@ impl DoodScreen {
                     .fill(tokens.panel_bg)
                     .inner_margin(egui::Margin::symmetric(10, 6)),
             )
-            .show(ui, |ui| self.bar(ui, s));
+            .show(ui, |ui| self.bar(ui, tokens, s));
 
         self.refresh_marks(history, board);
         let mut grid = dood::compute(s, board, sub, category, self.week_start).unwrap_or_default();
@@ -231,17 +228,28 @@ impl DoodScreen {
                         ui.add_space(20.0);
                         ui.label(RichText::new(t!("dood_screen.no_rows")).color(tokens.text_dim));
                     });
-                } else if let Some(element) = self.grid(ui, tokens, s, &grid) {
+                } else if let Some(element) = {
+                    let numbers: std::collections::HashMap<Date, u32> =
+                        ksched_engine::shoot_calendar(s, board, sub)
+                            .map(|c| {
+                                c.days
+                                    .iter()
+                                    .filter_map(|d| Some((d.date?, d.number)))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                    self.grid(ui, tokens, s, &grid, &numbers)
+                } {
                     self.open_rules(s, element);
                 }
             });
         self.last = Some(grid);
-        self.rules_dialog(ui.ctx(), history, board, sub);
+        self.rules_dialog(ui.ctx(), tokens, history, board, sub);
     }
 
-    fn bar(&mut self, ui: &mut egui::Ui, s: &Schedule) {
+    fn bar(&mut self, ui: &mut egui::Ui, tokens: &Tokens, s: &Schedule) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(t!("dood_screen.category"));
+            widgets::caption(ui, tokens, &t!("dood_screen.category"));
             let current = self
                 .category
                 .and_then(|c| s.category(c))
@@ -250,7 +258,7 @@ impl DoodScreen {
             egui::ComboBox::from_id_salt("dood-category")
                 .selected_text(current)
                 .show_ui(ui, |ui| {
-                    for c in s.categories() {
+                    for c in s.all_categories() {
                         if ui
                             .selectable_label(self.category == Some(c.id), category_name(c))
                             .clicked()
@@ -259,11 +267,8 @@ impl DoodScreen {
                         }
                     }
                 });
-            if ui.button(t!("dood.switch_view")).clicked() {
-                self.horizontal = !self.horizontal;
-            }
             ui.separator();
-            ui.label(t!("dood_screen.sort_by"));
+            widgets::caption(ui, tokens, &t!("dood_screen.sort_by"));
             for (i, slot) in self.sort.iter_mut().enumerate() {
                 egui::ComboBox::from_id_salt(("dood-sort", i))
                     .width(96.0)
@@ -275,21 +280,41 @@ impl DoodScreen {
                         }
                     });
             }
-            ui.separator();
-            if ui
-                .button("⏮")
-                .on_hover_text(t!("dood_screen.first_week"))
-                .clicked()
-            {
-                self.scroll = Some(Scroll::First);
+            if widgets::icon_button(ui, Icon::Swap, &t!("dood.switch_view")).clicked() {
+                self.horizontal = !self.horizontal;
+                self.scroll = Some(self.week);
             }
-            if ui
-                .button("⏭")
-                .on_hover_text(t!("dood_screen.last_week"))
-                .clicked()
-            {
-                self.scroll = Some(Scroll::Last);
-            }
+        });
+        let weeks = self.last.as_ref().map_or(0, |g| g.dates.len().div_ceil(7));
+        if weeks == 0 {
+            return;
+        }
+        let week = self.week.min(weeks - 1);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            let mut to = |ui: &mut egui::Ui, on: bool, icon, name: String, week: usize| {
+                if widgets::icon_button_enabled(ui, on, icon, &name).clicked() {
+                    self.scroll = Some(week);
+                }
+            };
+            let (back, on) = (week > 0, week + 1 < weeks);
+            to(ui, back, Icon::First, t!("dood_screen.first_week"), 0);
+            to(
+                ui,
+                back,
+                Icon::Previous,
+                t!("dood_screen.previous_week"),
+                week.saturating_sub(1),
+            );
+            let range = self.last.as_ref().map(|g| week_range(&g.dates, week));
+            ui.add_sized(
+                vec2(190.0, 20.0),
+                egui::Label::new(
+                    RichText::new(range.unwrap_or_default()).family(fonts::semibold()),
+                ),
+            );
+            to(ui, on, Icon::Next, t!("dood_screen.next_week"), week + 1);
+            to(ui, on, Icon::Last, t!("dood_screen.last_week"), weeks - 1);
         });
     }
 
@@ -300,353 +325,361 @@ impl DoodScreen {
         tokens: &Tokens,
         s: &Schedule,
         grid: &Dood,
+        numbers: &std::collections::HashMap<Date, u32>,
     ) -> Option<ElementId> {
-        let (days, rows) = (grid.dates.len(), grid.rows.len());
-        let horizontal = self.horizontal;
-        let (width, height) = if horizontal {
+        let (days, rows) = (grid.dates.len() as f32, grid.rows.len() as f32);
+        let heads = total_heads(grid);
+        let side = NAME_W + heads.len() as f32 * TOTAL_W;
+        let (size, week_len) = if self.horizontal {
             (
-                NAME_W.min(120.0) + rows as f32 * CELL_W + 2.0 * CELL_W,
-                HEADER_H + 100.0 + days as f32 * ROW_H,
+                vec2(
+                    DATE_W + NUMBER_W + rows * CELL_W,
+                    NAMES_H + (days + heads.len() as f32) * ROW_H,
+                ),
+                7.0 * ROW_H,
             )
         } else {
             (
-                NAME_W + days as f32 * CELL_W + 4.0 * TOTAL_W,
-                HEADER_H + rows as f32 * ROW_H,
+                vec2(side + days * CELL_W, HEADER_H + rows * ROW_H),
+                7.0 * CELL_W,
             )
         };
-        let scroll = self.scroll.take();
+        let mut area = egui::ScrollArea::both().auto_shrink([false, false]);
+        if let Some(week) = self.scroll.take() {
+            let offset = week as f32 * week_len;
+            area = if self.horizontal {
+                area.vertical_scroll_offset(offset)
+            } else {
+                area.horizontal_scroll_offset(offset)
+            };
+        }
         let mut clicked = None;
-        egui::ScrollArea::both()
-            .auto_shrink([false, false])
-            .show_viewport(ui, |ui, viewport| {
-                let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-                let painter = ui.painter_at(area.intersect(ui.clip_rect()));
-                let at = |x: f32, y: f32| area.min + vec2(x, y);
-                let faint = Stroke::new(1.0, tokens.separator);
-                let strong = Stroke::new(2.0, tokens.text_faint);
-                if let Some(which) = scroll {
-                    let (x, y) = if horizontal {
-                        (
-                            0.0,
-                            match which {
-                                Scroll::First => 0.0,
-                                Scroll::Last => height,
-                            },
-                        )
-                    } else {
-                        (
-                            match which {
-                                Scroll::First => 0.0,
-                                Scroll::Last => width,
-                            },
-                            0.0,
-                        )
-                    };
-                    ui.scroll_to_rect(
-                        Rect::from_min_size(at(x, y), vec2(10.0, 10.0)),
-                        Some(match which {
-                            Scroll::First => egui::Align::Min,
-                            Scroll::Last => egui::Align::Max,
-                        }),
-                    );
-                }
-                if horizontal {
-                    clicked = self.paint_horizontal(
-                        ui, tokens, s, grid, area, viewport, &painter, faint, strong,
-                    );
-                } else {
-                    clicked = self.paint_vertical(
-                        ui, tokens, s, grid, area, viewport, &painter, faint, strong,
-                    );
-                }
-            });
+        area.show_viewport(ui, |ui, viewport| {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let offset = if self.horizontal {
+                viewport.min.y
+            } else {
+                viewport.min.x
+            };
+            self.week = (offset / week_len).round().max(0.0) as usize;
+            let view = GridView {
+                tokens,
+                s,
+                grid,
+                numbers,
+                heads: &heads,
+                origin: rect.min,
+                viewport,
+                painter: ui.painter().clone(),
+            };
+            clicked = if self.horizontal {
+                self.paint_horizontal(ui, &view)
+            } else {
+                self.paint_vertical(ui, &view)
+            };
+        });
         clicked
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_vertical(
-        &self,
-        ui: &mut egui::Ui,
-        tokens: &Tokens,
-        s: &Schedule,
-        grid: &Dood,
-        area: Rect,
-        viewport: Rect,
-        painter: &egui::Painter,
-        faint: Stroke,
-        strong: Stroke,
-    ) -> Option<ElementId> {
-        let days = grid.dates.len();
-        let at = |x: f32, y: f32| area.min + vec2(x, y);
-        // Header: month at the start of each week, day of month, weekday letter.
-        for (c, date) in grid.dates.iter().enumerate() {
-            let x = NAME_W + c as f32 * CELL_W;
-            if x + CELL_W < viewport.min.x + NAME_W || x > viewport.max.x {
-                continue;
-            }
-            if date.weekday() == self.week_start {
-                painter.text(
-                    at(x + 3.0, 4.0),
-                    Align2::LEFT_TOP,
-                    format!(
-                        "{} {}",
-                        ksched_i18n::tr(&format!("months.m{}", date.month()))
-                            .chars()
-                            .take(3)
-                            .collect::<String>(),
-                        date.day()
-                    ),
-                    FontId::proportional(10.5),
-                    tokens.text_dim,
-                );
-                painter.vline(area.min.x + x, area.min.y + 2.0..=area.max.y, strong);
-            }
-            painter.text(
-                at(x + CELL_W / 2.0, 28.0),
-                Align2::CENTER_CENTER,
-                date.day().to_string(),
-                FontId::proportional(11.0),
-                tokens.text,
-            );
-            painter.text(
-                at(x + CELL_W / 2.0, 44.0),
-                Align2::CENTER_CENTER,
-                weekday_letter(date.weekday()),
-                FontId::proportional(10.0),
-                tokens.text_faint,
-            );
-        }
-        let total_x = NAME_W + days as f32 * CELL_W;
-        for (i, head) in [
-            t!("dood.worked"),
-            t!("dood.held"),
-            t!("dood_screen.travel"),
-            t!("dood_screen.fitting"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            painter.text(
-                at(total_x + TOTAL_W * (i as f32 + 0.5), 40.0),
-                Align2::CENTER_CENTER,
-                head,
-                FontId::proportional(10.5),
-                tokens.text_dim,
-            );
-        }
-        let mut clicked = None;
-        for (r, row) in grid.rows.iter().enumerate() {
-            let y = HEADER_H + r as f32 * ROW_H;
-            if y + ROW_H < viewport.min.y || y > viewport.max.y {
-                continue;
-            }
-            for (c, code) in row.codes.iter().enumerate() {
-                let x = NAME_W + c as f32 * CELL_W;
-                if x + CELL_W < viewport.min.x || x > viewport.max.x {
-                    continue;
-                }
-                let rect = Rect::from_min_size(at(x, y), vec2(CELL_W, ROW_H));
-                let (fill, ink) = code_colors(
-                    tokens,
-                    *code,
-                    matches!(grid.company[c], dood::CompanyDay::Off),
-                );
-                painter.rect_filled(rect.shrink(0.5), 0.0, fill);
-                self.paint_marks(painter, rect, row.element, grid.dates[c]);
-                let text = code.text();
-                let size = if text.len() > 2 { 9.0 } else { 11.0 };
-                if !text.is_empty() {
-                    painter.text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        text,
-                        FontId::proportional(size),
-                        ink,
-                    );
-                }
-            }
-            painter.hline(area.min.x..=area.max.x, area.min.y + y + ROW_H, faint);
-            for (i, v) in [
-                row.tally.worked,
-                row.tally.held,
-                row.tally.travel,
-                row.tally.fitting,
-            ]
+    /// Elements down the side, days across the top.
+    fn paint_vertical(&self, ui: &egui::Ui, v: &GridView) -> Option<ElementId> {
+        let (tokens, painter) = (v.tokens, &v.painter);
+        let side = NAME_W + v.heads.len() as f32 * TOTAL_W;
+        let bottom = HEADER_H + v.grid.rows.len() as f32 * ROW_H;
+        let day_x = |c: usize| side + c as f32 * CELL_W;
+        let shown = |c: usize| {
+            let x = day_x(c);
+            x + CELL_W > v.viewport.min.x + side && x < v.viewport.max.x
+        };
+        let row_y = |r: usize| HEADER_H + r as f32 * ROW_H;
+        let row_shown = |r: usize| {
+            row_y(r) + ROW_H > v.viewport.min.y + HEADER_H && row_y(r) < v.viewport.max.y
+        };
+        for (r, row) in v
+            .grid
+            .rows
             .iter()
             .enumerate()
-            {
-                painter.text(
-                    at(total_x + TOTAL_W * (i as f32 + 0.5), y + ROW_H / 2.0),
-                    Align2::CENTER_CENTER,
-                    v.to_string(),
-                    FontId::monospace(12.0),
+            .filter(|(r, _)| row_shown(*r))
+        {
+            if r % 2 == 1 {
+                let band = v.rect(side, row_y(r), v.grid.dates.len() as f32 * CELL_W, ROW_H);
+                painter.rect_filled(band, 0.0, tokens.row_alt);
+            }
+            for c in (0..v.grid.dates.len()).filter(|c| shown(*c)) {
+                let cell = v.rect(day_x(c), row_y(r), CELL_W, ROW_H);
+                self.paint_cell(v, cell, row, c, cell.shrink2(vec2(0.5, 3.0)));
+            }
+        }
+        for c in (0..v.grid.dates.len()).filter(|c| shown(*c)) {
+            let x = v.origin.x + day_x(c);
+            let line = v.day_line(c, self.week_start);
+            painter.vline(x, v.origin.y..=v.origin.y + bottom, line);
+        }
+        // The heading stays at the top.
+        let top = v.viewport.min.y;
+        let right = v
+            .viewport
+            .max
+            .x
+            .max(side + v.grid.dates.len() as f32 * CELL_W);
+        painter.rect_filled(
+            v.rect(v.viewport.min.x, top, right - v.viewport.min.x, HEADER_H),
+            0.0,
+            tokens.band_bg,
+        );
+        for c in (0..v.grid.dates.len()).filter(|c| shown(*c)) {
+            let date = v.grid.dates[c];
+            if c % 7 == 0 {
+                painter.vline(
+                    v.origin.x + day_x(c),
+                    v.origin.y + top..=v.origin.y + top + HEADER_H,
+                    v.day_line(c, self.week_start),
+                );
+                v.text(
+                    v.rect(day_x(c) + 6.0, top, 7.0 * CELL_W, WEEK_H)
+                        .left_center(),
+                    Align2::LEFT_CENTER,
+                    week_range(&v.grid.dates, c / 7),
+                    11.0,
                     tokens.text,
                 );
             }
-            // Sticky name column: follows the horizontal scroll.
-            let name_rect = Rect::from_min_size(at(viewport.min.x, y), vec2(NAME_W, ROW_H));
-            painter.rect_filled(name_rect, 0.0, tokens.panel_bg);
-            let element = s.element(row.element);
-            let label = element
-                .map(|e| {
-                    if e.board_id.is_empty() {
-                        e.name.clone()
-                    } else {
-                        format!("{}  {}", e.board_id, e.name)
-                    }
-                })
-                .unwrap_or_default();
-            painter.text(
-                name_rect.left_center() + vec2(8.0, 0.0),
-                Align2::LEFT_CENTER,
-                label,
-                FontId::proportional(12.5),
-                tokens.text_strong,
+            let cell = v.rect(day_x(c), top + WEEK_H, CELL_W, DATE_H);
+            v.text(
+                cell.center() - vec2(0.0, 7.0),
+                Align2::CENTER_CENTER,
+                weekday_short(date.weekday()),
+                10.5,
+                tokens.text_dim,
             );
-            let resp = ui.interact(
-                name_rect,
-                Id::new(("dood-name", row.element)),
-                Sense::click(),
+            v.text(
+                cell.center() + vec2(0.0, 7.0),
+                Align2::CENTER_CENTER,
+                month_day(date),
+                10.5,
+                tokens.text,
             );
-            if resp.clicked() {
-                clicked = Some(row.element);
-            }
-            resp.on_hover_text(t!("dood_screen.rules_title"));
+            v.number(v.rect(day_x(c), top + WEEK_H + DATE_H, CELL_W, NUMBER_H), c);
         }
+        // Names and totals stay at the left.
+        let left = v.viewport.min.x;
+        let mut clicked = None;
+        for (r, row) in v
+            .grid
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(r, _)| row_shown(*r))
+        {
+            let whole = v.rect(left, row_y(r), side, ROW_H);
+            let visible = whole.with_min_y(whole.top().max(v.origin.y + top + HEADER_H));
+            let painter = painter.with_clip_rect(visible.intersect(painter.clip_rect()));
+            painter.rect_filled(
+                whole,
+                0.0,
+                if r % 2 == 1 {
+                    tokens.row_alt
+                } else {
+                    tokens.panel_bg
+                },
+            );
+            let mut x = whole.left() + 8.0;
+            if self.marks.flags.keys().any(|(e, _)| *e == row.element) {
+                let icon =
+                    Rect::from_center_size(egui::pos2(x + 6.0, whole.center().y), vec2(13.0, 13.0));
+                icons::paint(&painter, icon, Icon::Flag, tokens.danger);
+                x += 18.0;
+            }
+            let name = whole.with_max_x(whole.left() + NAME_W);
+            painter
+                .with_clip_rect(name.intersect(painter.clip_rect()))
+                .text(
+                    egui::pos2(x, whole.center().y),
+                    Align2::LEFT_CENTER,
+                    element_label(v.s, row.element),
+                    FontId::proportional(12.5),
+                    tokens.text_strong,
+                );
+            for (i, (_, value)) in v.heads.iter().enumerate() {
+                painter.text(
+                    egui::pos2(
+                        whole.left() + NAME_W + (i as f32 + 0.5) * TOTAL_W,
+                        whole.center().y,
+                    ),
+                    Align2::CENTER_CENTER,
+                    value(row).to_string(),
+                    FontId::proportional(12.0),
+                    tokens.text,
+                );
+            }
+            if visible.height() > 0.0 {
+                clicked = self
+                    .name_click(ui, visible.with_max_x(name.right()), row.element)
+                    .or(clicked);
+            }
+        }
+        let corner = v.rect(left, top, side, HEADER_H);
+        painter.rect_filled(corner, 0.0, tokens.band_bg);
+        for (i, (head, _)) in v.heads.iter().enumerate() {
+            v.text(
+                corner.left_bottom() + vec2(NAME_W + (i as f32 + 0.5) * TOTAL_W, -11.0),
+                Align2::CENTER_CENTER,
+                head.clone(),
+                11.0,
+                tokens.text,
+            );
+        }
+        let edge = Stroke::new(1.0, tokens.field_border);
+        painter.vline(corner.right(), corner.top()..=v.origin.y + bottom, edge);
+        painter.hline(
+            corner.left()..=v.origin.x + right,
+            corner.bottom(),
+            Stroke::new(1.0, tokens.separator),
+        );
         clicked
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_horizontal(
-        &self,
-        ui: &mut egui::Ui,
-        tokens: &Tokens,
-        s: &Schedule,
-        grid: &Dood,
-        area: Rect,
-        viewport: Rect,
-        painter: &egui::Painter,
-        faint: Stroke,
-        strong: Stroke,
-    ) -> Option<ElementId> {
-        let date_w = 120.0;
-        let head_h = 100.0;
-        let at = |x: f32, y: f32| area.min + vec2(x, y);
-        let mut clicked = None;
-        // Element names run up the columns.
-        for (c, row) in grid.rows.iter().enumerate() {
-            let x = date_w + c as f32 * CELL_W;
-            let rect = Rect::from_min_size(at(x, 0.0), vec2(CELL_W, head_h));
-            let label = s
-                .element(row.element)
-                .map(|e| e.name.clone())
-                .unwrap_or_default();
-            let galley =
-                painter.layout_no_wrap(label, FontId::proportional(12.0), tokens.text_strong);
-            let pos = at(x + CELL_W / 2.0 - galley.size().y / 2.0, head_h - 4.0);
-            painter.add(
-                egui::epaint::TextShape::new(pos, galley, tokens.text_strong)
-                    .with_angle(-std::f32::consts::FRAC_PI_2),
+    /// Days down the side, elements across the top.
+    fn paint_horizontal(&self, ui: &egui::Ui, v: &GridView) -> Option<ElementId> {
+        let (tokens, painter) = (v.tokens, &v.painter);
+        let side = DATE_W + NUMBER_W;
+        let days = v.grid.dates.len();
+        let width = v
+            .viewport
+            .max
+            .x
+            .max(side + v.grid.rows.len() as f32 * CELL_W);
+        let row_y = |r: usize| NAMES_H + r as f32 * ROW_H;
+        let row_shown =
+            |r: usize| row_y(r) + ROW_H > v.viewport.min.y + NAMES_H && row_y(r) < v.viewport.max.y;
+        let col_x = |c: usize| side + c as f32 * CELL_W;
+        let col_shown =
+            |c: usize| col_x(c) + CELL_W > v.viewport.min.x + side && col_x(c) < v.viewport.max.x;
+        for r in (0..days).filter(|r| row_shown(*r)) {
+            for (c, row) in v
+                .grid
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(c, _)| col_shown(*c))
+            {
+                let cell = v.rect(col_x(c), row_y(r), CELL_W, ROW_H);
+                self.paint_cell(v, cell, row, r, cell.shrink2(vec2(2.0, 0.5)));
+            }
+            painter.hline(
+                v.origin.x..=v.origin.x + width,
+                v.origin.y + row_y(r),
+                v.day_line(r, self.week_start),
             );
-            let resp = ui.interact(rect, Id::new(("dood-col", row.element)), Sense::click());
-            if resp.clicked() {
-                clicked = Some(row.element);
-            }
-            resp.on_hover_text(t!("dood_screen.rules_title"));
         }
-        let total_x = date_w + grid.rows.len() as f32 * CELL_W;
-        painter.text(
-            at(total_x + CELL_W / 2.0, head_h - 10.0),
-            Align2::CENTER_CENTER,
-            "Σ",
-            FontId::proportional(13.0),
-            tokens.text_dim,
-        );
-        for (r, date) in grid.dates.iter().enumerate() {
-            let y = head_h + r as f32 * ROW_H;
-            if y + ROW_H < viewport.min.y || y > viewport.max.y {
-                continue;
-            }
-            for (c, row) in grid.rows.iter().enumerate() {
-                let x = date_w + c as f32 * CELL_W;
-                if x + CELL_W < viewport.min.x || x > viewport.max.x {
-                    continue;
-                }
-                let rect = Rect::from_min_size(at(x, y), vec2(CELL_W, ROW_H));
-                let code = row.codes[r];
-                let (fill, ink) = code_colors(
-                    tokens,
-                    code,
-                    matches!(grid.company[r], dood::CompanyDay::Off),
+        for (i, (_, value)) in v
+            .heads
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| row_shown(days + i))
+        {
+            for (c, row) in v
+                .grid
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(c, _)| col_shown(*c))
+            {
+                v.text(
+                    v.rect(col_x(c), row_y(days + i), CELL_W, ROW_H).center(),
+                    Align2::CENTER_CENTER,
+                    value(row).to_string(),
+                    12.0,
+                    tokens.text,
                 );
-                painter.rect_filled(rect.shrink(0.5), 0.0, fill);
-                self.paint_marks(painter, rect, row.element, grid.dates[r]);
-                let text = code.text();
-                let size = if text.len() > 2 { 9.0 } else { 11.0 };
-                if !text.is_empty() {
-                    painter.text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        text,
-                        FontId::proportional(size),
-                        ink,
-                    );
-                }
             }
-            if date.weekday() == self.week_start {
-                painter.hline(area.min.x..=area.max.x, area.min.y + y, strong);
+        }
+        // Dates stay at the left, then names at the top, then the corner over both.
+        let (left, top) = (v.viewport.min.x, v.viewport.min.y);
+        for r in (0..days + v.heads.len()).filter(|r| row_shown(*r)) {
+            let whole = v.rect(left, row_y(r), side, ROW_H);
+            painter.rect_filled(whole, 0.0, tokens.band_bg);
+            let label = if r < days {
+                let date = v.grid.dates[r];
+                v.number(v.rect(left + DATE_W, row_y(r), NUMBER_W, ROW_H), r);
+                format!("{}  {}", weekday_short(date.weekday()), month_day(date))
             } else {
-                painter.hline(area.min.x..=area.max.x, area.min.y + y, faint);
-            }
-            let label_rect = Rect::from_min_size(at(viewport.min.x, y), vec2(date_w, ROW_H));
-            painter.rect_filled(label_rect, 0.0, tokens.panel_bg);
-            painter.text(
-                label_rect.left_center() + vec2(8.0, 0.0),
+                v.heads[r - days].0.clone()
+            };
+            v.text(
+                whole.left_center() + vec2(8.0, 0.0),
                 Align2::LEFT_CENTER,
-                format!("{} {}", weekday_letter(date.weekday()), date),
-                FontId::proportional(11.5),
+                label,
+                11.5,
                 tokens.text,
             );
         }
-        // Totals per element under the grid.
-        let base = head_h + grid.dates.len() as f32 * ROW_H;
-        for (c, row) in grid.rows.iter().enumerate() {
-            let x = date_w + c as f32 * CELL_W + CELL_W / 2.0;
-            painter.text(
-                at(x, base + 12.0),
-                Align2::CENTER_CENTER,
-                row.tally.worked.to_string(),
-                FontId::monospace(11.0),
-                tokens.text,
-            );
-            painter.text(
-                at(x, base + 30.0),
-                Align2::CENTER_CENTER,
-                row.tally.held.to_string(),
-                FontId::monospace(11.0),
-                tokens.warning,
-            );
-        }
-        painter.text(
-            at(viewport.min.x + 8.0, base + 12.0),
-            Align2::LEFT_CENTER,
-            t!("dood.worked"),
-            FontId::proportional(11.0),
-            tokens.text_dim,
+        painter.rect_filled(
+            v.rect(left, top, width - left, NAMES_H),
+            0.0,
+            tokens.band_bg,
         );
-        painter.text(
-            at(viewport.min.x + 8.0, base + 30.0),
-            Align2::LEFT_CENTER,
-            t!("dood.held"),
-            FontId::proportional(11.0),
-            tokens.text_dim,
+        let mut clicked = None;
+        for (c, row) in v
+            .grid
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(c, _)| col_shown(*c))
+        {
+            let rect = v.rect(col_x(c), top, CELL_W, NAMES_H);
+            let galley = painter.layout_no_wrap(
+                element_label(v.s, row.element),
+                FontId::proportional(12.0),
+                tokens.text_strong,
+            );
+            let pos = egui::pos2(rect.center().x - galley.size().y / 2.0, rect.bottom() - 6.0);
+            painter
+                .with_clip_rect(rect.intersect(painter.clip_rect()))
+                .add(
+                    egui::epaint::TextShape::new(pos, galley, tokens.text_strong)
+                        .with_angle(-std::f32::consts::FRAC_PI_2),
+                );
+            let visible = rect.with_min_x(rect.left().max(v.origin.x + left + side));
+            clicked = self.name_click(ui, visible, row.element).or(clicked);
+        }
+        let corner = v.rect(left, top, side, NAMES_H);
+        painter.rect_filled(corner, 0.0, tokens.band_bg);
+        painter.hline(
+            corner.left()..=v.origin.x + width,
+            corner.bottom(),
+            Stroke::new(1.0, tokens.field_border),
         );
         clicked
+    }
+
+    /// One day of one element. `bar` is the part that takes the colour of the code.
+    fn paint_cell(&self, v: &GridView, cell: Rect, row: &DoodRow, day: usize, bar: Rect) {
+        if v.grid.company[day] != CompanyDay::Working {
+            v.painter.rect_filled(cell, 0.0, v.tokens.day_off);
+        }
+        let code = row.codes[day];
+        if let Some((fill, ink)) = code_colors(v.tokens, code) {
+            v.painter.rect_filled(bar, 0.0, fill);
+            let text = code.text();
+            let size = if text.len() > 3 { 9.5 } else { 11.0 };
+            v.text(bar.center(), Align2::CENTER_CENTER, text, size, ink);
+        }
+        self.paint_marks(v, bar, row.element, v.grid.dates[day]);
+    }
+
+    fn name_click(&self, ui: &egui::Ui, rect: Rect, element: ElementId) -> Option<ElementId> {
+        let resp = ui
+            .interact(rect, Id::new(("dood-name", element)), Sense::click())
+            .on_hover_text(t!("dood_screen.rules_title"));
+        resp.clicked().then_some(element)
     }
 
     /// A red triangle (in the flag's colour) in a corner for a red flag, an amber one for a
     /// conflict.
-    fn paint_marks(&self, painter: &egui::Painter, rect: Rect, element: ElementId, date: Date) {
+    fn paint_marks(&self, v: &GridView, rect: Rect, element: ElementId, date: Date) {
+        let painter = &v.painter;
         if let Some(c) = self.marks.flags.get(&(element, date)) {
             let o = rect.left_top();
             painter.add(egui::Shape::convex_polygon(
@@ -659,7 +692,7 @@ impl DoodScreen {
             let o = rect.right_top();
             painter.add(egui::Shape::convex_polygon(
                 vec![o, o - vec2(9.0, 0.0), o + vec2(0.0, 9.0)],
-                Color32::from_rgb(0xF0, 0xA9, 0x3B),
+                v.tokens.warning,
                 Stroke::NONE,
             ));
         }
@@ -668,6 +701,7 @@ impl DoodScreen {
     fn rules_dialog(
         &mut self,
         ctx: &egui::Context,
+        tokens: &Tokens,
         history: &mut History,
         board: BoardId,
         sub: SubBoardId,
@@ -700,7 +734,7 @@ impl DoodScreen {
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.button(t!("board_screen.apply")).clicked() {
+                    if widgets::primary_button(ui, tokens, t!("board_screen.apply")).clicked() {
                         answer = Some(Some(true));
                     }
                     if ui.button(t!("dood_screen.use_defaults")).clicked() {
@@ -737,7 +771,111 @@ impl DoodScreen {
     }
 }
 
-fn weekday_letter(w: Weekday) -> String {
+type TotalHead = (String, fn(&DoodRow) -> u32);
+
+/// The total columns. Travel and Fitting only show when somebody has them.
+fn total_heads(grid: &Dood) -> Vec<TotalHead> {
+    let mut heads: Vec<TotalHead> = vec![
+        (t!("dood.worked"), |r| r.tally.worked),
+        (t!("dood.held"), |r| r.tally.held),
+        (t!("dood_screen.total"), |r| r.tally.worked + r.tally.held),
+    ];
+    if grid.rows.iter().any(|r| r.tally.travel > 0) {
+        heads.push((t!("dood_screen.travel"), |r| r.tally.travel));
+    }
+    if grid.rows.iter().any(|r| r.tally.fitting > 0) {
+        heads.push((t!("dood_screen.fitting"), |r| r.tally.fitting));
+    }
+    heads
+}
+
+/// What the painters of the grid share. Positions are in the grid, before scrolling.
+struct GridView<'a> {
+    tokens: &'a Tokens,
+    s: &'a Schedule,
+    grid: &'a Dood,
+    numbers: &'a std::collections::HashMap<Date, u32>,
+    heads: &'a [TotalHead],
+    origin: egui::Pos2,
+    viewport: Rect,
+    painter: egui::Painter,
+}
+
+impl GridView<'_> {
+    fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::from_min_size(self.origin + vec2(x, y), vec2(w, h))
+    }
+
+    fn text(&self, at: egui::Pos2, anchor: Align2, text: String, size: f32, color: Color32) {
+        self.painter
+            .text(at, anchor, text, FontId::proportional(size), color);
+    }
+
+    /// Weeks are split by a stronger line than days.
+    fn day_line(&self, day: usize, week_start: Weekday) -> Stroke {
+        if self.grid.dates[day].weekday() == week_start {
+            Stroke::new(1.5, self.tokens.field_border)
+        } else {
+            Stroke::new(1.0, self.tokens.separator)
+        }
+    }
+
+    /// The shoot day number of a date, or that it is off.
+    fn number(&self, rect: Rect, day: usize) {
+        let text = match self.numbers.get(&self.grid.dates[day]) {
+            Some(n) => n.to_string(),
+            None if self.grid.company[day] == CompanyDay::Off => t!("dood_screen.off"),
+            None => String::new(),
+        };
+        let (fill, ink) = if self.numbers.contains_key(&self.grid.dates[day]) {
+            (self.tokens.day_work, self.tokens.on_day_work)
+        } else {
+            (self.tokens.day_off, self.tokens.text_dim)
+        };
+        self.painter.rect_filled(rect.shrink(0.5), 0.0, fill);
+        self.painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            FontId::new(10.5, fonts::semibold()),
+            ink,
+        );
+    }
+}
+
+fn element_label(s: &Schedule, id: ElementId) -> String {
+    match s.element(id) {
+        Some(e) if e.board_id.is_empty() => e.name.clone(),
+        Some(e) => format!("{}  {}", e.board_id, e.name),
+        None => String::new(),
+    }
+}
+
+fn short(text: String) -> String {
+    text.chars().take(3).collect()
+}
+
+fn month_day(d: Date) -> String {
+    format!(
+        "{} {}",
+        short(tr(&format!("months.m{}", d.month()))),
+        d.day()
+    )
+}
+
+/// `Mar 1 - Mar 7, 2027`.
+fn week_range(dates: &[Date], week: usize) -> String {
+    match dates
+        .chunks(7)
+        .nth(week)
+        .and_then(|w| w.first().zip(w.last()))
+    {
+        Some((a, b)) => format!("{} - {}, {}", month_day(*a), month_day(*b), b.year()),
+        None => String::new(),
+    }
+}
+
+fn weekday_short(w: Weekday) -> String {
     ksched_i18n::tr(&format!(
         "weekdays.{}",
         match w {
@@ -750,9 +888,6 @@ fn weekday_letter(w: Weekday) -> String {
             Weekday::Sunday => "sun",
         }
     ))
-    .chars()
-    .take(1)
-    .collect()
 }
 
 /// A convenience for callers that want the date range of a grid.
@@ -835,7 +970,7 @@ mod tests {
                 h.schedule(),
                 Sheet {
                     id,
-                    elements: cast_on_day,
+                    elements: cast_on_day.into_iter().map(Into::into).collect(),
                     ..Default::default()
                 },
                 board,

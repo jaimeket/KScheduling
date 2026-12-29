@@ -16,7 +16,6 @@ use thiserror::Error;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-/// The newest format this build reads and the one it writes.
 pub mod fdx;
 pub mod images;
 pub mod portable;
@@ -24,7 +23,8 @@ pub mod prefs;
 pub mod safety;
 pub mod script;
 
-pub const FORMAT_VERSION: u32 = 1;
+/// The newest format this build reads and the one it writes.
+pub const FORMAT_VERSION: u32 = 2;
 
 pub const SCHEDULE_EXT: &str = "ksched";
 pub const TEMPLATE_EXT: &str = "kstemplate";
@@ -95,8 +95,10 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Schedule, IoError> {
             found: meta.format_version,
         });
     }
-    // Migrations from older versions go here, keyed on `meta.format_version`.
     let mut schedule: Schedule = serde_json::from_slice(&read_entry(&mut zip, SCHEDULE)?)?;
+    if meta.format_version < 2 {
+        schedule.upgrade_from_v1();
+    }
     let hashes: Vec<ksched_core::Image> = schedule.images().cloned().collect();
     for image in hashes {
         // A picture whose bytes are missing or damaged stays listed, with no data: the schedule
@@ -136,8 +138,48 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
     Ok(result?)
 }
 
+/// Saves over `path`. A file of an older format is copied first, beside itself: the KScheduling
+/// that made it cannot open the new one.
 pub fn save(path: &Path, schedule: &Schedule) -> Result<(), IoError> {
-    write_atomic(path, &to_bytes(schedule)?)
+    let bytes = to_bytes(schedule)?;
+    if let Ok(old) = fs::read(path)
+        && let Some(version) = format_of(&old).filter(|v| *v < FORMAT_VERSION)
+    {
+        keep_copy(path, &old, version)?;
+    }
+    write_atomic(path, &bytes)
+}
+
+/// The file was written by an earlier KScheduling, in an older format.
+pub fn is_older(path: &Path) -> bool {
+    fs::read(path).is_ok_and(|b| format_of(&b).is_some_and(|v| v < FORMAT_VERSION))
+}
+
+fn format_of(bytes: &[u8]) -> Option<u32> {
+    let mut zip = ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let meta: Meta = serde_json::from_slice(&read_entry(&mut zip, META).ok()?).ok()?;
+    Some(meta.format_version)
+}
+
+/// `Film.ksched` is kept as `Film (format 1).ksched`, or with a number if that name is taken.
+fn keep_copy(path: &Path, old: &[u8], version: u32) -> Result<(), IoError> {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    for n in 1.. {
+        let number = if n == 1 {
+            String::new()
+        } else {
+            format!(" {n}")
+        };
+        let copy = path.with_file_name(format!("{stem} (format {version}){number}.{ext}"));
+        match fs::read(&copy) {
+            Ok(there) if there == old => break,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return write_atomic(&copy, old),
+            // Something else has the name, or cannot be read: leave it alone.
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 pub fn load(path: &Path) -> Result<Schedule, IoError> {
@@ -181,7 +223,7 @@ mod tests {
             scene_number: "1".into(),
             set: "KITCHEN".into(),
             pages: PageCount::new(1, 2),
-            elements: vec![el],
+            elements: vec![el.into()],
             ..Default::default()
         }))
         .unwrap();

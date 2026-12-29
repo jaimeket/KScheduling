@@ -14,7 +14,7 @@ marked **unverified** until a scheduler or a real MMS install confirms it (plan 
 | Default category settings | Cast Members: Automatic Board ID on, Allow Drop/Pickup on, Use in Daily Quantity off (the manual states the last one). Other categories: all off except Use in Daily Quantity. | partly unverified |
 | Renumber ID | Numbers elements in the displayed sort order from the chosen start, skipping numbers held by locked elements. Alphanumeric IDs are renumbered too if unlocked (the manual says they are not handled). | unverified |
 | Sunrise / Sunset | Sunrise must be 00:00-11:59, sunset 12:00-23:59, both validated. Shoot Time and Screen Time are validated as well (MMS accepts anything). | by design |
-| Header fields | Location, Unit, Sequence, Episode and Script Day are plain text on the sheet. MMS stores them as elements of built-in header categories; that moves to M3 with boards. | deviation |
+| Header fields | Were plain text on the sheet; elements of built-in header categories since M11 (below). | replaced |
 | Import | Speaking characters become Cast Members. The `.fdx` `Length` attribute is read as pages in eighths; its exact format in real Final Draft exports is unchecked. | unverified |
 | Header field order, panel order | Per session only for now (not saved in the file). | gap |
 
@@ -44,7 +44,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Work days | The dates of the shoot days (Day Breaks) whose strips contain the element. Only Sub-Boards with a start date have dates. |
 | Codes | `SW` first work day, `WF` last, `SWF` a single day, `W` between. `WD`/`SWD` last work day before a drop, `PW`/`PWF`/`PWD` first work day after a drop. The manual's `S` is always written `SW`. |
 | Holds (`H`) | With Allow Hold Days: every company *working* day strictly between the first and last work day on which the element does not work and that is not inside a drop. Weekends, off days, holidays and move days are never holds. |
-| Drops | Need holds on and Allow Drop/Pickup. A gap between two consecutive work days is dropped when the calendar days strictly between them are at least the minimum (and at least 1). **Every** qualifying gap is dropped, not only the first. A Travel, Fitting or Rehearsal event inside a gap blocks it; Unavailable does not. Days inside a drop are blank and not tallied. |
+| Drops | Need holds on and Allow Drop/Pickup. A gap between two consecutive work days is dropped when the calendar days strictly between them are at least the minimum (and at least 1). Only the first qualifying gap is dropped (every one was, until M11). A Travel, Fitting or Rehearsal event inside a gap blocks it; Unavailable does not. Days inside a drop are blank and not tallied. |
 | `/` and `M` | Shown only strictly between the first and last work day and outside a drop (otherwise grey). Counted as worked only when holds are on. Company holidays are set company-wide; **move days** (`M`) are company-wide too. Both stop being working days. |
 | Events | Travel (`TR`), Fitting (`FT`), Rehearsal (`R`) always show and count as worked. Unavailable shows `U`, is not tallied, and does not block drops. None and Camera Test do not reach the DOOD. A work day wins over an event on the same day. |
 | First/last day | Taken from work days only, not from events. |
@@ -63,7 +63,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | One-line Schedule | One row per layout row of the Board's layout, strip colours kept. Shoot Day (black) and End of Day (totals) rows follow each day's strips, as on the Board. Several Sub-Boards print one after the other, each with a banner and a new page. Date range keeps whole days whose date is inside it, and drops the unscheduled tail. | unverified |
 | Shooting Schedule | The One-line rows plus a line per category under each strip. | unverified |
 | DOOD Report | Two weeks per page width, Sunday first, totals (worked, held, travel, fitting) on the last chunk. One section per category that has rows. Without a start date the report asks for one instead of printing a partial grid. | unverified |
-| Daily Category Total | *Daily* counts distinct elements per category per day. *Full* counts every appearance on every strip of the day. Both are guesses at the manual's wording. Needs Day Breaks. | unverified |
+| Daily Category Total | Needs Day Breaks. For what *Daily* and *Full* count, see M11. | partly unverified |
 | Breakdown Report | By strip: one sheet per page. By day: one block per day with each element once and the scenes it is in, `ANA [1, 3]`. | unverified |
 | Calendar Report | One month per page, Sunday first, with shoot day number, scenes, pages, estimated time, events, holidays and shaded off days. | unverified |
 | Element List | Board ID, name, scene count and numbers, day count and numbers. Element Detail: date, day, scene and set for each appearance. | unverified |
@@ -97,7 +97,7 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Pictures in reports | Element Detail shows the element's first picture in its heading (at most 80 pt tall). Other reports and Excel have no pictures yet. | partial |
 | One-line Vertical | A cover page lists the cast IDs; the schedule has one column per ID (at most 36), a white box with the ID where the person is in the scene, grey where not. The grid category is the first chosen one (default: Cast Members). IDs are the Board IDs, or the column number when an element has none. | unverified |
 | Preferences | Language, week start (Sunday, Monday, Saturday), date format, show-keys mode and "Reload translations", saved in the user's config folder. Translation files are found in `<config>/KScheduling/locales`, next to the program, or in `./locales`. Not covered: shortcut display style. | partial |
-| Keyboard | Board: arrows, Home, End and Page keys move the selection (Shift extends), Enter opens a strip, Esc clears. Cmd/Ctrl+1 to 6 switch tabs. Icon-only buttons have accessible names. | by design |
+| Keyboard | Board: arrows, Home, End and Page keys move the selection (Shift extends), Enter opens a strip, Esc clears. Cmd/Ctrl+1 to 7 switch tabs. Icon-only buttons have accessible names. | by design |
 | Performance | Measured on a 600-scene feature and a 10 x 60 series: every screen under 6 ms a frame, a 600-page PDF in 140 ms, in a debug build (`crates/ksched-testkit/tests/perf.rs`, `apps/kscheduling/tests/perf_ui.rs`). | measured |
 | Command line | `ksched-cli validate`, `import` (scripts, optionally from a template) and `report` (PDF or Excel). | by design |
 
@@ -111,4 +111,34 @@ The manual describes the DOOD rules in prose only, so each reading below is **un
 | Backups | Made on save: the file about to be replaced, then the result. Skipped when identical to the newest. A failed backup is reported and does not stop the save. Kept: newest 10, then hourly for a day, daily for 30 days, weekly after that with no end. | by design |
 | Automatic saving to the user's file | Off by default. Backed up before the first write and at most every 10 minutes. | by design |
 | Unsaved-changes question | Also asked before the sample, a template, a recent file, a backup or recovered work replaces the open schedule. | by design |
-| Drop minimum | *Midnight Express* showed that our default (Cast Members: drops on, minimum 0 days) turns a one-day gap into `SWD PWF` as soon as holds are allowed. The manual gives no default. To be settled in M11. | unverified |
+| Drop minimum | *Midnight Express* showed that our default (Cast Members: drops on, minimum 0 days) turns a one-day gap into `SWD PWF` as soon as holds are allowed. The manual gives no default. Settled in M11: 10 days. | unverified |
+
+## M10: New look
+
+| Area | Choice | Status |
+|---|---|---|
+| Arrangement | Placed after the four modern screenshots of the reference. Colours, icons and wording are ours. | by design |
+| Yellow | Bright yellow is a surface under black text. Where yellow is read or seen as a line on light grey it is `#6B4D00`. | by design |
+| Total in the Day-Out-of-Days | Worked + Held. Travel and Fitting are already in Worked, and get a column only when somebody has them. | per manual |
+| Calendar cells | A week grows to fit its busiest day. Cast IDs are sorted by number there; the Board keeps the order of the sheet. | by design |
+| Default strip colours | DAWN, DUSK, MORNING, EVENING and MAGIC HOUR now have their own. Existing schedules keep theirs. | by design |
+| Pictures of the screens | `KSCHED_SHOTS=<folder> cargo test -p kscheduling --test screens` saves every screen in both themes, compact, and at 150%. Without it the test only lays the screens out, because drawing needs a graphics device. | by design |
+
+## M11: Model version 2
+
+| Area | Choice | Status |
+|---|---|---|
+| Header fields are elements | Int/Ext, Set, Day/Night, Location, Unit, Script Day, Sequence and Episode. A sheet has at most one of each. Typing a name finds the element whatever the case, and keeps its spelling; a new name makes a new element. Renaming the element changes every sheet. An element no sheet uses any more stays in the list. | per manual, details unverified |
+| Header elements and links | They can have pictures, red flags and a Day-Out-of-Days, but take no part in Element Linking: a sheet has room for one only. | by design |
+| Header conflicts | Only a Set or a Location can cause one: two units may share a time of day. This is new, so an existing schedule may show conflicts it did not have. | per manual |
+| Version 1 files | Spellings that differ only in case, or in spaces at the ends, become one element with the spelling of the first sheet. The first save copies the old file to `name (format 1).ksched` beside it. | by design |
+| Drops | One per element, in the first gap that is long enough and has no Travel, Fitting or Rehearsal in it. Other gaps are held. The manual says "the first available slot"; a guide says the longest gap. Opening an older file in which somebody was dropped more than once says so in the status line. | per manual, to check in MMS |
+| Drop minimum | 10 days for Cast Members in a new schedule, a common figure in performers' agreements. Existing schedules keep theirs. The manual gives no default. | unverified |
+| Daily quantity | Adds the number on every sheet of the day where "Use in Daily Qty" is ticked: 30 extras in four scenes are 120, or 30 if three are unticked. `*` marks a total that leaves something out, and stands alone where the number would be 0 or 1. The grand total of the report always shows the number. | per manual |
+| Full quantity | The same, reuse included, with no `*`. | per manual |
+| No number entered | The element counts once a day in *Daily* and once a scene in *Full*. If only some sheets of the day give a number, those numbers count. | unverified |
+| Category with "Use in Daily Quantity" off | The Breakdown shows no quantities or boxes for it. Its totals stay the same, without `*`. | per manual |
+| Element Quantity on a strip | The same count for that one scene. | unverified |
+| Omitted scenes | They stay in the Boneyard and count for nothing: days, totals, Day-Out-of-Days, conflicts, flags. The command to omit one comes in M12. | per manual |
+| Unit Banner | A Banner that names a Unit element. It totals the strips down to the next one or the Day Break; the Day Break still totals the whole day. Made and shown on the Board from M12. | per manual |
+| Stored, not shown yet | Script revisions, saved reports, header layouts, renamed labels, category colour and order, banner style, and the designs of day breaks and banners are in the file from now on, so that it does not have to change again. Their screens come in M12 to M15. | gap |

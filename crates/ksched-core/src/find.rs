@@ -95,9 +95,8 @@ fn text_matches(op: FindOp, have: &str, want: &str, case_sensitive: bool) -> boo
 /// The names of the elements of `category` on a sheet.
 fn names<'a>(s: &'a Schedule, sheet: &Sheet, category: CategoryId) -> Vec<&'a str> {
     sheet
-        .elements
-        .iter()
-        .filter_map(|e| s.element(*e))
+        .all_element_ids()
+        .filter_map(|e| s.element(e))
         .filter(|e| e.category == category)
         .map(|e| e.name.as_str())
         .collect()
@@ -220,9 +219,7 @@ pub fn replace(
             match rule.field {
                 FindField::Category(cat) => {
                     let hits: Vec<ElementId> = sheet
-                        .elements
-                        .iter()
-                        .copied()
+                        .element_ids()
                         .filter(|e| {
                             s.element(*e).is_some_and(|el| {
                                 el.category == cat
@@ -263,13 +260,15 @@ pub fn replace(
                     let first = sheet
                         .elements
                         .iter()
-                        .position(|e| hits.contains(e))
+                        .position(|a| hits.contains(&a.element))
                         .unwrap_or(0);
-                    sheet.elements.retain(|e| !hits.contains(e));
+                    sheet.elements.retain(|a| !hits.contains(&a.element));
                     if let Some(t) = target
-                        && !sheet.elements.contains(&t)
+                        && !sheet.has(t)
                     {
-                        sheet.elements.insert(first.min(sheet.elements.len()), t);
+                        sheet
+                            .elements
+                            .insert(first.min(sheet.elements.len()), t.into());
                     }
                 }
                 field => {
@@ -353,7 +352,7 @@ mod tests {
                 time_of_day: tod.into(),
                 description: syn.into(),
                 episode: ep.into(),
-                elements,
+                elements: elements.into_iter().map(Into::into).collect(),
                 ..Default::default()
             }))
             .unwrap();
@@ -516,7 +515,7 @@ mod tests {
                 .sheet(sheets[0])
                 .unwrap()
                 .elements
-                .contains(&els[2]),
+                .contains(&els[2].into()),
             "BEN unlinked"
         );
         assert!(
@@ -551,18 +550,24 @@ mod tests {
         );
         assert_eq!(
             h.schedule().sheet(sheets[0]).unwrap().elements,
-            [els[0], new],
+            [els[0].into(), new.into()],
             "same place on the sheet"
         );
-        assert_eq!(h.schedule().sheet(sheets[2]).unwrap().elements, [new]);
+        assert_eq!(
+            h.schedule().sheet(sheets[2]).unwrap().elements,
+            [new.into()]
+        );
         h.undo();
         assert_eq!(h.schedule(), &before);
 
         // An existing element is reused, whatever its case.
         let cmd = replace(h.schedule_mut_for_ids(), &q, &[0], "anna").unwrap();
         h.execute(cmd).unwrap();
-        assert_eq!(h.schedule().elements().count(), 3);
-        assert_eq!(h.schedule().sheet(sheets[2]).unwrap().elements, [els[1]]);
+        assert_eq!(h.schedule().panel_elements().count(), 3);
+        assert_eq!(
+            h.schedule().sheet(sheets[2]).unwrap().elements,
+            [els[1].into()]
+        );
     }
 
     #[test]

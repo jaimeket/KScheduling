@@ -1,8 +1,10 @@
-//! Daily Category Total: headcounts per category per shooting day.
+//! Daily Category Total: how many of each category every shooting day needs. A `*` marks a total
+//! that leaves out what "Use in Daily Qty" is unticked for.
 
 use std::collections::BTreeSet;
 
-use ksched_core::{CategoryId, ElementId};
+use ksched_core::{CategoryId, Sheet};
+use ksched_engine::quantity::{self, Quantity};
 use ksched_i18n::t;
 
 use super::{BAND, Ctx, date_text};
@@ -21,8 +23,8 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
         .iter()
         .flat_map(|d| d.strips.iter())
         .filter_map(|id| ctx.s.sheet(*id))
-        .flat_map(|sh| sh.elements.iter())
-        .filter_map(|e| ctx.s.element(*e))
+        .flat_map(|sh| sh.element_ids())
+        .filter_map(|e| ctx.s.element(e))
         .map(|e| e.category)
         .collect();
     let cats: Vec<CategoryId> = if ctx.def.categories.is_empty() {
@@ -47,46 +49,37 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
     head.push(ctx.cell(t!("report.total"), w).bold().align(Align::Right));
     let mut rows = vec![Row::single(head).with_fill(BAND).kind(RowKind::Header)];
 
-    let mut sums = vec![0u32; cats.len()];
+    let mut sums = vec![Quantity::default(); cats.len()];
     for day in calendar.days.iter().filter(|d| ctx.in_range(d.date)) {
         let mut cells = vec![
             ctx.cell(day.number.to_string(), 1.0),
             ctx.cell(day.date.map(date_text).unwrap_or_default(), 2.5),
         ];
-        let mut total = 0;
-        for (i, cat) in cats.iter().enumerate() {
-            let per_strip: Vec<Vec<ElementId>> = day
-                .strips
-                .iter()
-                .filter_map(|id| ctx.s.sheet(*id))
-                .map(|sh| {
-                    sh.elements
-                        .iter()
-                        .copied()
-                        .filter(|e| ctx.s.element(*e).is_some_and(|el| el.category == *cat))
-                        .collect()
-                })
-                .collect();
+        let sheets: Vec<&Sheet> = day
+            .strips
+            .iter()
+            .filter_map(|id| ctx.s.sheet(*id))
+            .collect();
+        let mut total = Quantity::default();
+        for (sum, cat) in sums.iter_mut().zip(&cats) {
+            let strips = sheets.iter().copied();
             let count = match ctx.def.quantity {
-                QuantityMode::Daily => per_strip.iter().flatten().collect::<BTreeSet<_>>().len(),
-                QuantityMode::Full => per_strip.iter().map(Vec::len).sum(),
-            } as u32;
-            sums[i] += count;
-            total += count;
-            cells.push(ctx.cell(count.to_string(), w).align(Align::Right));
+                QuantityMode::Daily => quantity::daily(ctx.s, *cat, strips),
+                QuantityMode::Full => quantity::full(ctx.s, *cat, strips),
+            };
+            *sum = *sum + count;
+            total = total + count;
+            cells.push(ctx.cell(count.text(), w).align(Align::Right));
         }
-        cells.push(ctx.cell(total.to_string(), w).bold().align(Align::Right));
+        cells.push(ctx.cell(total.text(), w).bold().align(Align::Right));
         rows.push(Row::single(cells));
     }
     let mut last = vec![ctx.cell("", 1.0), ctx.cell(t!("report.total"), 2.5).bold()];
+    let all: Quantity = sums.iter().copied().sum();
     last.extend(
         sums.iter()
-            .map(|v| ctx.cell(v.to_string(), w).bold().align(Align::Right)),
-    );
-    last.push(
-        ctx.cell(sums.iter().sum::<u32>().to_string(), w)
-            .bold()
-            .align(Align::Right),
+            .chain([&all])
+            .map(|v| ctx.cell(v.number(), w).bold().align(Align::Right)),
     );
     rows.push(Row::single(last).with_fill(BAND));
     Ok(vec![Section {

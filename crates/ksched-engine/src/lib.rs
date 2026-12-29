@@ -2,9 +2,13 @@
 //!
 //! - [`shoot_calendar`]: day numbers, dates and totals for a Sub-Board.
 //! - [`auto_day_breaks`]: a proposal of day breaks for a limit.
+//! - [`quantity`]: how many of each thing a day needs.
+//!
+//! Omitted scenes count for nothing in any of them.
 
 pub mod conflicts;
 pub mod dood;
+pub mod quantity;
 
 use std::collections::HashMap;
 
@@ -13,8 +17,8 @@ use jiff::civil::Date;
 use ksched_core::board::SubBoardSettings;
 use ksched_core::command::{Command, CommandError};
 use ksched_core::{
-    BoardCommand, BoardId, ClockTime, DayBreak, DayBreakId, History, Item, PageCount, Schedule,
-    ScreenTime, Sheet, SheetId, SubBoardId,
+    BannerId, BoardCommand, BoardId, ClockTime, DayBreak, DayBreakId, History, Item, PageCount,
+    Schedule, ScreenTime, Sheet, SheetId, SubBoardId,
 };
 
 /// Totals of what is scheduled in one day (or any run of items).
@@ -63,9 +67,19 @@ pub struct DayInfo {
     pub totals: Totals,
 }
 
+/// The strips a Unit Banner is about: those below it, down to the next Unit Banner or Day Break.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Segment {
+    pub strips: Vec<SheetId>,
+    /// With the durations of the banners among them, and its own.
+    pub totals: Totals,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Calendar {
     pub days: Vec<DayInfo>,
+    /// One for each Unit Banner. The days still total everything.
+    pub units: HashMap<BannerId, Segment>,
     /// Strips below the last Day Break: not part of any day yet.
     pub unscheduled: Vec<SheetId>,
 }
@@ -141,18 +155,34 @@ pub fn shoot_calendar(s: &Schedule, board: BoardId, sub: SubBoardId) -> Option<C
     let mut calendar = Calendar::default();
     let mut strips = Vec::new();
     let mut totals = Totals::default();
+    let mut unit: Option<BannerId> = None;
     for item in &sb.items {
         match item {
             Item::Strip(id) => {
-                if let Some(sheet) = s.sheet(*id) {
+                if let Some(sheet) = s.sheet(*id).filter(|x| !x.is_omitted()) {
                     strips.push(*id);
                     totals.add_strip(sheet);
+                    if let Some(segment) = unit.and_then(|u| calendar.units.get_mut(&u)) {
+                        segment.strips.push(*id);
+                        segment.totals.add_strip(sheet);
+                    }
                 }
             }
             Item::Banner(id) => {
-                totals.minutes += b.banner(*id).map_or(0, |x| x.duration_minutes);
+                let Some(banner) = b.banner(*id) else {
+                    continue;
+                };
+                totals.minutes += banner.duration_minutes;
+                if banner.is_unit() {
+                    unit = Some(*id);
+                    calendar.units.insert(*id, Segment::default());
+                }
+                if let Some(segment) = unit.and_then(|u| calendar.units.get_mut(&u)) {
+                    segment.totals.minutes += banner.duration_minutes;
+                }
             }
             Item::DayBreak(id) => {
+                unit = None;
                 let number = calendar.days.len() as u32 + 1;
                 calendar.days.push(DayInfo {
                     day_break: *id,
@@ -466,6 +496,86 @@ mod tests {
         assert_eq!(t.screen_time.seconds(), 90, "01:00 + 00:30 as MM:SS");
         assert_eq!(t.sunrise.unwrap().to_string(), "05:55");
         assert_eq!(t.sunset.unwrap().to_string(), "19:20");
+    }
+
+    #[test]
+    fn a_unit_banner_totals_down_to_the_next_one_or_the_day_break() {
+        let (mut h, board, sub) = board_with(&[1, 2, 4, 8, 16]);
+        let unit = h.schedule_mut_for_ids().new_element_id();
+        let category = h
+            .schedule()
+            .header_category(ksched_core::HeaderKey::Unit)
+            .unwrap()
+            .id;
+        h.execute(Command::InsertElement(ksched_core::Element {
+            id: unit,
+            category,
+            name: "2nd Unit".into(),
+            ..Default::default()
+        }))
+        .unwrap();
+        let banner = |h: &mut History, index, unit, minutes| {
+            let id = h.schedule_mut_for_ids().new_banner_id();
+            h.execute(Command::Board(BoardCommand::InsertBanner {
+                board,
+                sub,
+                index,
+                banner: ksched_core::Banner {
+                    id,
+                    unit,
+                    duration_minutes: minutes,
+                    ..Default::default()
+                },
+            }))
+            .unwrap();
+            id
+        };
+        // 1 | unit A | 2 | lunch | 4 | unit B | 8 | day break | 16
+        let a = banner(&mut h, 1, Some(unit), 10);
+        banner(&mut h, 3, None, 30);
+        let b = banner(&mut h, 5, Some(unit), 0);
+        let day = h.schedule_mut_for_ids().new_day_break_id();
+        h.execute(Command::Board(BoardCommand::InsertDayBreak {
+            board,
+            sub,
+            index: 7,
+            day_break: DayBreak {
+                id: day,
+                label: String::new(),
+            },
+        }))
+        .unwrap();
+        let cal = shoot_calendar(h.schedule(), board, sub).unwrap();
+        let of = |id| {
+            let t = &cal.units[&id].totals;
+            (t.strips, t.pages.eighths(), t.minutes)
+        };
+        assert_eq!(of(a), (2, 6, 40), "2 + 4, its own time and lunch");
+        assert_eq!(of(b), (1, 8, 0), "the day break ends it");
+        let day = &cal.days[0].totals;
+        assert_eq!(
+            (day.pages.eighths(), day.minutes),
+            (15, 40),
+            "the whole day"
+        );
+    }
+
+    #[test]
+    fn an_omitted_scene_counts_for_nothing() {
+        let (mut h, board, sub) = board_with(&[8, 16]);
+        let id = h.schedule().sheets().next().unwrap().id;
+        let cmd = ksched_core::ops::set_omitted(h.schedule(), id, true).unwrap();
+        h.execute(cmd).unwrap();
+        assert_eq!(
+            shoot_calendar(h.schedule(), board, sub)
+                .unwrap()
+                .unscheduled
+                .len(),
+            1
+        );
+        let yard = h.schedule().board(board).unwrap().boneyard().unwrap().id;
+        let cal = shoot_calendar(h.schedule(), board, yard).unwrap();
+        assert!(cal.unscheduled.is_empty(), "nor in the Boneyard");
     }
 
     fn day_sizes(h: &History, board: BoardId, sub: SubBoardId) -> Vec<u32> {

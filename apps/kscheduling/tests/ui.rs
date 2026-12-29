@@ -96,8 +96,10 @@ fn board_tab_opens_with_the_imported_scene_in_the_boneyard() {
     h.get_by_label("Board").click();
     h.run_steps(3);
     assert_eq!(h.state().active_tab(), Tab::Board);
+    // The Boneyard is in the Sub-Board menu.
+    h.get_by_label("Sub-Board 1").click();
+    h.run_steps(3);
     h.get_by_label("Boneyard");
-    h.get_by_label("+ ADD BOARD");
     // The imported scene sits in the Boneyard of the only Board.
     let s = h.state().history().schedule();
     assert_eq!(s.boards()[0].boneyard().unwrap().items.len(), 1);
@@ -119,7 +121,8 @@ fn calendar_and_dood_tabs_follow_the_shared_selection() {
     h.get_by_label("Calendar").click();
     h.run_steps(3);
     assert_eq!(h.state().active_tab(), Tab::Calendar);
-    h.get_by_label("Sub-Board 1");
+    // In the bar and in the Calendar's list of Boards.
+    assert_eq!(h.get_all_by_label("Sub-Board 1").count(), 2);
     h.get_by_label("Day-Out-of-Days").click();
     h.run_steps(3);
     assert_eq!(h.state().active_tab(), Tab::Dood);
@@ -143,6 +146,8 @@ fn reports_tab_previews_and_board_print_selected_opens_the_one_line_report() {
 
     // From the Board, "Print All" jumps to the Reports tab with the One-line Schedule.
     h.get_by_label("Board").click();
+    h.run_steps(3);
+    h.get_by_label("Print").click();
     h.run_steps(3);
     h.get_by_label("Print All").click();
     h.run_steps(4);
@@ -195,7 +200,7 @@ fn two_units_with_a_double_booked_actor(
         let sheet = Sheet {
             id,
             scene_number: scene.into(),
-            elements: vec![ana],
+            elements: vec![ana.into()],
             ..Default::default()
         };
         let cmd = ops::add_sheet(history.schedule(), sheet, board, sub, None).unwrap();
@@ -233,7 +238,7 @@ fn a_double_booked_actor_is_flagged_in_the_flyout_and_it_jumps_to_the_strip() {
     let (_, unit1, unit2) = two_units_with_a_double_booked_actor(&mut h);
     h.run_steps(3);
     // One conflict: the button counts it.
-    h.get_by_label("⚠ 1").click();
+    h.get_by_label("Conflicts: 1").click();
     h.run_steps(3);
     assert!(h.state().flyout_open());
     h.get_by_label("Conflicts (1)");
@@ -297,7 +302,10 @@ fn preferences_change_the_week_start_and_the_date_format_everywhere() {
     // The dialog opens from the File menu and shows the choices.
     h.get_by_label("File").click();
     h.run_steps(3);
-    h.get_by_label("Preferences").click();
+    h.get_all_by_label("Preferences")
+        .last()
+        .expect("in the menu")
+        .click();
     h.run_steps(3);
     h.get_by_label("Week starts on");
     h.get_by_label("Monday");
@@ -366,7 +374,8 @@ fn cmd_number_keys_switch_tabs() {
         (egui::Key::Num3, Tab::Calendar),
         (egui::Key::Num4, Tab::Dood),
         (egui::Key::Num5, Tab::Elements),
-        (egui::Key::Num6, Tab::Reports),
+        (egui::Key::Num6, Tab::RedFlags),
+        (egui::Key::Num7, Tab::Reports),
         (egui::Key::Num1, Tab::Breakdown),
     ] {
         h.key_press_modifiers(egui::Modifiers::COMMAND, key);

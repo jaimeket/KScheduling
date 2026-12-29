@@ -8,7 +8,7 @@ A ZIP archive with these entries:
 
 | Entry | Content |
 |---|---|
-| `meta.json` | `{"format_version": 1, "app_version": "1.0.0-rc.1"}` |
+| `meta.json` | `{"format_version": 2, "app_version": "1.0.0-rc.1"}` |
 | `schedule.json` | The whole document (below). Pretty-printed, keys in a stable order, so it diffs well in Git |
 | `images/<blake3>.<png\|jpg>` | One entry per picture, named by the BLAKE3 hash of its bytes |
 
@@ -16,7 +16,8 @@ Saving the same document twice gives identical bytes (ZIP timestamps are fixed).
 atomic: the file is written next to the target and renamed into place.
 
 `format_version` is the version of this layout. A program refuses a file with a higher version
-than it knows. Older versions are migrated on load.
+than it knows. Older versions are migrated on load, and the first save over one copies it to
+`name (format 1).ksched`. "Version 1 and 2" below lists what changed.
 
 ### `schedule.json`
 
@@ -24,29 +25,47 @@ than it knows. Older versions are migrated on load.
 |---|---|
 | `name` | The schedule's name |
 | `next_id` | The next unused numeric ID. IDs are never reused |
-| `categories` | `id -> {name, builtin, auto_board_id, exclude_from_board, allow_drop_pickup, min_days_drop_pickup, use_in_daily_quantity, property_schema}`. `builtin` is the key of a built-in category (`cast_members`, ...) or null |
+| `categories` | `id -> {name, builtin, auto_board_id, exclude_from_board, allow_drop_pickup, min_days_drop_pickup, use_in_daily_quantity, color, order, sort, property_schema}`. `builtin` is the key of a built-in category (`cast_members`, ...) or null. Eight of them are the header categories: `int_ext`, `set`, `time_of_day`, `location`, `unit`, `script_day`, `sequence`, `episode`. `color` is optional, `sort` is `BoardId` or `Name` |
 | `elements` | `id -> {category, name, board_id, id_locked, exclude_from_board, allow_hold_days, properties, links, images}` |
-| `sheets` | `id -> ` the 17 header fields (`scene_number`, `int_ext`, `time_of_day`, `set`, `pages` in eighths, `sunrise`, `sunset`, `shoot_time` and `screen_time` as minutes or seconds, `location`, ...), `description`, `elements` (IDs in order) and `images` (hashes) |
+| `sheets` | `id -> {scene_number, status, revision, header, description, pages, sunrise, sunset, shoot_time, screen_time, script_pages, comments, elements, images}`. `header` maps a header category's key to an element ID, at most one each. `elements` is an array, in order, of `{element, quantity, in_daily_qty}`; no `quantity` means none was entered. `status` is `Active` or `Omitted`, `pages` is in eighths, times are minutes or seconds, `images` are hashes |
 | `boards` | Array of Boards (below) |
 | `holidays`, `move_days` | Company-wide dates, `YYYY-MM-DD` |
 | `production` | `title`, `company`, `producer`, `director`, `first_ad`, `prepared_by` |
 | `images` | `hash -> {hash, name, ext}`. The bytes are in the `images/` entries |
 | `red_flag_types`, `red_flags` | Kinds with a colour, and `element` x `date` x `kind` x `note` |
-| `layouts`, `color_rules` | Strip layouts (rows of cells) and the strip colours by I/E and time of day |
+| `layouts`, `color_rules` | Strip layouts (rows of cells, and `bars`: the designs of day breaks, shoot days, banners and unit banners) and the strip colours by I/E and time of day |
+| `revisions` | Script revisions: `{id, name, color, date}`. A sheet's `revision` is the last one that changed it |
+| `saved_reports` | `{name, settings}`, with the settings of a `.ksreport` file |
+| `header_layouts` | `{name, left, center, right}`: lines of text at the top of a report page |
+| `labels` | Renamed words: `shoot_day`, and `dood` codes by their usual letters |
 
 **Boards.** A Board is `{id, name, layout, sub_boards, banners, day_breaks}`. A Sub-Board has an
 `items` array in order, where each item is `{"Strip": sheet_id}`, `{"Banner": id}` or
 `{"DayBreak": id}`, plus `boneyard`, `settings` (start date, working week, off days), `events`
 and `dood_rules`.
 
+A banner is `{id, text, size, duration_minutes, unit, style}`. One with a `unit` (an element of the
+`unit` category) is a Unit Banner.
+
 **Rules a valid file keeps** (checked on load by `ksched-cli validate`):
 
 - every Board has exactly one Boneyard and at least one other Sub-Board;
 - every sheet appears exactly once, as a strip, in every Board;
 - every banner and day break appears once and is listed in its Board;
+- each sheet's `header` elements belong to the category of their key, its `elements` do not belong to
+  a header category, and no two elements of a header category have the same name;
+- an omitted sheet is in the Boneyard of every Board;
 - every Board's layout, and every picture an element or sheet shows, exists.
 
 Elements and sheets refer to each other by ID, never by name.
+
+### Version 1 and 2
+
+| Version 1 | Version 2 |
+|---|---|
+| The eight header fields are texts on the sheet | Elements, named in `header`. Spellings that differ only in case or outer spaces become one |
+| `elements` holds bare IDs | Objects with `quantity` and `in_daily_qty`. Bare IDs are still read |
+| | New: `status`, `revision`, `revisions`, `saved_reports`, `header_layouts`, `labels`, banner `unit` and `style`, cell `style`, layout `bars`, category `color`, `order` and `sort`. All have defaults |
 
 ## `.kstemplate`: a template
 
@@ -56,7 +75,7 @@ the Boards emptied. Categories, layouts, strip colours, Board and Sub-Board name
 ## `.kslayout`: a strip layout
 
 JSON. `{"format_version", "kind": "strip-layout", "name", "rows", "show_conflicts",
-"show_red_flags"}`. Fields that depend on a category (`Element`, `IdList`, `ElementQuantity`)
+"show_red_flags", "day_break", "shoot_day", "banner", "unit_banner"}`, the last four optional. Fields that depend on a category (`Element`, `IdList`, `ElementQuantity`)
 name it by `{"builtin": key | null, "name"}` instead of an ID, so the file works in another
 schedule. On import a missing category leaves its cell empty and is reported.
 

@@ -102,6 +102,19 @@ pub struct Tally {
     pub last: Option<Date>,
 }
 
+/// Which gaps of an element become a drop, among those long enough and with nothing in them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropRule {
+    First,
+    /// The first of them, if several are as long.
+    Longest,
+    Every,
+}
+
+/// The manual says "the first available slot", so an element is dropped once. Change it here if
+/// the real program is seen to do otherwise.
+pub const DROP_RULE: DropRule = DropRule::First;
+
 /// The rules of the Day-Out-of-Days for one element.
 ///
 /// - `work`: dates of the element's strips (the days it works).
@@ -113,6 +126,7 @@ pub fn element_row(
     events: &BTreeMap<Date, EventKind>,
     company: &dyn Fn(Date) -> CompanyDay,
     rule: DoodRule,
+    drop_rule: DropRule,
 ) -> (Vec<Code>, Tally) {
     let holds = rule.allow_hold;
     let drops = rule.allow_hold && rule.allow_drop;
@@ -140,6 +154,15 @@ pub fn element_row(
                 dropped.push((a, b));
             }
         }
+    }
+    match drop_rule {
+        DropRule::First => dropped.truncate(1),
+        DropRule::Longest => {
+            let longest = dropped.iter().map(|(a, b)| (*b - *a).get_days()).max();
+            dropped.retain(|(a, b)| Some((*b - *a).get_days()) == longest);
+            dropped.truncate(1);
+        }
+        DropRule::Every => {}
     }
     let in_drop = |d: Date| dropped.iter().any(|(a, b)| *a < d && d < *b);
     let drop_after = |d: Date| dropped.iter().any(|(a, _)| *a == d);
@@ -310,6 +333,35 @@ pub fn compute(
     category: CategoryId,
     week_start: Weekday,
 ) -> Option<Dood> {
+    compute_with(s, board, sub, category, week_start, DROP_RULE)
+}
+
+/// Whether anyone would be dropped more than once if every gap counted, as in KScheduling 1.0.
+/// Their Day-Out-of-Days reads differently now.
+pub fn had_more_drops(s: &Schedule) -> bool {
+    let twice = |row: &DoodRow| {
+        let drops = row.codes.iter();
+        let drops = drops.filter(|c| matches!(c, Code::Work { drop: true, .. }));
+        drops.count() > 1
+    };
+    s.boards().iter().any(|b| {
+        b.sub_boards.iter().any(|sub| {
+            s.all_categories().any(|c| {
+                compute_with(s, b.id, sub.id, c.id, Weekday::Sunday, DropRule::Every)
+                    .is_some_and(|grid| grid.rows.iter().any(twice))
+            })
+        })
+    })
+}
+
+fn compute_with(
+    s: &Schedule,
+    board: BoardId,
+    sub: SubBoardId,
+    category: CategoryId,
+    week_start: Weekday,
+    drop_rule: DropRule,
+) -> Option<Dood> {
     let b = s.board(board)?;
     let sb = b.sub_board(sub)?;
     let calendar = shoot_calendar(s, board, sub)?;
@@ -329,11 +381,11 @@ pub fn compute(
         for strip in &day.strips {
             for e in s
                 .sheet(*strip)
-                .map(|x| x.elements.as_slice())
-                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|x| x.all_element_ids())
             {
-                if s.element(*e).is_some_and(|el| el.category == category) {
-                    work.entry(*e).or_default().insert(date);
+                if s.element(e).is_some_and(|el| el.category == category) {
+                    work.entry(e).or_default().insert(date);
                 }
             }
         }
@@ -381,8 +433,8 @@ pub fn compute(
     for id in ids {
         let w = work.remove(&id).unwrap_or_default();
         let ev = event_days(&events, id);
-        let (codes, tally) =
-            element_row(&out.dates, &w, &ev, &company, rule_for(s, board, sub, id));
+        let rule = rule_for(s, board, sub, id);
+        let (codes, tally) = element_row(&out.dates, &w, &ev, &company, rule, drop_rule);
         out.rows.push(DoodRow {
             element: id,
             codes,
@@ -515,10 +567,14 @@ mod tests {
 
     /// The codes for the 14 days joined by spaces, with `.` for blank and `#` for company off.
     fn run(c: Case) -> (String, Tally) {
+        run_with(c, DROP_RULE)
+    }
+
+    fn run_with(c: Case, drop_rule: DropRule) -> (String, Tally) {
         let work = c.work.iter().map(|d| day(*d)).collect();
         let events = c.events.iter().map(|(d, k)| (day(*d), *k)).collect();
         let company = company_with(c.holidays, c.moves);
-        let (codes, tally) = element_row(&dates(), &work, &events, &company, c.rule);
+        let (codes, tally) = element_row(&dates(), &work, &events, &company, c.rule, drop_rule);
         let text: Vec<String> = codes
             .iter()
             .map(|code| match code {
@@ -727,13 +783,30 @@ mod tests {
 
     #[test]
     fn several_drops_make_pickup_and_drop_on_the_same_day() {
-        // Mon, Mon+1w, Mon+2w would need 3 weeks; use days 1, 5, 9? Use gaps of 3 days.
         let work = [1, 5, 9];
-        let (row, _) = run(case(&work, drop_rule(2)));
+        let (row, _) = run_with(case(&work, drop_rule(2)), DropRule::Every);
         let cells: Vec<&str> = row.split(' ').collect();
         assert_eq!(cells[1], "SWD");
         assert_eq!(cells[5], "PWD", "Friday picks up and drops again");
         assert_eq!(cells[9], "PWF");
+    }
+
+    #[test]
+    fn an_element_is_dropped_once_in_the_first_gap_that_is_long_enough() {
+        // Gaps of 1, 2, 4 and 2 days, with a minimum of 2.
+        let work = [0, 2, 5, 10, 13];
+        let row = |rule| run_with(case(&work, drop_rule(2)), rule).0;
+        assert_eq!(DROP_RULE, DropRule::First);
+        let cells = |rule| {
+            let row = row(rule);
+            let row: Vec<&str> = row.split(' ').collect();
+            work.map(|d| row[d as usize].to_string())
+        };
+        assert_eq!(cells(DropRule::First), ["SW", "WD", "PW", "W", "WF"]);
+        assert_eq!(cells(DropRule::Longest), ["SW", "W", "WD", "PW", "WF"]);
+        assert_eq!(cells(DropRule::Every), ["SW", "WD", "PWD", "PWD", "PWF"]);
+        // The gaps that were not used are held.
+        assert!(row(DropRule::First).starts_with("SW H WD . . PW # # H H W"));
     }
 
     #[test]
@@ -804,7 +877,8 @@ mod tests {
             let id = h.schedule_mut_for_ids().new_sheet_id();
             let sheet = ksched_core::Sheet {
                 id,
-                elements: names.iter().map(|n| by_name[*n]).collect(),
+                elements: names.iter().map(|n| by_name[*n].into()).collect(),
+                location: "Stage 1".into(),
                 ..Default::default()
             };
             let last = h
@@ -873,6 +947,20 @@ mod tests {
     }
 
     #[test]
+    fn a_location_has_a_day_out_of_days_too() {
+        let (h, board, sub, _) = schedule_with_days(&[&["ANA"], &["BEN"]], Some(day(1)));
+        let location = h
+            .schedule()
+            .header_category(ksched_core::HeaderKey::Location);
+        let id = location.unwrap().id;
+        let dood = compute(h.schedule(), board, sub, id, Weekday::Sunday).unwrap();
+        assert_eq!(dood.rows.len(), 1);
+        assert_eq!(name_of(&h, dood.rows[0].element), "Stage 1");
+        let texts: Vec<String> = dood.rows[0].codes.iter().map(|c| c.text()).collect();
+        assert_eq!(&texts[..4], ["", "SW", "WF", ""]);
+    }
+
+    #[test]
     fn without_a_start_date_the_grid_asks_for_one() {
         let (h, board, sub, cast) = schedule_with_days(&[&["ANA"]], None);
         let dood = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
@@ -895,7 +983,7 @@ mod tests {
         // ANA works Mon 12 and Fri 16 with a company holiday on Wed 14.
         let (mut h, board, sub, cast) =
             schedule_with_days(&[&["ANA"], &[], &[], &[], &["ANA"]], Some(day(1)));
-        let ana = h.schedule().elements().next().unwrap().id;
+        let ana = h.schedule().panel_elements().next().unwrap().id;
         h.execute(Command::Board(BoardCommand::SetHolidays([day(3)].into())))
             .unwrap();
         let none = compute(h.schedule(), board, sub, cast, Weekday::Sunday).unwrap();
@@ -916,6 +1004,26 @@ mod tests {
         assert_eq!(row.codes[3].text(), "/");
         assert_eq!(row.tally.worked, 3, "2 work + the holiday");
         assert_eq!(rule_for(h.schedule(), board, sub, ana), HOLD);
+    }
+
+    #[test]
+    fn schedules_with_someone_dropped_twice_before_are_recognised() {
+        let days: &[&[&str]] = &[&["ANA"], &[], &["ANA"], &[], &["ANA"]];
+        let (mut h, board, sub, _) = schedule_with_days(days, Some(day(1)));
+        assert!(!had_more_drops(h.schedule()), "no holds, no drops");
+        let ana = h.schedule().panel_elements().next().unwrap().id;
+        let mut set = |min_days| {
+            h.execute(Command::Board(BoardCommand::SetDoodRule {
+                board,
+                sub,
+                element: ana,
+                rule: Some(drop_rule(min_days)),
+            }))
+            .unwrap();
+            had_more_drops(h.schedule())
+        };
+        assert!(set(1), "two gaps of a day");
+        assert!(!set(10), "neither is long enough");
     }
 
     #[test]

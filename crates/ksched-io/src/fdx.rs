@@ -182,7 +182,7 @@ pub fn import(xml: &str, history: &mut History) -> Result<ImportSummary, FdxErro
                     id
                 }
             };
-            elements.push(id);
+            elements.push(id.into());
         }
         commands.push(Command::InsertSheet(Sheet {
             id: history.schedule_mut_for_ids().new_sheet_id(),
@@ -288,10 +288,10 @@ mod tests {
                 new_elements: 0
             }
         );
-        assert_eq!(h.schedule().elements().count(), 3);
+        assert_eq!(h.schedule().panel_elements().count(), 3);
         let mut ids: Vec<_> = h
             .schedule()
-            .elements()
+            .panel_elements()
             .map(|e| e.board_id.clone())
             .collect();
         ids.sort();

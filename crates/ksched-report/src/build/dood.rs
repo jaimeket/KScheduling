@@ -136,9 +136,10 @@ pub(super) fn report(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                     t!("report.held"),
                     t!("report.travel"),
                     t!("report.fitting"),
+                    t!("report.total"),
                 ] {
                     head.push(
-                        Cell::new(h, 1.7, ctx.base * 0.8)
+                        Cell::new(h, 1.5, ctx.base * 0.8)
                             .align(Align::Center)
                             .bold(),
                     );
@@ -166,9 +167,10 @@ pub(super) fn report(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                         row.tally.held,
                         row.tally.travel,
                         row.tally.fitting,
+                        row.tally.worked + row.tally.held,
                     ] {
                         cells.push(
-                            Cell::new(v.to_string(), 1.7, ctx.base)
+                            Cell::new(v.to_string(), 1.5, ctx.base)
                                 .align(Align::Center)
                                 .bold(),
                         );
@@ -213,22 +215,22 @@ pub(super) fn summary(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                 ctx.cell(t!("report.rehearsal"), 1.3)
                     .bold()
                     .align(Align::Right),
+                ctx.cell(t!("report.total"), 1.3).bold().align(Align::Right),
                 ctx.cell(t!("report.first"), 2.2).bold(),
                 ctx.cell(t!("report.last"), 2.2).bold(),
             ])
             .with_fill(BAND)
             .kind(RowKind::Header),
         );
-        let mut totals = [0u32; 5];
+        let mut totals = [0u32; 6];
         for row in &grid.rows {
             let e = ctx.s.element(row.element);
             let t = &row.tally;
             let date = |d: Option<jiff::civil::Date>| d.map(date_text).unwrap_or_default();
-            for (slot, v) in
-                totals
-                    .iter_mut()
-                    .zip([t.worked, t.held, t.travel, t.fitting, t.rehearsal])
-            {
+            // Held days are paid too: what the engagement comes to.
+            let total = t.worked + t.held;
+            let all = [t.worked, t.held, t.travel, t.fitting, t.rehearsal, total];
+            for (slot, v) in totals.iter_mut().zip(all) {
                 *slot += v;
             }
             rows.push(Row::single(vec![
@@ -239,6 +241,7 @@ pub(super) fn summary(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                 ctx.cell(t.travel.to_string(), 1.3).align(Align::Right),
                 ctx.cell(t.fitting.to_string(), 1.3).align(Align::Right),
                 ctx.cell(t.rehearsal.to_string(), 1.3).align(Align::Right),
+                ctx.cell(total.to_string(), 1.3).align(Align::Right),
                 ctx.cell(date(t.first), 2.2),
                 ctx.cell(date(t.last), 2.2),
             ]));

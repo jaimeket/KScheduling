@@ -88,7 +88,7 @@ Unchanged: Rust stable (edition 2024), Cargo workspace, `xtask`, CI on three sys
 
 | Purpose | Candidate | Notes |
 |---|---|---|
-| Native macOS menu bar | `muda` | Spike in M10. Fallback: the in-window menu we have. |
+| Native macOS menu bar | `muda` | **Not adopted in M10**, and not tried: the in-window menus are the same on every system and already carry the shortcuts. Look again in M16 if the owner misses the Mac menu bar. |
 | Mac Roman text in `.sex` | `encoding_rs` | |
 | Print dialog | Decide in M15 | Today "Print" opens the PDF in the default viewer. |
 
@@ -97,7 +97,7 @@ Licences stay MIT, Apache-2.0 or similar, checked by `cargo-deny`.
 ### 2.3 Assets
 
 - App icon and Ketcom logo are used as before.
-- **New:** a small set of our own toolbar icons (SVG, one weight, 16 and 20 px), tinted by the theme.
+- **New:** 33 toolbar icons of our own, drawn as lines in code (`ksched-ui/src/icons.rs`) instead of SVG files, so they stay sharp at every size and take their colour from the theme.
 - Fonts unchanged (Inter, JetBrains Mono, Liberation Sans for print).
 
 ### 2.4 Repository hygiene
@@ -120,7 +120,8 @@ We use MMS as any user would. We do not unpack or decompile it, or copy its reso
 
 ### 3.1 Workspace layout
 
-The crates stay as they are. One is added: `ksched-screen-home`. `ksched-ui` grows the shared
+The crates stay as they are. The Home screen lives in the app crate, because everything on it is an app
+action. `ksched-ui` grows the shared
 toolbar, table, field and dialog widgets that every screen uses. `ksched-screen-flags` becomes a full
 screen.
 
@@ -132,7 +133,7 @@ screen.
 | **Assignments replace the plain element list** | `Assignment { element, quantity: Option<u32>, in_daily_qty: bool }`, with `in_daily_qty` on by default. |
 | **Sheet status** | `Active` or `Omitted`. An omitted sheet keeps its number, goes to the Boneyard and counts for nothing. |
 | **Script revision** | Colour and date on the schedule, and the last revision that changed each sheet. |
-| **Unit Banner** | New `Item::UnitBanner`, naming a Unit element. |
+| **Unit Banner** | A `Banner` with a `unit`, naming a Unit element. (Planned as a new `Item`; it moves, copies and prints as a banner does, so it is one.) |
 | **Banner style** | Font style, size, alignment and colour, beside the existing text, size and duration. |
 | **Layouts hold five designs** | Strip, Day Break, Shoot Day, Banner, Unit Banner. Plus cell merging, bold/italic, vertical alignment, borders, line mode and style, scale-to-content, font colour. |
 | **Saved reports and header layouts** | Stored in the schedule and carried by templates. |
@@ -155,7 +156,7 @@ screen.
 |---|---|
 | **Drop rule** | One drop per element, in the first qualifying gap. The rule is an engine parameter (`First`, `Longest`, `Every`) so that a check against real MMS is a one-line change. Not shown to users. |
 | **Unit segments** | A Unit Banner totals the strips below it, down to the next Unit Banner or Day Break. Day Breaks still total the whole day. |
-| **Daily quantity** | Day totals add quantities where "Use in Daily Qty" is on for the category and the assignment. A `*` marks a total that leaves something out. A separate *Full* quantity counts everything. |
+| **Daily quantity** | Day totals add quantities where "Use in Daily Qty" is ticked on the sheet. A `*` marks a total that leaves something out. A separate *Full* quantity counts everything. With the category's own switch off, the boxes are hidden and its totals are unaffected (10.16 manual, which corrects an earlier version of this row). |
 | **Conflicts** | Header categories follow the 10.16 rule in §0.2. |
 | **Omitted sheets** | Excluded from days, totals, DOOD and conflicts. |
 | **DOOD for header categories** | Set, Location, Unit and Episode rows, plus a Total column. |
@@ -288,26 +289,30 @@ and a build to try.
 - *Midnight Express* added to the tests as a fixture, rebuilt from the CSV/JSON.
 - **Done when:** killing the app mid-edit loses at most the last few seconds, and a test proves it.
 
-### M10: New look (L)
+### M10: New look (L): built, awaiting owner's review
 
 - `Tokens` for Dark and Light Grey, Appearance preferences, hard-coded colours removed.
 - New shell: title bar, seven tabs, shared Board/Sub-Board row, status bar, split menu.
 - Shared toolbar, table, field and dialog widgets, plus the icon set.
 - Screens rearranged to the targets above, using today's features.
-- `muda` menu bar spike. Shortcut table and Help window.
+- Shortcut table and Help window. (Native menu bar: see §2.2.)
 - Screenshot tests of every screen in every theme.
 - **Done when:** the four modern screenshots in `_guides etc/UI` and ours place the same things in the
-  same places, no interface element is blue, and switching theme needs no restart. **Owner review before M11.**
+  same places, no interface element is blue, and switching theme needs no restart. The owner asked for M11 to
+  follow directly, so the review covers both.
 
-### M11: Model version 2 (L)
+### M11: Model version 2 (L): built, awaiting owner's review
 
 - Everything in §3.2 and §3.3, with migration.
 - Engine changes from §3.4.
 - Choose the default minimum gap for a drop. Today it is 0 days, so a one-day gap becomes `SWD PWF`
-  once holds are on. The *Midnight Express* fixture records this.
+  once holds are on. The *Midnight Express* fixture records this. **Chosen: 10 days** for new schedules.
 - Quantity and "Use in Daily Qty" in the Breakdown. Set, Location and the rest in Elements and DOOD.
 - **Done when:** phase 1 files open with no data lost, checked field by field in tests, and saved
   schedules round-trip exactly.
+- Left for the milestones that draw them (the data is stored already): category colour and panel order, revisions,
+  saved reports, header layouts and labels, banner styles and the bar designs, and the commands to omit a
+  scene or add a Unit Banner.
 
 ### M12: The Board (L)
 
@@ -473,10 +478,10 @@ session waits for a licence.
 
 ## 8. Immediate next steps
 
-M9 is built. Next:
+M9, M10 and M11 are built. Next:
 
-1. Split `Tokens` into Dark and Light Grey and extend the contrast test (M10).
-2. Build the new shell and one screen, the Board, for the owner to review before the others follow.
+1. Owner tries the new look in both themes, and opens a copy of a real schedule to check that nothing is missing.
+2. The Board (M12).
 
 ---
 

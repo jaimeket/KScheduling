@@ -9,7 +9,6 @@ use ksched_engine::Calendar;
 /// Which parts of the Board are shown (View menu).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewOptions {
-    pub total_strips: bool,
     pub banners: bool,
     pub shoot_days: bool,
 }
@@ -17,7 +16,6 @@ pub struct ViewOptions {
 impl Default for ViewOptions {
     fn default() -> Self {
         ViewOptions {
-            total_strips: true,
             banners: true,
             shoot_days: true,
         }

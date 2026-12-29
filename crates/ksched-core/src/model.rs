@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{Board, Item, SubBoard};
 use crate::design::{ColorRule, StripLayout, default_color_rules, default_layout};
+use crate::header::HeaderKey;
 use crate::ids::{
     BannerId, BoardId, CategoryId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId,
-    RedFlagTypeId, SheetId, SubBoardId,
+    RedFlagTypeId, RevisionId, SheetId, SubBoardId,
 };
 use crate::values::{ClockTime, PageCount, ScreenTime};
 
@@ -102,6 +103,119 @@ pub struct ProductionInfo {
     pub prepared_by: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ElementSort {
+    #[default]
+    BoardId,
+    Name,
+}
+
+/// An element on a sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "AssignmentFile")]
+pub struct Assignment {
+    pub element: ElementId,
+    /// How many (35 passengers). `None`: nobody said, so it is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<u32>,
+    /// Counts in the day's total. Off for something reused from another scene of the day.
+    pub in_daily_qty: bool,
+}
+
+impl Assignment {
+    pub fn count(&self) -> u32 {
+        self.quantity.unwrap_or(1)
+    }
+}
+
+impl From<ElementId> for Assignment {
+    fn from(element: ElementId) -> Self {
+        Assignment {
+            element,
+            quantity: None,
+            in_daily_qty: true,
+        }
+    }
+}
+
+/// Version 1 files hold the bare element ID.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AssignmentFile {
+    Id(ElementId),
+    Full {
+        element: ElementId,
+        #[serde(default)]
+        quantity: Option<u32>,
+        #[serde(default = "yes")]
+        in_daily_qty: bool,
+    },
+}
+
+impl From<AssignmentFile> for Assignment {
+    fn from(f: AssignmentFile) -> Self {
+        match f {
+            AssignmentFile::Id(id) => id.into(),
+            AssignmentFile::Full {
+                element,
+                quantity,
+                in_daily_qty,
+            } => Assignment {
+                element,
+                quantity,
+                in_daily_qty,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SheetStatus {
+    #[default]
+    Active,
+    /// Cut from the script. It keeps its number, waits in the Boneyard and counts for nothing.
+    Omitted,
+}
+
+/// A revision of the script: its name (`Blue`), colour and date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptRevision {
+    pub id: RevisionId,
+    pub name: String,
+    pub color: [u8; 3],
+    #[serde(default)]
+    pub date: Option<Date>,
+}
+
+/// A report the user set up and named. The settings are those of a `.ksreport` file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedReport {
+    pub name: String,
+    pub settings: serde_json::Value,
+}
+
+/// The top of a report page: lines of text at the left, centre and right.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeaderLayout {
+    pub name: String,
+    #[serde(default)]
+    pub left: Vec<String>,
+    #[serde(default)]
+    pub center: Vec<String>,
+    #[serde(default)]
+    pub right: Vec<String>,
+}
+
+/// Words the user renamed. Empty or missing means the usual one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Labels {
+    #[serde(default)]
+    pub shoot_day: String,
+    /// Day-Out-of-Days codes, by their usual letters (`TR`, `H`).
+    #[serde(default)]
+    pub dood: BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Category {
     pub id: CategoryId,
@@ -123,6 +237,15 @@ pub struct Category {
     pub min_days_drop_pickup: u32,
     #[serde(default = "yes")]
     pub use_in_daily_quantity: bool,
+    /// The bar on its Breakdown panel. `None`: one is picked by position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Its place in lists; categories with the same number stay in the order they were made.
+    #[serde(default)]
+    pub order: u32,
+    /// How its elements are listed.
+    #[serde(default)]
+    pub sort: ElementSort,
     /// User-defined element properties: names of the fields every element of the category has.
     #[serde(default)]
     pub property_schema: Vec<String>,
@@ -143,6 +266,9 @@ impl Default for Category {
             allow_drop_pickup: false,
             min_days_drop_pickup: 0,
             use_in_daily_quantity: true,
+            color: None,
+            order: 0,
+            sort: ElementSort::default(),
             property_schema: Vec::new(),
         }
     }
@@ -206,13 +332,22 @@ pub struct Element {
 pub struct Sheet {
     pub id: SheetId,
     pub scene_number: String,
+    #[serde(default)]
+    pub status: SheetStatus,
+    /// The last script revision that changed the scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<RevisionId>,
+    /// The Set, Location, Unit and other header elements. The texts below are their names.
+    #[serde(default)]
+    pub header: BTreeMap<HeaderKey, ElementId>,
     /// Interior/exterior as written in the script (`INT`, `EXT`, `INT/EXT`).
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub int_ext: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub time_of_day: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default, skip_serializing)]
     pub set: String,
     pub pages: PageCount,
     #[serde(default)]
@@ -223,29 +358,55 @@ pub struct Sheet {
     pub shoot_time: Option<ClockTime>,
     #[serde(default)]
     pub screen_time: Option<ScreenTime>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub location: String,
     /// The script's own page numbers for the scene (`12-13`).
     #[serde(default)]
     pub script_pages: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub script_day: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub unit: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub sequence: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub episode: String,
     #[serde(default)]
     pub comments: String,
-    /// Elements in breakdown order.
-    pub elements: Vec<ElementId>,
+    /// Elements in breakdown order (not the header ones).
+    pub elements: Vec<Assignment>,
     /// Hashes of the scene's pictures (storyboard, reference).
     #[serde(default)]
     pub images: Vec<String>,
 }
 
+impl Sheet {
+    pub fn is_omitted(&self) -> bool {
+        self.status == SheetStatus::Omitted
+    }
+
+    pub fn assignment(&self, element: ElementId) -> Option<&Assignment> {
+        self.elements.iter().find(|a| a.element == element)
+    }
+
+    /// The element is on the sheet, in a category panel or in the header.
+    pub fn has(&self, element: ElementId) -> bool {
+        self.assignment(element).is_some() || self.header.values().any(|e| *e == element)
+    }
+
+    /// The elements of the category panels.
+    pub fn element_ids(&self) -> impl Iterator<Item = ElementId> + '_ {
+        self.elements.iter().map(|a| a.element)
+    }
+
+    /// Those, and the header ones.
+    pub fn all_element_ids(&self) -> impl Iterator<Item = ElementId> + '_ {
+        self.element_ids().chain(self.header.values().copied())
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Schedule {
     pub(crate) name: String,
     pub(crate) next_id: u64,
@@ -272,6 +433,30 @@ pub struct Schedule {
     pub(crate) layouts: Vec<StripLayout>,
     #[serde(default)]
     pub(crate) color_rules: Vec<ColorRule>,
+    #[serde(default)]
+    pub(crate) revisions: Vec<ScriptRevision>,
+    #[serde(default)]
+    pub(crate) saved_reports: Vec<SavedReport>,
+    #[serde(default)]
+    pub(crate) header_layouts: Vec<HeaderLayout>,
+    #[serde(default)]
+    pub(crate) labels: Labels,
+}
+
+// The derive above makes `Schedule::serialize` and `Schedule::deserialize`; loading also has to
+// fill in the header texts, which are not in the file.
+impl Serialize for Schedule {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Schedule::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Schedule {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut s = Schedule::deserialize(deserializer)?;
+        s.fill_header_text(None);
+        Ok(s)
+    }
 }
 
 /// Equality compares the content. The ID counter is bookkeeping that undo deliberately does
@@ -291,13 +476,17 @@ impl PartialEq for Schedule {
             && self.red_flags == other.red_flags
             && self.layouts == other.layouts
             && self.color_rules == other.color_rules
+            && self.revisions == other.revisions
+            && self.saved_reports == other.saved_reports
+            && self.header_layouts == other.header_layouts
+            && self.labels == other.labels
     }
 }
 
 impl Eq for Schedule {}
 
 impl Schedule {
-    pub fn new(name: impl Into<String>) -> Self {
+    fn bare(name: impl Into<String>) -> Self {
         Schedule {
             name: name.into(),
             next_id: 1,
@@ -305,9 +494,15 @@ impl Schedule {
         }
     }
 
+    pub fn new(name: impl Into<String>) -> Self {
+        let mut s = Schedule::bare(name);
+        s.add_header_categories();
+        s
+    }
+
     /// A new schedule with the built-in categories.
     pub fn with_builtin_categories(name: impl Into<String>) -> Self {
-        let mut s = Schedule::new(name);
+        let mut s = Schedule::bare(name);
         for (key, english) in BUILTIN_CATEGORIES {
             let id = s.new_category_id();
             s.categories.insert(
@@ -320,11 +515,14 @@ impl Schedule {
                     auto_board_id: key == "cast_members",
                     allow_drop_pickup: key == "cast_members",
                     use_in_daily_quantity: key != "cast_members",
+                    // Performers' agreements commonly allow a drop from ten days up.
+                    min_days_drop_pickup: if key == "cast_members" { 10 } else { 0 },
                     ..Default::default()
                 },
             );
         }
         s.add_default_production();
+        s.add_header_categories();
         s
     }
 
@@ -383,6 +581,7 @@ impl Schedule {
         self.sheets.clear();
         self.elements.clear();
         self.red_flags.clear();
+        self.revisions.clear();
         self.images.clear();
         // Boards keep their names and dates but lose their strips, banners and day breaks.
         for board in &mut self.boards {
@@ -452,8 +651,66 @@ impl Schedule {
         self.categories.get(&id)
     }
 
+    /// The categories of the Breakdown panels, in the user's order.
     pub fn categories(&self) -> impl Iterator<Item = &Category> {
-        self.categories.values()
+        self.in_order(false)
+    }
+
+    /// Set, Location, Unit and the other header fields.
+    pub fn header_categories(&self) -> impl Iterator<Item = &Category> {
+        self.in_order(true)
+    }
+
+    /// Both, the header ones last.
+    pub fn all_categories(&self) -> impl Iterator<Item = &Category> {
+        self.categories().chain(self.header_categories())
+    }
+
+    fn in_order(&self, header: bool) -> std::vec::IntoIter<&Category> {
+        let mut list: Vec<&Category> = self
+            .categories
+            .values()
+            .filter(|c| c.header().is_some() == header)
+            .collect();
+        list.sort_by_key(|c| (c.order, c.id));
+        list.into_iter()
+    }
+
+    pub fn revisions(&self) -> &[ScriptRevision] {
+        &self.revisions
+    }
+
+    pub fn saved_reports(&self) -> &[SavedReport] {
+        &self.saved_reports
+    }
+
+    pub fn header_layouts(&self) -> &[HeaderLayout] {
+        &self.header_layouts
+    }
+
+    pub fn labels(&self) -> &Labels {
+        &self.labels
+    }
+
+    pub fn new_revision_id(&mut self) -> RevisionId {
+        RevisionId(self.alloc())
+    }
+
+    /// The elements of the Breakdown panels: all but the header ones.
+    pub fn panel_elements(&self) -> impl Iterator<Item = &Element> {
+        self.elements
+            .values()
+            .filter(|e| !self.is_header(e.category))
+    }
+
+    /// What an event or a red flag can be about: those, then the Sets and Locations. A flag on
+    /// `INT` or `D3` would mean nothing.
+    pub fn bookable_elements(&self) -> impl Iterator<Item = &Element> {
+        self.panel_elements().chain(
+            self.elements
+                .values()
+                .filter(|e| self.header_of(e.id).is_some_and(HeaderKey::can_conflict)),
+        )
     }
 
     pub fn element(&self, id: ElementId) -> Option<&Element> {
@@ -574,6 +831,35 @@ impl Schedule {
             if let Some(h) = sh.images.iter().find(|h| !self.images.contains_key(*h)) {
                 return Err(format!("sheet {:?} shows a missing image {h}", sh.id));
             }
+            for key in HeaderKey::ALL {
+                let have = sh.header.get(&key).and_then(|id| self.element(*id));
+                if have.is_some() != sh.header.contains_key(&key)
+                    || have.map_or("", |e| e.name.as_str()) != sh.header_text(key)
+                    || have.is_some_and(|e| self.header_of(e.id) != Some(key))
+                {
+                    return Err(format!(
+                        "sheet {:?}: its {} is not an element",
+                        sh.id,
+                        key.key()
+                    ));
+                }
+            }
+            if let Some(a) = sh
+                .element_ids()
+                .find(|e| self.element(*e).is_none() || self.header_of(*e).is_some())
+            {
+                return Err(format!("sheet {:?} lists {a:?}, which it cannot", sh.id));
+            }
+        }
+        let mut header_names = BTreeSet::new();
+        for e in self
+            .elements
+            .values()
+            .filter(|e| self.is_header(e.category))
+        {
+            if !header_names.insert((e.category, e.name.to_lowercase())) {
+                return Err(format!("two header elements are named `{}`", e.name));
+            }
         }
         let mut names = BTreeSet::new();
         for board in &self.boards {
@@ -602,6 +888,12 @@ impl Schedule {
                 return Err(format!("board `{name}`: {item:?} appears twice"));
             }
             match item {
+                Item::Strip(id)
+                    if self.sheet(*id).is_some_and(Sheet::is_omitted)
+                        && !board.boneyard().is_some_and(|y| y.items.contains(item)) =>
+                {
+                    return Err(format!("board `{name}`: omitted sheet {id:?} is scheduled"));
+                }
                 Item::Strip(id) if !self.sheets.contains_key(id) => {
                     return Err(format!("board `{name}`: strip of missing sheet {id:?}"));
                 }
@@ -650,6 +942,9 @@ mod tests {
         let table: toml_free::Check = toml_free::Check(en);
         for (key, english) in BUILTIN_CATEGORIES {
             assert!(table.has_line(key, english), "{key} = {english}");
+        }
+        for key in HeaderKey::ALL {
+            assert!(table.has_line(key.key(), key.english()), "{}", key.key());
         }
     }
 

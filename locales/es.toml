@@ -52,6 +52,7 @@ board = "Tablero"
 calendar = "Calendario"
 dood = "Día-fuera-de-días"
 elements = "Elementos"
+red_flags = "Alertas"
 reports = "Informes"
 home = "Inicio"
 
@@ -126,6 +127,14 @@ episode = "Episodio"
 comments = "Comentarios"
 
 [categories]
+int_ext = "Int/Ext"
+set = "Decorado"
+time_of_day = "Día/Noche"
+location = "Localización"
+unit = "Unidad"
+script_day = "Día de guion"
+sequence = "Secuencia"
+episode = "Episodio"
 cast_members = "Reparto"
 extras = "Extras"
 background_actors = "Figuración"
@@ -291,6 +300,11 @@ element_list = "Lista de elementos"
 element_detail = "Detalle de elemento"
 
 [prefs]
+theme = "Tema"
+theme_dark = "Oscuro"
+theme_light_grey = "Gris claro"
+scale = "Tamaño de la interfaz"
+compact = "Filas compactas"
 title = "Preferencias"
 language = "Idioma"
 reload_translations = "Recargar traducciones"
@@ -306,6 +320,7 @@ translations_folder = "Archivos de traducción: {path}"
 
 # ---------------------------------------------------------------- recuperación, copias, recientes (M9)
 [recovery]
+drop_rule_changed = "Se abrió {name}. Ahora cada elemento se da de baja una sola vez, en el primer hueco suficiente: revisa el DOOD."
 title = "Se encontró trabajo sin guardar"
 intro = "KScheduling no se cerró correctamente. Estos cambios no se guardaron:"
 restore = "Recuperar"
@@ -332,3 +347,87 @@ from_template = "Plan nuevo a partir de {name}"
 pref_label = "Guardado"
 pref_autosave = "Guardar los cambios en mi archivo automáticamente"
 pref_autosave_tooltip = "Los cambios sin guardar siempre se conservan en una copia de recuperación. Con esta opción, un plan que ya tiene archivo también se guarda en él tras una breve pausa."
+
+# ---------------------------------------------------------------- barra común de tableros (M10)
+[board_bar]
+board = "TABLERO:"
+sub_board = "SUBTABLERO:"
+layout = "DISEÑO:"
+start = "INICIO:"
+no_start = "Sin fecha"
+view = "VER"
+off_days = "DÍAS LIBRES"
+move_to = "MOVER A"
+merge = "COMBINAR"
+sort = "ORDENAR"
+new_banner = "NUEVO RÓTULO"
+new_day_break = "NUEVO FIN DE DÍA"
+more_day_breaks = "Más acciones de fin de día"
+resize_column = "Arrastre para cambiar el ancho de la columna"
+summary = "{strips}  ·  {pages} páginas  ·  {days}"
+day_count_one = "{count} día"
+day_count_other = "{count} días"
+selected = "  ·  {count} seleccionadas ({pages} páginas)"
+
+# ---------------------------------------------------------------- barra de título e Inicio (M10)
+[home]
+home = "Inicio"
+start = "Empezar"
+recent = "Planes recientes"
+back = "Volver al plan abierto"
+edited = "modificado"
+conflicts = "Conflictos: {count}"
+red_flags = "Alertas: {count}"
+swap = "Intercambiar los dos paneles"
+split_menu = "Pantalla dividida"
+
+[shortcuts]
+title = "Atajos de teclado"
+everywhere = "En todas partes"
+move_selection = "Mover la selección (también Arriba, Re Pág, Av Pág, Inicio, Fin)"
+extend_selection = "Ampliar la selección"
+open_strip = "Abrir la tira en el Desglose"
+clear_selection = "Quitar la selección"
+select_all = "Seleccionar todo"
+
+[flags_ui]
+filter_hint = "Filtrar por elemento o nota"
+all_types = "Todos los tipos"
+only_hits = "Solo en días de trabajo"
+new_flag = "NUEVA ALERTA"
+no_flags = "No hay alertas que mostrar."
+col_date = "Fecha"
+col_element = "Elemento"
+col_type = "Tipo"
+col_note = "Nota"
+col_scheduled = "Programado"
+works_that_day = "Trabaja, día {number}"
+not_working = "No trabaja"
+show_strip = "Mostrar en el tablero"
+
+[breakdown_bar]
+quantity = "Cantidad: {name}"
+use_in_daily = "Contar en el total del día: {name}"
+use_in_daily_hint = "Desmárcalo cuando esta escena reutiliza lo que ya pide otra escena del mismo día. El total del día se marca entonces con *."
+new_sheet = "NUEVA HOJA"
+new_category = "NUEVA CATEGORÍA"
+not_scheduled = "Sin programar"
+go_to_strip = "Doble clic para ver la tira en el tablero"
+add_to = "Añadir a {category}: elija, o escriba un nombre y pulse Intro"
+remove = "Quitar {name}"
+
+
+[calendar_screen]
+actions = "ACCIONES"
+view = "VER"
+show_strips = "Mostrar escenas"
+day_number = "Día {number}"
+
+
+[dood_screen]
+previous_week = "Semana anterior"
+next_week = "Semana siguiente"
+off = "LIBRE"
+
+[elements_screen]
+name_taken = "Ese nombre ya existe aquí. Para unir los dos, usa «Fusionar con»."

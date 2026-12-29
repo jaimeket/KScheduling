@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use ksched_core::{History, Schedule};
 use serde::{Deserialize, Serialize};
 
-use crate::{IoError, SCHEDULE_EXT, load, save, write_atomic};
+use crate::{IoError, SCHEDULE_EXT, load, to_bytes, write_atomic};
 
 /// `<user data dir>/KScheduling`.
 pub fn data_dir() -> Option<PathBuf> {
@@ -95,7 +95,7 @@ fn remove_if_present(path: &Path) -> std::io::Result<()> {
 fn write_copy(file: &Path, schedule: &Schedule, original: Option<PathBuf>) -> Result<(), IoError> {
     let info = serde_json::to_vec(&RecoveryInfo { original })?;
     write_atomic(&info_path(file), &info)?;
-    save(file, schedule)
+    write_atomic(file, &to_bytes(schedule)?)
 }
 
 /// Removes what an app that crashed with nothing unsaved leaves behind: a lock file without a
@@ -451,6 +451,7 @@ pub fn backups(dir: &Path) -> Vec<Backup> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save;
     use ksched_core::command::Command;
     use ksched_core::ops;
 

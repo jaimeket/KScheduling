@@ -17,10 +17,10 @@ use ksched_core::{
     SubBoardSettings, ops,
 };
 use ksched_engine::conflicts::{conflicts, red_flag_hits};
-use ksched_engine::{Calendar, DayInfo, shoot_calendar};
+use ksched_engine::{DayInfo, shoot_calendar};
 use ksched_i18n::t;
 use ksched_screen_flags::FlagsUi;
-use ksched_ui::{Tokens, fonts};
+use ksched_ui::{Icon, Tokens, fonts, icons, widgets};
 
 use event_dialog::EventDialog;
 
@@ -30,6 +30,8 @@ pub use grid::{month_grid, weekday_name};
 pub struct ViewOptions {
     pub estimated_time: bool,
     pub pages: bool,
+    /// The scenes of each shoot day.
+    pub strips: bool,
     pub events: bool,
 }
 
@@ -38,6 +40,7 @@ impl Default for ViewOptions {
         ViewOptions {
             estimated_time: true,
             pages: true,
+            strips: true,
             events: true,
         }
     }
@@ -106,6 +109,24 @@ impl Default for CalendarScreen {
 
 fn rgb(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
+}
+
+/// The black bar of a shoot day, and one line under it.
+const BAR_H: f32 = 17.0;
+const LINE_H: f32 = 14.0;
+
+/// The strips and Banners of a shoot day, in Board order.
+fn day_items<'a>(sb: &'a ksched_core::SubBoard, day: &DayInfo) -> impl Iterator<Item = Item> + 'a {
+    let end = sb
+        .items
+        .iter()
+        .position(|i| *i == Item::DayBreak(day.day_break))
+        .unwrap_or(0);
+    let start = sb.items[..end]
+        .iter()
+        .rposition(|i| matches!(i, Item::DayBreak(_)))
+        .map_or(0, |i| i + 1);
+    sb.items[start..end].iter().copied()
 }
 
 fn dim(c: Color32, alpha: u8) -> Color32 {
@@ -211,8 +232,8 @@ impl CalendarScreen {
 
     pub fn ui(&mut self, ui: &mut egui::Ui, tokens: &Tokens, history: &mut History) {
         egui::Panel::left(ui.id().with("calendar-rail"))
-            .default_size(190.0)
-            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(8.0))
+            .default_size(170.0)
+            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(6.0))
             .show(ui, |ui| self.rail(ui, tokens, history.schedule()));
         let Some((board, sub)) = self.current() else {
             ui.label(t!("calendar_screen.no_sub_board"));
@@ -247,33 +268,35 @@ impl CalendarScreen {
                     .inner_margin(egui::Margin::symmetric(10, 6)),
             )
             .show(ui, |ui| self.bar(ui, tokens, history, board, sub));
-        egui::Panel::right(ui.id().with("calendar-day"))
-            .default_size(250.0)
-            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(10.0))
-            .show(ui, |ui| self.day_panel(ui, tokens, history, board, sub));
+        if self.selected_day.is_some() {
+            egui::Panel::right(ui.id().with("calendar-day"))
+                .default_size(250.0)
+                .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(10.0))
+                .show(ui, |ui| self.day_panel(ui, tokens, history, board, sub));
+        }
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.app_bg))
             .show(ui, |ui| {
-                self.month_view(ui, tokens, history, board, sub);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.month_view(ui, tokens, history, board, sub));
             });
         self.event_dialog(ui.ctx(), history, board, sub);
         self.flags_ui.show(ui.ctx(), history);
     }
 
     fn rail(&mut self, ui: &mut egui::Ui, tokens: &Tokens, s: &Schedule) {
-        ui.label(RichText::new(t!("calendar_screen.rail")).family(fonts::semibold()));
-        ui.separator();
+        widgets::caption(ui, tokens, &t!("calendar_screen.rail"));
         let mut pick = None;
+        ui.spacing_mut().item_spacing.y = 1.0;
         for board in s.boards() {
-            ui.label(RichText::new(&board.name).color(tokens.accent));
+            ui.add_space(6.0);
+            ui.label(RichText::new(&board.name).family(fonts::semibold()));
             for sub in board.sub_boards.iter().filter(|x| !x.boneyard) {
                 let selected = self.board == Some(board.id) && self.sub == Some(sub.id);
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    if ui.selectable_label(selected, &sub.name).clicked() {
-                        pick = Some((board.id, sub.id));
-                    }
-                });
+                if widgets::list_row(ui, tokens, selected, &sub.name).clicked() {
+                    pick = Some((board.id, sub.id));
+                }
             }
         }
         if let Some(p) = pick {
@@ -299,101 +322,74 @@ impl CalendarScreen {
             )
         };
         let Some(settings) = settings else { return };
-        ui.horizontal_wrapped(|ui| {
-            ui.label(t!("calendar_screen.start_date"));
-            let resp = ui.add(
-                egui::TextEdit::singleline(&mut self.start_text)
-                    .desired_width(100.0)
-                    .hint_text(t!("board_screen.start_date_hint")),
-            );
-            if resp.lost_focus() {
-                let text = self.start_text.trim().to_string();
-                let parsed = if text.is_empty() {
-                    Ok(None)
-                } else {
-                    text.parse::<Date>().map(Some)
-                };
-                match parsed {
-                    Ok(date) if date != settings.start_date => {
-                        let mut new = settings.clone();
-                        new.start_date = date;
-                        let _ =
-                            history.execute(Command::Board(BoardCommand::SetSubBoardSettings {
-                                board,
-                                id: sub,
-                                settings: new,
-                            }));
-                        self.start_error = false;
-                        if let Some(d) = date {
-                            self.month = Some(d.first_of_month());
-                        }
-                    }
-                    Ok(_) => self.start_error = false,
-                    Err(_) => self.start_error = true,
-                }
-            } else if !resp.has_focus() && !self.start_error {
-                self.start_text = settings
-                    .start_date
-                    .map(|d| d.to_string())
-                    .unwrap_or_default();
+        let first = calendar
+            .as_ref()
+            .and_then(|c| c.days.iter().find_map(|d| d.date));
+        let last = calendar
+            .as_ref()
+            .and_then(|c| c.days.iter().rev().find_map(|d| d.date));
+        // Both halves need about this much side by side.
+        let narrow = ui.available_width() < 860.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            let button = |ui: &mut egui::Ui, on: bool, icon, name: String| {
+                widgets::icon_button_enabled(ui, on, icon, &name).clicked()
+            };
+            let has_days = first.is_some();
+            if button(ui, has_days, Icon::First, t!("calendar_screen.first_item")) {
+                self.jump(first);
             }
-            if self.start_error {
-                ui.colored_label(tokens.danger, t!("breakdown_nav.invalid_value"));
-            }
-            ui.separator();
-            if ksched_ui::widgets::icon_button_enabled(
+            if button(
                 ui,
                 true,
-                "◀",
-                &t!("calendar_screen.previous_month"),
-            )
-            .clicked()
-            {
+                Icon::Previous,
+                t!("calendar_screen.previous_month"),
+            ) {
                 self.shift_month(-1);
             }
             let title = self
                 .month
                 .map(|m| format!("{} {}", month_name(m), m.year()))
                 .unwrap_or_default();
-            ui.label(RichText::new(title).family(fonts::semibold()).size(15.0));
-            if ksched_ui::widgets::icon_button_enabled(
-                ui,
-                true,
-                "▶",
-                &t!("calendar_screen.next_month"),
-            )
-            .clicked()
-            {
+            // As wide as the longest month, so the arrows stay under the pointer.
+            ui.add_sized(
+                vec2(130.0, 20.0),
+                egui::Label::new(RichText::new(title).family(fonts::semibold()).size(15.0)),
+            );
+            if button(ui, true, Icon::Next, t!("calendar_screen.next_month")) {
                 self.shift_month(1);
             }
-            if ui.button(t!("calendar_screen.today")).clicked() {
+            if button(ui, has_days, Icon::Last, t!("calendar_screen.last_item")) {
+                self.jump(last);
+            }
+            ui.add_space(6.0);
+            if widgets::link_button(ui, tokens, true, &t!("calendar_screen.today")).clicked() {
                 self.month = Some(self.today().first_of_month());
                 self.selected_day = Some(self.today());
             }
-            let first = calendar
-                .as_ref()
-                .and_then(|c| c.days.iter().find_map(|d| d.date));
-            let last = calendar
-                .as_ref()
-                .and_then(|c| c.days.iter().rev().find_map(|d| d.date));
-            if ui
-                .add_enabled(first.is_some(), egui::Button::new("⏮"))
-                .on_hover_text(t!("calendar_screen.first_item"))
-                .clicked()
-            {
-                self.jump(first);
+            if !narrow {
+                self.tools(ui, tokens, history, board, sub, &settings);
             }
-            if ui
-                .add_enabled(last.is_some(), egui::Button::new("⏭"))
-                .on_hover_text(t!("calendar_screen.last_item"))
-                .clicked()
-            {
-                self.jump(last);
-            }
-            ui.label(t!("calendar_screen.go_to"));
+        });
+        if narrow {
+            ui.horizontal(|ui| self.tools(ui, tokens, history, board, sub, &settings));
+        }
+    }
+
+    /// Events, actions, view, start date and go to, from the right edge.
+    fn tools(
+        &mut self,
+        ui: &mut egui::Ui,
+        tokens: &Tokens,
+        history: &mut History,
+        board: BoardId,
+        sub: SubBoardId,
+        settings: &SubBoardSettings,
+    ) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let go = ui.add(
                 egui::TextEdit::singleline(&mut self.goto_text)
-                    .desired_width(100.0)
+                    .desired_width(90.0)
                     .hint_text(t!("board_screen.start_date_hint")),
             );
             if go.lost_focus()
@@ -403,18 +399,38 @@ impl CalendarScreen {
                 self.jump(Some(d));
                 self.goto_text.clear();
             }
-            ui.separator();
-            if ui.button(t!("calendar_screen.add_event")).clicked() {
-                let day = self
-                    .selected_day
-                    .or(settings.start_date)
-                    .unwrap_or_else(|| self.today());
-                self.dialog = Some(EventDialog::new(
-                    history.schedule_mut_for_ids().new_event_id(),
-                    day,
-                ));
-            }
-            ui.menu_button("⚙", |ui| {
+            widgets::caption(ui, tokens, &t!("calendar_screen.go_to"));
+            ui.add_space(8.0);
+            self.start_field(ui, tokens, history, board, sub, settings);
+            widgets::caption(ui, tokens, &t!("calendar_screen.start_date"));
+            ui.add_space(8.0);
+            widgets::link_menu(ui, tokens, true, &t!("calendar_screen.view"), |ui| {
+                ui.checkbox(
+                    &mut self.view.estimated_time,
+                    t!("calendar_screen.show_estimated_time"),
+                );
+                ui.checkbox(&mut self.view.pages, t!("calendar_screen.show_pages"));
+                ui.checkbox(&mut self.view.strips, t!("calendar_screen.show_strips"));
+                ui.checkbox(&mut self.view.events, t!("calendar_screen.show_events"));
+                ui.separator();
+                ui.label(RichText::new(t!("flags_ui.flag_view")).color(tokens.text_dim));
+                ui.radio_value(
+                    &mut self.flag_view,
+                    FlagView::Standard,
+                    t!("flags_ui.view_standard"),
+                );
+                ui.radio_value(
+                    &mut self.flag_view,
+                    FlagView::List,
+                    t!("flags_ui.view_list"),
+                );
+            });
+            widgets::link_menu(ui, tokens, true, &t!("calendar_screen.actions"), |ui| {
+                if ui.button(t!("flags_ui.types_button")).clicked() {
+                    self.flags_ui.open_types();
+                    ui.close();
+                }
+                ui.separator();
                 ui.label(RichText::new(t!("calendar.working_week")).color(tokens.text_dim));
                 let mut week = settings.working_week;
                 let mut changed = false;
@@ -430,31 +446,73 @@ impl CalendarScreen {
                         settings: new,
                     }));
                 }
-                ui.separator();
-                ui.checkbox(
-                    &mut self.view.estimated_time,
-                    t!("calendar_screen.show_estimated_time"),
-                );
-                ui.checkbox(&mut self.view.pages, t!("calendar_screen.show_pages"));
-                ui.checkbox(&mut self.view.events, t!("calendar_screen.show_events"));
-                ui.separator();
-                ui.label(RichText::new(t!("flags_ui.flag_view")).color(tokens.text_dim));
-                ui.selectable_value(
-                    &mut self.flag_view,
-                    FlagView::Standard,
-                    t!("flags_ui.view_standard"),
-                );
-                ui.selectable_value(
-                    &mut self.flag_view,
-                    FlagView::List,
-                    t!("flags_ui.view_list"),
-                );
-                if ui.button(t!("flags_ui.types_button")).clicked() {
-                    self.flags_ui.open_types();
-                    ui.close();
-                }
             });
+            if widgets::link_button(ui, tokens, true, &t!("calendar_screen.add_event")).clicked() {
+                let day = self
+                    .selected_day
+                    .or(settings.start_date)
+                    .unwrap_or_else(|| self.today());
+                self.dialog = Some(EventDialog::new(
+                    history.schedule_mut_for_ids().new_event_id(),
+                    day,
+                ));
+            }
         });
+    }
+
+    fn start_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        tokens: &Tokens,
+        history: &mut History,
+        board: BoardId,
+        sub: SubBoardId,
+        settings: &SubBoardSettings,
+    ) {
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut self.start_text)
+                .desired_width(90.0)
+                .hint_text(t!("board_screen.start_date_hint")),
+        );
+        if resp.lost_focus() {
+            let text = self.start_text.trim().to_string();
+            let parsed = if text.is_empty() {
+                Ok(None)
+            } else {
+                text.parse::<Date>().map(Some)
+            };
+            match parsed {
+                Ok(date) if date != settings.start_date => {
+                    let mut new = settings.clone();
+                    new.start_date = date;
+                    let _ = history.execute(Command::Board(BoardCommand::SetSubBoardSettings {
+                        board,
+                        id: sub,
+                        settings: new,
+                    }));
+                    self.start_error = false;
+                    if let Some(d) = date {
+                        self.month = Some(d.first_of_month());
+                    }
+                }
+                Ok(_) => self.start_error = false,
+                Err(_) => self.start_error = true,
+            }
+        } else if !resp.has_focus() && !self.start_error {
+            self.start_text = settings
+                .start_date
+                .map(|d| d.to_string())
+                .unwrap_or_default();
+        }
+        if self.start_error {
+            ui.painter().rect_stroke(
+                resp.rect,
+                2.0,
+                Stroke::new(1.5, tokens.danger),
+                egui::StrokeKind::Outside,
+            );
+            resp.on_hover_text(t!("breakdown_nav.invalid_value"));
+        }
     }
 
     fn shift_month(&mut self, by: i32) {
@@ -494,36 +552,47 @@ impl CalendarScreen {
         let header_h = 24.0;
         let cell_w = area.width() / 7.0;
         let cell_h = ((area.height() - header_h) / rows as f32).max(84.0);
-        let (rect, _) = ui.allocate_exact_size(
-            vec2(area.width(), header_h + cell_h * rows as f32),
-            Sense::hover(),
-        );
-        self.cell_geometry = (rect.min + vec2(0.0, header_h), vec2(cell_w, cell_h));
-        let painter = ui.painter_at(rect);
-        for i in 0..7 {
-            let wd = nth_weekday(self.week_start, i);
-            painter.text(
-                rect.min + vec2(cell_w * (i as f32 + 0.5), header_h / 2.0),
-                Align2::CENTER_CENTER,
-                weekday_name(wd),
-                FontId::proportional(12.0),
-                tokens.text_dim,
-            );
-        }
         let by_date: std::collections::BTreeMap<Date, &DayInfo> = calendar
             .days
             .iter()
             .filter_map(|d| d.date.map(|date| (date, d)))
             .collect();
+        // Weeks share the height; a week with a busy day takes what it needs.
+        let mut tops = vec![header_h];
+        for week in days.chunks(7) {
+            let need = week
+                .iter()
+                .map(|d| self.cell_need(sb, by_date.get(d).copied(), *d))
+                .fold(cell_h, f32::max);
+            tops.push(tops[tops.len() - 1] + need);
+        }
+        let (rect, _) = ui.allocate_exact_size(vec2(area.width(), tops[rows]), Sense::hover());
+        self.cell_geometry = (rect.min + vec2(0.0, header_h), vec2(cell_w, cell_h));
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(
+            Rect::from_min_size(rect.min, vec2(rect.width(), header_h)),
+            0.0,
+            tokens.band_bg,
+        );
+        for i in 0..7 {
+            let wd = nth_weekday(self.week_start, i);
+            painter.text(
+                rect.min + vec2(cell_w * (i as f32 + 0.5), header_h / 2.0),
+                Align2::CENTER_CENTER,
+                weekday_name(wd).to_uppercase(),
+                FontId::new(11.5, fonts::semibold()),
+                tokens.text,
+            );
+        }
         let mut actions: Vec<CellAction> = Vec::new();
         for (index, date) in days.iter().enumerate() {
             let (col, row) = (index % 7, index / 7);
             let cell = Rect::from_min_size(
-                rect.min + vec2(cell_w * col as f32, header_h + cell_h * row as f32),
-                vec2(cell_w, cell_h),
+                rect.min + vec2(cell_w * col as f32, tops[row]),
+                vec2(cell_w, tops[row + 1] - tops[row]),
             );
             let resp = ui.interact(cell, Id::new(("calendar-cell", *date)), Sense::click());
-            self.paint_cell(ui, tokens, s, sb, &calendar, &by_date, month, *date, cell);
+            self.paint_cell(ui, tokens, s, sb, &by_date, month, *date, cell);
             // Strips dragged here from a Board pane move into this shoot day.
             if let Some(drag) = egui::DragAndDrop::payload::<StripDrag>(ui.ctx())
                 && drag.board == board
@@ -535,7 +604,7 @@ impl CalendarScreen {
                 ui.painter().rect_stroke(
                     cell.shrink(2.0),
                     0.0,
-                    Stroke::new(3.0, tokens.accent),
+                    Stroke::new(3.0, tokens.accent_ink),
                     egui::StrokeKind::Inside,
                 );
                 if ui.input(|i| i.pointer.any_released()) {
@@ -595,6 +664,30 @@ impl CalendarScreen {
         }
     }
 
+    /// The height a day needs to show everything it holds.
+    fn cell_need(&self, sb: &ksched_core::SubBoard, day: Option<&DayInfo>, date: Date) -> f32 {
+        let mut h = 24.0;
+        if let Some(d) = day {
+            h += BAR_H + 4.0;
+            if self.view.strips {
+                h += day_items(sb, d).count() as f32 * LINE_H;
+            }
+        }
+        if self.view.events {
+            let events = sb
+                .events
+                .values()
+                .filter(|e| e.start <= date && date <= e.end)
+                .count();
+            h += events.min(4) as f32 * 16.0;
+        }
+        h + if self.marks.flags.contains_key(&date) {
+            18.0
+        } else {
+            4.0
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn paint_cell(
         &self,
@@ -602,7 +695,6 @@ impl CalendarScreen {
         tokens: &Tokens,
         s: &Schedule,
         sb: &ksched_core::SubBoard,
-        _calendar: &Calendar,
         by_date: &std::collections::BTreeMap<Date, &DayInfo>,
         month: Date,
         date: Date,
@@ -619,7 +711,10 @@ impl CalendarScreen {
         } else {
             tokens.panel_bg
         };
-        painter.rect_filled(cell.shrink(1.0), 0.0, fill);
+        painter.rect_filled(cell, 0.0, fill);
+        let line_color = Stroke::new(1.0, tokens.separator);
+        painter.hline(cell.x_range(), cell.top() + 0.5, line_color);
+        painter.vline(cell.left() + 0.5, cell.y_range(), line_color);
         if s.holidays().contains(&date) {
             painter.rect_filled(cell.shrink(1.0), 0.0, dim(tokens.warning, 40));
         }
@@ -650,30 +745,38 @@ impl CalendarScreen {
             y.set(y.get() + 13.0);
         };
         if let Some(d) = day {
-            painter.text(
-                cell.right_top() + vec2(-6.0, 4.0),
-                Align2::RIGHT_TOP,
-                t!("calendar_screen.shoot_day", number = d.number),
-                FontId::proportional(11.0),
-                tokens.accent,
+            let bar = Rect::from_min_size(
+                egui::pos2(cell.left() + 1.0, y.get()),
+                vec2(cell.width() - 1.0, BAR_H),
             );
+            painter.rect_filled(bar, 0.0, tokens.day_work);
+            painter.text(
+                bar.left_center() + vec2(6.0, 0.0),
+                Align2::LEFT_CENTER,
+                t!("calendar_screen.day_number", number = d.number),
+                FontId::new(11.0, fonts::semibold()),
+                tokens.on_day_work,
+            );
+            let mut totals = Vec::new();
             if self.view.pages {
-                line(
-                    format!(
-                        "{} · {} pg",
-                        t!("board_screen.strip_count", count = d.totals.strips),
-                        d.totals.pages
-                    ),
-                    tokens.text_dim,
-                    &painter,
-                );
+                totals.push(format!("{} pg", d.totals.pages));
             }
             if self.view.estimated_time && d.totals.minutes > 0 {
-                line(
-                    format!("⏱ {}", ksched_ui_minutes(d.totals.minutes)),
-                    tokens.text_dim,
-                    &painter,
-                );
+                totals.push(ksched_ui_minutes(d.totals.minutes));
+            }
+            painter.text(
+                bar.right_center() - vec2(6.0, 0.0),
+                Align2::RIGHT_CENTER,
+                totals.join(" · "),
+                FontId::proportional(10.5),
+                tokens.on_day_work,
+            );
+            y.set(bar.bottom() + 3.0);
+            if self.view.strips {
+                for item in day_items(sb, d) {
+                    self.paint_item(&painter, tokens, s, item, cell, y.get());
+                    y.set(y.get() + LINE_H);
+                }
             }
         }
         if s.holidays().contains(&date) {
@@ -747,39 +850,83 @@ impl CalendarScreen {
             }
         }
         if self.marks.conflicts.contains(&date) {
-            let tip = egui::pos2(cell.right() - 15.0, cell.bottom() - 6.0);
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    egui::pos2(cell.right() - 22.0, cell.bottom() - 19.0),
-                    egui::pos2(cell.right() - 8.0, cell.bottom() - 19.0),
-                    tip,
-                ],
+            icons::paint(
+                &painter,
+                Rect::from_center_size(cell.right_top() + vec2(-13.0, 11.0), vec2(16.0, 16.0)),
+                Icon::Conflict,
                 tokens.warning,
-                Stroke::new(1.0, Color32::BLACK),
-            ));
+            );
         }
         if sb.settings.start_date == Some(date) {
-            painter.rect_stroke(
-                cell.shrink(2.0),
-                0.0,
-                Stroke::new(1.5, tokens.success),
-                egui::StrokeKind::Inside,
+            painter.text(
+                cell.min + vec2(28.0, 5.0),
+                Align2::LEFT_TOP,
+                t!("calendar_screen.start_date").to_uppercase(),
+                FontId::new(10.5, fonts::semibold()),
+                tokens.accent_ink,
             );
         }
         if date == self.today() {
             painter.hline(
                 cell.x_range().shrink(4.0),
                 cell.bottom() - 3.0,
-                Stroke::new(2.0, tokens.accent),
+                Stroke::new(2.0, tokens.accent_ink),
             );
         }
         if self.selected_day == Some(date) {
             painter.rect_stroke(
                 cell.shrink(1.0),
                 0.0,
-                Stroke::new(2.5, tokens.accent),
+                Stroke::new(2.5, tokens.accent_ink),
                 egui::StrokeKind::Inside,
             );
+        }
+    }
+
+    /// One line of a day: scene, set and cast IDs in small columns, or the text of a Banner.
+    fn paint_item(
+        &self,
+        painter: &egui::Painter,
+        tokens: &Tokens,
+        s: &Schedule,
+        item: Item,
+        cell: Rect,
+        y: f32,
+    ) {
+        let font = || FontId::proportional(11.0);
+        let column = |from: f32, to: f32, text: String, color: Color32| {
+            let clip = Rect::from_min_max(
+                egui::pos2(cell.left() + cell.width() * from + 6.0, y),
+                egui::pos2(cell.left() + cell.width() * to, y + LINE_H),
+            );
+            painter
+                .with_clip_rect(clip.intersect(painter.clip_rect()))
+                .text(clip.min, Align2::LEFT_TOP, text, font(), color);
+        };
+        match item {
+            Item::Strip(id) => {
+                let Some(sheet) = s.sheet(id) else { return };
+                let mut cast: Vec<&str> = sheet
+                    .element_ids()
+                    .filter_map(|e| s.element(e))
+                    .filter(|e| {
+                        s.category(e.category)
+                            .is_some_and(|c| c.builtin.as_deref() == Some("cast_members"))
+                            && !e.board_id.is_empty()
+                    })
+                    .map(|e| e.board_id.as_str())
+                    .collect();
+                cast.sort_by_key(|id| (id.parse::<u64>().unwrap_or(u64::MAX), *id));
+                column(0.0, 0.22, sheet.scene_number.clone(), tokens.text_strong);
+                column(0.22, 0.72, sheet.set.clone(), tokens.text);
+                column(0.72, 1.0, cast.join(", "), tokens.text_dim);
+            }
+            Item::Banner(id) => {
+                if let Some(b) = s.boards().iter().find_map(|b| b.banner(id)) {
+                    column(0.0, 1.0, b.text.clone(), tokens.accent_ink);
+                }
+            }
+            Item::DayBreak(_) => {}
         }
     }
 
@@ -879,16 +1026,22 @@ impl CalendarScreen {
         let Some(sb) = s.board(board).and_then(|b| b.sub_board(sub)) else {
             return;
         };
-        ui.label(
-            RichText::new(format!("{}  {}", weekday_name(date.weekday()), date))
-                .family(fonts::semibold())
-                .size(15.0),
-        );
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("{}  {}", weekday_name(date.weekday()), date))
+                    .family(fonts::semibold())
+                    .size(15.0),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = widgets::icon_button(ui, Icon::Close, &t!("common.close")).clicked();
+            });
+        });
         match calendar.days.iter().find(|d| d.date == Some(date)) {
             Some(day) => {
                 ui.label(
                     RichText::new(t!("calendar_screen.shoot_day", number = day.number))
-                        .color(tokens.accent),
+                        .color(tokens.accent_ink),
                 );
                 ui.label(
                     RichText::new(t!(
@@ -943,6 +1096,9 @@ impl CalendarScreen {
         }
         if let Some(e) = edit {
             self.dialog = Some(EventDialog::editing(e));
+        }
+        if close {
+            self.selected_day = None;
         }
     }
 
@@ -1150,7 +1306,7 @@ mod tests {
         h.get_by_label("Previous month").click();
         h.run_steps(2);
         assert_eq!(h.state().0.month(), Some(date(2026, 9, 1)));
-        h.get_by_label("Today").click();
+        h.get_by_label("TODAY").click();
         h.run_steps(2);
         assert_eq!(h.state().0.month(), Some(date(2026, 10, 1)));
         assert_eq!(h.state().0.selected_day(), Some(date(2026, 10, 13)));
@@ -1172,7 +1328,7 @@ mod tests {
     fn events_are_added_edited_and_undone() {
         let mut h = harness(with_days());
         click_day(&mut h, date(2026, 10, 20));
-        h.get_by_label("+ EVENT").click();
+        h.get_by_label("ADD EVENT").click();
         h.run_steps(3);
         h.get_by_label("Save").click();
         h.run_steps(3);
@@ -1214,7 +1370,7 @@ mod tests {
     fn an_invalid_range_keeps_the_dialog_open_and_adds_nothing() {
         let mut h = harness(with_days());
         click_day(&mut h, date(2026, 10, 20));
-        h.get_by_label("+ EVENT").click();
+        h.get_by_label("ADD EVENT").click();
         h.run_steps(3);
         let dialog = h.state_mut().0.dialog.as_mut().unwrap();
         dialog.set_dates_for_test("2026-10-21", "2026-10-20");

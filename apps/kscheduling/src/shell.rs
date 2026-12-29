@@ -1,25 +1,29 @@
 //! The window: header bar, menus, tab bar, the active screen, and About.
 
+mod home;
 mod recovery;
+mod shortcuts;
 
 use std::path::{Path, PathBuf};
 
-use egui::{Key, Modifiers, RichText, vec2};
+use egui::{RichText, vec2};
 use ksched_core::{BoardId, History, Schedule, SheetId, SubBoardId};
 use ksched_i18n::LocaleInfo;
 use ksched_i18n::t;
-use ksched_io::prefs::{Preferences, locale_dirs, preferences_path};
+use ksched_io::prefs::{Preferences, SCALES, ThemeChoice, locale_dirs, preferences_path};
 use ksched_io::{SCHEDULE_EXT, fdx};
 use ksched_screen_board::{BoardEvent, BoardScreen};
-use ksched_screen_breakdown::Breakdown;
+use ksched_screen_breakdown::{Breakdown, BreakdownEvent};
 use ksched_screen_calendar::CalendarScreen;
 use ksched_screen_dood::DoodScreen;
 use ksched_screen_elements::Elements;
 use ksched_screen_find::{FindEvent, FindScreen};
-use ksched_screen_flags::{FlyoutEvent, flyout};
+use ksched_screen_flags::{FlyoutEvent, RedFlagsScreen, flyout};
 use ksched_screen_images::ImagesUi;
 use ksched_screen_reports::ReportsScreen;
-use ksched_ui::{BrandTextures, Tab, Tokens, fonts, shell};
+use ksched_ui::{
+    BrandTextures, Density, Icon, Tab, Theme, Tokens, fonts, icons, shell, theme, widgets,
+};
 
 /// Things the menus and shortcuts can ask for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +46,12 @@ enum Action {
     Preferences,
     OpenSample,
     SwitchTab(Tab),
+    Home,
+    Print,
+    QuickAdd,
+    Find,
+    Shortcuts,
+    About,
     Quit,
 }
 
@@ -57,6 +67,9 @@ pub enum Split {
     FindReplace,
 }
 
+/// Document revision and Sub-Board they were counted for, then conflicts and red flag hits.
+type FlagCounts = (u64, Option<(BoardId, SubBoardId)>, usize, usize);
+
 pub struct Shell {
     prefs: Preferences,
     prefs_path: Option<std::path::PathBuf>,
@@ -70,7 +83,12 @@ pub struct Shell {
     find: FindScreen,
     images_pane: ImagesUi,
     flyout_open: bool,
-    flag_counts: Option<(u64, usize)>,
+    /// Conflicts and red flag hits, for the revision and Sub-Board they were counted for.
+    flag_counts: Option<FlagCounts>,
+    red_flags: RedFlagsScreen,
+    help_open: bool,
+    home: bool,
+    ctx: egui::Context,
     tokens: Tokens,
     brand: BrandTextures,
     active: Tab,
@@ -112,7 +130,12 @@ impl Shell {
             images_pane: ImagesUi::default(),
             flyout_open: false,
             flag_counts: None,
-            brand: BrandTextures::load(ctx, tokens.accent),
+            red_flags: RedFlagsScreen::default(),
+            help_open: false,
+            home: false,
+            ctx: ctx.clone(),
+            // The bars are black in every theme.
+            brand: BrandTextures::load(ctx, theme::BRAND_YELLOW),
             tokens,
             active: Tab::default(),
             show_about: false,
@@ -122,7 +145,7 @@ impl Shell {
             path: None,
             status: String::new(),
             breakdown: Breakdown::default(),
-            board: BoardScreen::default(),
+            board: main_board(),
             calendar: CalendarScreen::default(),
             dood: DoodScreen::default(),
             reports: ReportsScreen::default(),
@@ -144,6 +167,7 @@ impl Shell {
         }
         shell.apply_preferences();
         shell.start_safety();
+        shell.home = true;
         shell
     }
 
@@ -164,6 +188,19 @@ impl Shell {
 
     /// Language, date format and week start take effect immediately.
     fn apply_preferences(&mut self) {
+        let theme = match self.prefs.theme {
+            ThemeChoice::Dark => Theme::Dark,
+            ThemeChoice::LightGrey => Theme::LightGrey,
+        };
+        let density = if self.prefs.compact {
+            Density::Compact
+        } else {
+            Density::Comfortable
+        };
+        self.tokens = Tokens::new(theme, density);
+        self.tokens.apply(&self.ctx);
+        self.ctx
+            .set_zoom_factor(f32::from(self.prefs.scale.clamp(90, 150)) / 100.0);
         self.locales = ksched_i18n::discover(&locale_dirs());
         match self.locales.iter().find(|l| l.code == self.prefs.language) {
             Some(locale) => {
@@ -203,6 +240,28 @@ impl Shell {
                     .num_columns(2)
                     .spacing([12.0, 8.0])
                     .show(ui, |ui| {
+                        ui.label(t!("prefs.theme"));
+                        ui.horizontal(|ui| {
+                            for (choice, label) in [
+                                (ThemeChoice::Dark, t!("prefs.theme_dark")),
+                                (ThemeChoice::LightGrey, t!("prefs.theme_light_grey")),
+                            ] {
+                                ui.selectable_value(&mut prefs.theme, choice, label);
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(t!("prefs.scale"));
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("prefs-scale")
+                                .selected_text(format!("{}%", prefs.scale))
+                                .show_ui(ui, |ui| {
+                                    for s in SCALES {
+                                        ui.selectable_value(&mut prefs.scale, s, format!("{s}%"));
+                                    }
+                                });
+                            ui.checkbox(&mut prefs.compact, t!("prefs.compact"));
+                        });
+                        ui.end_row();
                         ui.label(t!("prefs.language"));
                         ui.horizontal(|ui| {
                             let current = self
@@ -392,6 +451,7 @@ impl Shell {
         match self.split {
             Split::Off => {}
             Split::Board => match self.board2.ui(ui, t, &mut self.history) {
+                Some(BoardEvent::FindReplace) => self.set_split(Split::FindReplace),
                 Some(BoardEvent::OpenSheet(id)) => {
                     self.breakdown.select(Some(id));
                     self.active = Tab::Breakdown;
@@ -406,7 +466,11 @@ impl Shell {
             },
             Split::Breakdown => {
                 let placement = self.selection;
-                self.breakdown2.ui(ui, t, &mut self.history, placement);
+                if let Some(BreakdownEvent::Reveal(id)) =
+                    self.breakdown2.ui(ui, t, &mut self.history, placement)
+                {
+                    self.reveal_sheet(id);
+                }
             }
             Split::Calendar => {
                 self.calendar2.set_current(self.selection);
@@ -452,24 +516,27 @@ impl Shell {
         self.split = split;
     }
 
-    /// Conflicts plus red flag hits, for the flyout button (recomputed when the document changes).
-    fn flag_count(&mut self) -> usize {
+    /// Conflicts on the Board and red flag hits on the Sub-Board (recomputed on change).
+    fn flag_count(&mut self) -> (usize, usize) {
         let rev = self.history.revision();
-        if let Some((r, n)) = self.flag_counts
+        if let Some((r, selection, conflicts, flags)) = self.flag_counts
             && r == rev
+            && selection == self.selection
         {
-            return n;
+            return (conflicts, flags);
         }
-        let n = self
+        let (conflicts, flags) = self
             .selection
             .map(|(board, sub)| {
                 let s = self.history.schedule();
-                ksched_engine::conflicts::conflicts(s, board).len()
-                    + ksched_engine::conflicts::red_flag_hits(s, board, sub).len()
+                (
+                    ksched_engine::conflicts::conflicts(s, board).len(),
+                    ksched_engine::conflicts::red_flag_hits(s, board, sub).len(),
+                )
             })
-            .unwrap_or(0);
-        self.flag_counts = Some((rev, n));
-        n
+            .unwrap_or_default();
+        self.flag_counts = Some((rev, self.selection, conflicts, flags));
+        (conflicts, flags)
     }
 
     pub fn selection(&self) -> Option<(BoardId, SubBoardId)> {
@@ -574,7 +641,35 @@ impl Shell {
                 }
                 None => self.status = t!("sample.not_found"),
             },
-            Action::SwitchTab(tab) => self.active = tab,
+            Action::SwitchTab(tab) => {
+                self.active = tab;
+                self.home = false;
+            }
+            Action::Home => self.home = true,
+            Action::Print => {
+                self.home = false;
+                if self.active == Tab::Reports {
+                    self.reports.print(&self.history);
+                } else if let Some(current) = self.selection {
+                    self.reports.open_one_line(current, None);
+                    self.active = Tab::Reports;
+                }
+            }
+            Action::QuickAdd => {
+                self.home = false;
+                self.active = Tab::Breakdown;
+                self.breakdown.focus_quick_add();
+            }
+            Action::Find => {
+                self.home = false;
+                if self.active == Tab::Board && self.split != Split::FindReplace {
+                    self.board.open_find();
+                } else {
+                    self.set_split(Split::FindReplace);
+                }
+            }
+            Action::Shortcuts => self.help_open = true,
+            Action::About => self.show_about = true,
             Action::New => {
                 let name = t!("file_actions.new_name");
                 self.replace_document(Schedule::with_builtin_categories(name), None);
@@ -625,48 +720,130 @@ impl Shell {
         }
     }
 
-    fn shortcuts(&self, ctx: &egui::Context) -> Option<Action> {
-        // Leave Cmd+Z and friends to the text field while one has focus.
-        let typing = ctx.egui_wants_keyboard_input();
-        ctx.input_mut(|i| {
-            let cmd = Modifiers::COMMAND;
-            let table = [
-                (cmd, Key::N, Action::New),
-                (cmd, Key::O, Action::Open),
-                (cmd | Modifiers::SHIFT, Key::S, Action::SaveAs),
-                (cmd, Key::S, Action::Save),
-                (cmd | Modifiers::SHIFT, Key::Z, Action::Redo),
-                (cmd, Key::Z, Action::Undo),
-                (cmd, Key::Num1, Action::SwitchTab(Tab::Breakdown)),
-                (cmd, Key::Num2, Action::SwitchTab(Tab::Board)),
-                (cmd, Key::Num3, Action::SwitchTab(Tab::Calendar)),
-                (cmd, Key::Num4, Action::SwitchTab(Tab::Dood)),
-                (cmd, Key::Num5, Action::SwitchTab(Tab::Elements)),
-                (cmd, Key::Num6, Action::SwitchTab(Tab::Reports)),
-            ];
-            table.into_iter().find_map(|(m, k, a)| {
-                let text_owned = typing && matches!(a, Action::Undo | Action::Redo);
-                (!text_owned && i.consume_key(m, k)).then_some(a)
-            })
-        })
+    /// Mark, menus, schedule switcher, and at the right the counts, undo and preferences.
+    fn title_bar(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let t = self.tokens;
+        let (conflicts, flags) = self.flag_count();
+        let mut picked = None;
+        shell::on_bar(ui, &t);
+        ui.horizontal_centered(|ui| {
+            ui.add_space(10.0);
+            ui.add(egui::Image::new(&self.brand.mark).fit_to_exact_size(vec2(22.0, 20.0)));
+            ui.label(
+                RichText::new(t!("app.name"))
+                    .family(fonts::semibold())
+                    .size(15.0)
+                    .color(t.bar_text),
+            );
+            ui.add_space(6.0);
+            // A menu bar takes all the width it is offered: offer none, so it takes what its
+            // titles need and leaves the rest of the bar.
+            ui.scope(|ui| {
+                ui.set_max_width(1.0);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                picked = self.menus(ui);
+            });
+            ui.add_space(6.0);
+            let name = self
+                .path
+                .as_deref()
+                .and_then(Path::file_stem)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| self.history.schedule().name().to_string());
+            // The switcher: what is open, and what was.
+            let bar = Tokens {
+                accent_ink: t.accent_fill,
+                hover: t.bar_hover,
+                ..t
+            };
+            widgets::link_menu(ui, &bar, true, &name, |ui| {
+                if let Some(path) = &self.path {
+                    ui.label(RichText::new(path.display().to_string()).color(t.text_dim));
+                    ui.separator();
+                }
+                if ui.button(t!("home.home")).clicked() {
+                    picked = Some(Action::Home);
+                }
+                for path in self
+                    .safety
+                    .recent
+                    .0
+                    .iter()
+                    .filter(|p| Some(*p) != self.path.as_ref())
+                {
+                    if ui.button(file_name(path)).clicked() {
+                        picked = Some(Action::OpenRecent(path.clone()));
+                    }
+                }
+            });
+            if self.history.is_dirty() {
+                ui.label(
+                    RichText::new(format!("● {}", t!("home.edited")))
+                        .size(11.5)
+                        .color(t.bar_text_dim),
+                );
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(8.0);
+                let button = |ui: &mut egui::Ui, enabled, icon, name: String| {
+                    widgets::icon_button_enabled(ui, enabled, icon, &name).clicked()
+                };
+                if button(ui, true, Icon::Settings, t!("menu.preferences")) {
+                    picked = Some(Action::Preferences);
+                }
+                ui.separator();
+                if button(ui, self.history.can_redo(), Icon::Redo, t!("menu.redo")) {
+                    picked = Some(Action::Redo);
+                }
+                if button(ui, self.history.can_undo(), Icon::Undo, t!("menu.undo")) {
+                    picked = Some(Action::Undo);
+                }
+                ui.separator();
+                for (icon, count, name) in [
+                    (
+                        Icon::Conflict,
+                        conflicts,
+                        t!("home.conflicts", count = conflicts),
+                    ),
+                    (Icon::Flag, flags, t!("home.red_flags", count = flags)),
+                ] {
+                    if count_button(ui, &t, icon, count, &name).clicked() {
+                        self.flyout_open = !self.flyout_open;
+                    }
+                }
+            });
+        });
+        picked
     }
 
     fn menus(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let mut picked = None;
-        let count = self.flag_count();
+        let ctx = ui.ctx().clone();
+        let (can_undo, can_redo) = (self.history.can_undo(), self.history.can_redo());
+        let mut item = |ui: &mut egui::Ui, enabled: bool, label: String, action: Action| {
+            let keys = Shell::keys_for(&ctx, &action);
+            let name = label.clone();
+            let resp = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(keys));
+            resp.widget_info(move || {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name.clone())
+            });
+            if resp.clicked() {
+                picked = Some(action);
+                ui.close();
+            }
+        };
         let mut split = self.split;
-        let mut toggle_flyout = false;
         egui::MenuBar::new().ui(ui, |ui| {
+            shell::on_bar(ui, &self.tokens);
             ui.menu_button(t!("menu.file"), |ui| {
-                let mut item = |ui: &mut egui::Ui, label: String, action: Action| {
-                    if ui.button(label).clicked() {
-                        picked = Some(action);
-                        ui.close();
-                    }
-                };
-                item(ui, t!("menu.new_schedule"), Action::New);
-                item(ui, t!("menu.new_from_template"), Action::NewFromTemplate);
-                item(ui, t!("menu.open"), Action::Open);
+                item(ui, true, t!("menu.new_schedule"), Action::New);
+                item(
+                    ui,
+                    true,
+                    t!("menu.new_from_template"),
+                    Action::NewFromTemplate,
+                );
+                item(ui, true, t!("menu.open"), Action::Open);
                 ui.menu_button(t!("recovery.open_recent"), |ui| {
                     let recent = &self.safety.recent.0;
                     if recent.is_empty() {
@@ -680,77 +857,93 @@ impl Shell {
                             Some(f) => format!("{}  ({})", file_name(path), f.to_string_lossy()),
                             None => file_name(path),
                         };
-                        item(ui, label, Action::OpenRecent(path.clone()));
+                        item(ui, true, label, Action::OpenRecent(path.clone()));
                     }
                     ui.separator();
-                    item(ui, t!("recovery.clear_recent"), Action::ClearRecent);
+                    item(ui, true, t!("recovery.clear_recent"), Action::ClearRecent);
                 });
-                item(ui, t!("sample.open"), Action::OpenSample);
+                item(ui, true, t!("sample.open"), Action::OpenSample);
                 ui.separator();
-                item(ui, t!("menu.save"), Action::Save);
-                item(ui, t!("menu.save_as"), Action::SaveAs);
-                item(ui, t!("menu.save_as_template"), Action::SaveAsTemplate);
-                item(ui, t!("recovery.open_backup"), Action::ShowBackups);
+                item(ui, true, t!("menu.save"), Action::Save);
+                item(ui, true, t!("menu.save_as"), Action::SaveAs);
+                item(
+                    ui,
+                    true,
+                    t!("menu.save_as_template"),
+                    Action::SaveAsTemplate,
+                );
+                item(ui, true, t!("recovery.open_backup"), Action::ShowBackups);
                 ui.separator();
-                item(ui, t!("menu.import_script"), Action::ImportScript);
-                item(ui, t!("menu.preferences"), Action::Preferences);
+                item(ui, true, t!("menu.import_script"), Action::ImportScript);
+                item(ui, true, t!("menu.print"), Action::Print);
+                ui.separator();
+                item(ui, true, t!("menu.preferences"), Action::Preferences);
+                item(ui, true, t!("menu.quit"), Action::Quit);
             });
             ui.menu_button(t!("menu.edit"), |ui| {
-                if ui
-                    .add_enabled(self.history.can_undo(), egui::Button::new(t!("menu.undo")))
-                    .clicked()
-                {
-                    picked = Some(Action::Undo);
-                    ui.close();
-                }
-                if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new(t!("menu.redo")))
-                    .clicked()
-                {
-                    picked = Some(Action::Redo);
-                    ui.close();
-                }
+                item(ui, can_undo, t!("menu.undo"), Action::Undo);
+                item(ui, can_redo, t!("menu.redo"), Action::Redo);
+                ui.separator();
+                item(ui, true, t!("menu_split.find_replace"), Action::Find);
             });
             ui.menu_button(t!("menu.view"), |ui| {
-                for (label, mode) in [
-                    (t!("menu.single_screen_mode"), Split::Off),
-                    (t!("menu_split.split_board"), Split::Board),
-                    (t!("menu_split.split_breakdown"), Split::Breakdown),
-                    (t!("menu_split.split_calendar"), Split::Calendar),
-                    (t!("menu_split.split_images"), Split::Images),
-                    (t!("menu_split.find_replace"), Split::FindReplace),
-                ] {
-                    if ui.selectable_label(split == mode, label).clicked() {
-                        split = mode;
-                        ui.close();
-                    }
+                item(ui, true, t!("home.home"), Action::Home);
+                for tab in Tab::ALL {
+                    item(ui, true, tab.title(), Action::SwitchTab(tab));
                 }
+                ui.separator();
+                split_choices(ui, &mut split);
             });
-            ui.add_space(16.0);
-            ui.label(RichText::new(&self.status).color(self.tokens.text_dim));
+            ui.menu_button(t!("menu.help"), |ui| {
+                item(ui, true, t!("shortcuts.title"), Action::Shortcuts);
+                item(ui, true, t!("about.title"), Action::About);
+            });
+        });
+        if split != self.split {
+            self.set_split(split);
+        }
+        picked
+    }
+
+    /// The strip above the second pane: what it shows, swap and close.
+    fn split_header(&mut self, ui: &mut egui::Ui, t: &Tokens) {
+        let mut split = self.split;
+        ui.horizontal(|ui| {
+            ui.set_height(26.0);
+            widgets::link_menu(ui, t, true, &split_name(self.split), |ui| {
+                split_choices(ui, &mut split);
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let color = if count > 0 {
-                    self.tokens.warning
-                } else {
-                    self.tokens.text_dim
-                };
-                let button = egui::Button::new(RichText::new(format!("⚠ {count}")).color(color));
-                if ui
-                    .add(button)
-                    .on_hover_text(t!("menu_split.flyout_tooltip"))
+                if widgets::icon_button(ui, Icon::Collapse, &t!("menu.single_screen_mode"))
                     .clicked()
                 {
-                    toggle_flyout = true;
+                    split = Split::Off;
+                }
+                let main = match self.active {
+                    Tab::Board => Some(Split::Board),
+                    Tab::Breakdown => Some(Split::Breakdown),
+                    Tab::Calendar => Some(Split::Calendar),
+                    _ => None,
+                };
+                let side = match self.split {
+                    Split::Board => Some(Tab::Board),
+                    Split::Breakdown => Some(Tab::Breakdown),
+                    Split::Calendar => Some(Tab::Calendar),
+                    _ => None,
+                };
+                let both = main.zip(side);
+                if widgets::icon_button_enabled(ui, both.is_some(), Icon::Swap, &t!("home.swap"))
+                    .clicked()
+                    && let Some((main, side)) = both
+                {
+                    split = main;
+                    self.active = side;
                 }
             });
         });
         if split != self.split {
             self.set_split(split);
         }
-        if toggle_flyout {
-            self.flyout_open = !self.flyout_open;
-        }
-        picked
     }
 
     fn window_title(&self) -> String {
@@ -795,6 +988,78 @@ impl Shell {
     }
 }
 
+/// The main Board: the window draws its Board and Sub-Board bar.
+fn main_board() -> BoardScreen {
+    let mut b = BoardScreen::default();
+    b.hide_selector();
+    b
+}
+
+fn split_name(split: Split) -> String {
+    match split {
+        Split::Off => t!("menu.single_screen_mode"),
+        Split::Board => t!("menu_split.split_board"),
+        Split::Breakdown => t!("menu_split.split_breakdown"),
+        Split::Calendar => t!("menu_split.split_calendar"),
+        Split::Images => t!("menu_split.split_images"),
+        Split::FindReplace => t!("menu_split.find_replace"),
+    }
+}
+
+fn split_choices(ui: &mut egui::Ui, split: &mut Split) {
+    for mode in [
+        Split::Off,
+        Split::Board,
+        Split::Breakdown,
+        Split::Calendar,
+        Split::Images,
+        Split::FindReplace,
+    ] {
+        if ui
+            .selectable_label(*split == mode, split_name(mode))
+            .clicked()
+        {
+            *split = mode;
+            ui.close();
+        }
+    }
+}
+
+/// An icon with a number, for the title bar. It lights up when there is something to see.
+fn count_button(
+    ui: &mut egui::Ui,
+    t: &Tokens,
+    icon: Icon,
+    count: usize,
+    name: &str,
+) -> egui::Response {
+    let color = if count > 0 {
+        t.accent_fill
+    } else {
+        t.bar_text_dim
+    };
+    let galley =
+        ui.painter()
+            .layout_no_wrap(count.to_string(), egui::FontId::proportional(13.0), color);
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(galley.size().x + 32.0, 24.0), egui::Sense::click());
+    if resp.hovered() || resp.has_focus() {
+        ui.painter().rect_filled(rect, 4.0, t.bar_hover);
+    }
+    let at = egui::Rect::from_center_size(rect.left_center() + vec2(14.0, 0.0), vec2(16.0, 16.0));
+    icons::paint(ui.painter(), at, icon, color);
+    ui.painter().galley(
+        rect.right_center() - vec2(galley.size().x + 5.0, galley.size().y / 2.0),
+        galley,
+        color,
+    );
+    let label = name.to_string();
+    resp.widget_info(move || {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.clone())
+    });
+    resp.on_hover_text(name)
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -802,15 +1067,6 @@ fn file_name(path: &Path) -> String {
 }
 
 impl eframe::App for Shell {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Also runs while the window is hidden, when `ui` does not.
-        self.autosave(ctx);
-    }
-
-    fn on_exit(&mut self) {
-        self.end_safety();
-    }
-
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let t = self.tokens;
         self.ensure_selection();
@@ -823,37 +1079,76 @@ impl eframe::App for Shell {
             .exact_size(t.header_h)
             .frame(egui::Frame::NONE.fill(t.header_bg))
             .show_separator_line(false)
-            .show(ui, |ui| {
-                let a = shell::header_bar(ui, &t, &self.brand.mark);
-                self.show_about |= a.about;
-                if a.quit {
-                    action = Some(Action::Quit);
-                }
-            });
-        egui::Panel::top("menus")
-            .frame(
-                egui::Frame::NONE
-                    .fill(t.header_bg)
-                    .inner_margin(egui::Margin::symmetric(8, 2)),
-            )
-            .show_separator_line(false)
-            .show(ui, |ui| {
-                action = self.menus(ui).or(action.take());
-            });
+            .show(ui, |ui| action = self.title_bar(ui).or(action.take()));
         egui::Panel::top("tabs")
             .exact_size(t.tab_h)
             .frame(egui::Frame::NONE.fill(t.tab_bg))
+            .show_separator_line(false)
             .show(ui, |ui| {
-                if let Some(tab) = shell::tab_bar(ui, &t, self.active) {
+                let mut split = self.split;
+                let tab = shell::tab_bar(ui, &t, self.active, |ui| {
+                    widgets::icon_menu(ui, Icon::Menu, &t!("home.split_menu"), |ui| {
+                        split_choices(ui, &mut split);
+                    });
+                });
+                if let Some(tab) = tab {
                     self.active = tab;
+                    self.home = false;
+                }
+                if split != self.split {
+                    self.set_split(split);
                 }
             });
+        egui::Panel::bottom("status")
+            .frame(
+                egui::Frame::NONE
+                    .fill(t.band_bg)
+                    .inner_margin(egui::Margin::symmetric(12, 3)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let text = |s: String| RichText::new(s).size(12.0).color(t.text);
+                    if !self.home {
+                        ui.label(text(self.board.summary(self.history.schedule())));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(text(self.status.clone()));
+                    });
+                });
+            });
+        if self.home {
+            action = self.home_screen(ui).or(action);
+            self.windows(ui, action);
+            return;
+        }
+        // The same Board, Sub-Board and layout bar on every screen.
+        egui::Panel::top("board-bar")
+            .frame(
+                egui::Frame::NONE
+                    .fill(t.panel_bg)
+                    .inner_margin(egui::Margin::symmetric(10, 3)),
+            )
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                self.board.set_current(self.selection);
+                let layouts = self.active == Tab::Board || self.split == Split::Board;
+                ui.horizontal(|ui| {
+                    self.board.selector(ui, &t, &mut self.history, layouts);
+                });
+                self.selection = self.board.current().or(self.selection);
+            });
+        if self.active != Tab::Board {
+            self.board.show_dialogs(ui.ctx(), &t, &mut self.history);
+        }
         if self.split != Split::Off {
             egui::Panel::right(ui.id().with("split-pane"))
                 .resizable(true)
                 .default_size((ui.available_width() * 0.5).max(420.0))
                 .frame(egui::Frame::NONE.fill(t.panel_bg))
-                .show(ui, |ui| self.secondary(ui, &t));
+                .show(ui, |ui| {
+                    self.split_header(ui, &t);
+                    self.secondary(ui, &t);
+                });
         }
         // Sheets that Find & Replace matched are marked in red on the Board.
         let matched = if self.split == Split::FindReplace {
@@ -867,11 +1162,16 @@ impl eframe::App for Shell {
             .show(ui, |ui| match self.active {
                 Tab::Breakdown => {
                     let placement = self.selection;
-                    self.breakdown.ui(ui, &t, &mut self.history, placement);
+                    if let Some(BreakdownEvent::Reveal(id)) =
+                        self.breakdown.ui(ui, &t, &mut self.history, placement)
+                    {
+                        self.reveal_sheet(id);
+                    }
                 }
                 Tab::Board => {
                     self.board.set_current(self.selection);
                     match self.board.ui(ui, &t, &mut self.history) {
+                        Some(BoardEvent::FindReplace) => self.set_split(Split::FindReplace),
                         Some(BoardEvent::OpenSheet(id)) => {
                             self.breakdown.select(Some(id));
                             self.active = Tab::Breakdown;
@@ -900,7 +1200,32 @@ impl eframe::App for Shell {
                     self.dood.ui(ui, &t, &mut self.history);
                 }
                 Tab::Elements => self.elements.ui(ui, &t, &mut self.history),
+                Tab::RedFlags => {
+                    let event = self.red_flags.ui(ui, &t, &mut self.history, self.selection);
+                    if let Some(FlyoutEvent::Reveal { sub, sheet }) = event {
+                        self.selection = self.selection.map(|(board, _)| (board, sub));
+                        self.reveal_sheet(sheet);
+                    }
+                }
             });
+        self.windows(ui, action);
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Also runs while the window is hidden, when `ui` does not.
+        self.autosave(ctx);
+    }
+
+    fn on_exit(&mut self) {
+        self.end_safety();
+    }
+}
+
+impl Shell {
+    /// Dialogs, and what was asked for this frame.
+    fn windows(&mut self, ui: &mut egui::Ui, action: Option<Action>) {
+        let t = self.tokens;
+        self.shortcuts_window(ui.ctx());
         self.about(ui.ctx());
         self.preferences_dialog(ui.ctx());
         if self.flyout_open

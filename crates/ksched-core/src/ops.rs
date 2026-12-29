@@ -6,7 +6,9 @@ use crate::board::{Banner, Board, DayBreak, Event, Item, SubBoard};
 use crate::board_cmds::BoardCommand;
 use crate::command::{Command, CommandError};
 use crate::ids::{BoardId, CategoryId, ElementId, RedFlagTypeId, SheetId, SubBoardId};
-use crate::model::{Element, ElementLink, Image, RedFlag, Schedule, Sheet};
+use crate::model::{
+    Assignment, Element, ElementLink, Image, RedFlag, Schedule, Sheet, SheetStatus,
+};
 
 /// The next whole-number Board ID for a category: one more than the largest numeric ID in use.
 pub fn next_board_number(s: &Schedule, category: CategoryId) -> u64 {
@@ -65,21 +67,47 @@ pub fn merge_elements(
     if keep == absorb {
         return Err(CommandError::Duplicate);
     }
-    s.element(keep).ok_or(CommandError::NoElement)?;
+    let kept = s.element(keep).ok_or(CommandError::NoElement)?;
     s.element(absorb).ok_or(CommandError::NoElement)?;
+    let header = s.header_of(keep);
+    if header != s.header_of(absorb) {
+        return Err(CommandError::HeaderElement);
+    }
     let mut commands = Vec::new();
+    for board in s.boards() {
+        for banner in board.banners.values().filter(|b| b.unit == Some(absorb)) {
+            commands.push(Command::Board(BoardCommand::UpdateBanner {
+                board: board.id,
+                banner: Banner {
+                    unit: Some(keep),
+                    ..banner.clone()
+                },
+            }));
+        }
+    }
     for sheet in s.sheets() {
-        let Some(index) = sheet.elements.iter().position(|e| *e == absorb) else {
+        if let Some(key) = header {
+            if sheet.header.get(&key) == Some(&absorb) {
+                let mut updated = sheet.clone();
+                *updated.header_text_mut(key) = kept.name.clone();
+                commands.push(Command::UpdateSheet(updated));
+            }
+            continue;
+        }
+        let Some(index) = sheet.elements.iter().position(|a| a.element == absorb) else {
             continue;
         };
         commands.push(Command::DetachElement {
             sheet: sheet.id,
             element: absorb,
         });
-        if !sheet.elements.contains(&keep) {
+        if !sheet.has(keep) {
             commands.push(Command::AttachElement {
                 sheet: sheet.id,
-                element: keep,
+                element: Assignment {
+                    element: keep,
+                    ..sheet.elements[index]
+                },
                 index,
             });
         }
@@ -114,7 +142,7 @@ pub fn merge_many_sheets(
 
 fn merge_into(merged: &mut Sheet, other: &Sheet) {
     for e in &other.elements {
-        if !merged.elements.contains(e) {
+        if !merged.has(e.element) {
             merged.elements.push(*e);
         }
     }
@@ -131,6 +159,32 @@ fn merge_into(merged: &mut Sheet, other: &Sheet) {
         }
         merged.description.push_str(&other.description);
     }
+}
+
+/// Marks a scene as cut from the script, or brings it back. An omitted scene goes to the Boneyard of
+/// every Board; bringing it back leaves it there.
+pub fn set_omitted(s: &Schedule, id: SheetId, omitted: bool) -> Result<Command, CommandError> {
+    let mut sheet = s.sheet(id).ok_or(CommandError::NoSheet)?.clone();
+    let mut commands = Vec::new();
+    if omitted {
+        sheet.status = SheetStatus::Omitted;
+        let item = Item::Strip(id);
+        for board in s.boards() {
+            let yard = board.boneyard().ok_or(CommandError::NoSubBoard)?;
+            if !yard.items.contains(&item) {
+                commands.push(Command::Board(BoardCommand::MoveItem {
+                    board: board.id,
+                    item,
+                    sub: yard.id,
+                    index: usize::MAX,
+                }));
+            }
+        }
+    } else {
+        sheet.status = SheetStatus::Active;
+    }
+    commands.push(Command::UpdateSheet(sheet));
+    Ok(Command::Compound(commands))
 }
 
 /// Renumbers the Board IDs of a category from `start`, in the order of `elements` (the caller's
@@ -371,6 +425,31 @@ impl SortKey {
     }
 }
 
+/// The elements of a category in its own order: by Board ID (numbers, then the likes of `1A`, then
+/// those without one) or by name.
+pub fn elements_in_order(s: &Schedule, category: CategoryId) -> Vec<&Element> {
+    let by_id = s
+        .category(category)
+        .is_some_and(|c| c.sort == crate::ElementSort::BoardId);
+    let mut list: Vec<&Element> = s.elements().filter(|e| e.category == category).collect();
+    list.sort_by(|a, b| {
+        let name = natural_cmp(&a.name, &b.name);
+        if !by_id {
+            return name;
+        }
+        let key = |e: &Element| {
+            let id = e.board_id.trim();
+            let number = id.parse::<u64>().ok();
+            (id.is_empty(), number.is_none(), number)
+        };
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| natural_cmp(&a.board_id, &b.board_id))
+            .then(name)
+    });
+    list
+}
+
 /// Alphanumeric order where digit runs compare as numbers (`EP9` before `EP10`), ignoring case.
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     fn chunks(s: &str) -> Vec<(bool, String)> {
@@ -525,10 +604,11 @@ pub fn attach_element(
     s.element(element).ok_or(CommandError::NoElement)?;
     let mut commands = Vec::new();
     for id in std::iter::once(element).chain(linked_closure(s, element, &sh.episode)) {
-        if !sh.elements.contains(&id) {
+        // A link can point at a Set or a Unit, but those are chosen in the header.
+        if !sh.has(id) && (id == element || s.header_of(id).is_none()) {
             commands.push(Command::AttachElement {
                 sheet,
-                element: id,
+                element: id.into(),
                 index: usize::MAX,
             });
         }
@@ -557,7 +637,7 @@ pub fn add_link(
         if let Some(slot) = with_link.elements.get_mut(&from) {
             slot.links.push(link);
         }
-        for sheet in s.sheets().filter(|sh| sh.elements.contains(&from)) {
+        for sheet in s.sheets().filter(|sh| sh.has(from)) {
             if let Ok(Command::Compound(more)) = attach_element(&with_link, sheet.id, from) {
                 commands.extend(more);
             }
@@ -712,7 +792,7 @@ mod tests {
             h.execute(Command::InsertSheet(Sheet {
                 id,
                 scene_number: n.into(),
-                elements: els,
+                elements: els.into_iter().map(Into::into).collect(),
                 ..Default::default()
             }))
             .unwrap();
@@ -721,8 +801,8 @@ mod tests {
         h.execute(merge_elements(h.schedule(), keep, absorb).unwrap())
             .unwrap();
         let sheets: Vec<_> = h.schedule().sheets().collect();
-        assert_eq!(sheets[0].elements, [keep]);
-        assert_eq!(sheets[1].elements, [keep]);
+        assert_eq!(sheets[0].elements, [keep.into()]);
+        assert_eq!(sheets[1].elements, [keep.into()]);
         assert!(h.schedule().element(absorb).is_none());
         h.undo();
         assert_eq!(h.schedule(), &before);
@@ -737,7 +817,7 @@ mod tests {
             let id = h.schedule_mut_for_ids().new_sheet_id();
             h.execute(Command::InsertSheet(Sheet {
                 id,
-                elements: els,
+                elements: els.into_iter().map(Into::into).collect(),
                 pages: crate::PageCount::from_eighths(pages),
                 description: text.into(),
                 ..Default::default()
@@ -748,7 +828,7 @@ mod tests {
         h.execute(merge_sheets(h.schedule(), ids[0], ids[1]).unwrap())
             .unwrap();
         let merged = h.schedule().sheet(ids[0]).unwrap();
-        assert_eq!(merged.elements, [a, b]);
+        assert_eq!(merged.elements, [a.into(), b.into()]);
         assert_eq!(merged.pages.eighths(), 8);
         assert_eq!(merged.description, "one\ntwo");
         assert!(h.schedule().sheet(ids[1]).is_none());
@@ -772,7 +852,7 @@ mod tests {
         let sheet = h.schedule_mut_for_ids().new_sheet_id();
         h.execute(Command::InsertSheet(Sheet {
             id: sheet,
-            elements: vec![e],
+            elements: vec![e.into()],
             ..Default::default()
         }))
         .unwrap();
@@ -1265,11 +1345,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             h.schedule().sheet(sheets[0]).unwrap().elements,
-            [hero, double]
+            [hero.into(), double.into()]
         );
         assert_eq!(
             h.schedule().sheet(sheets[1]).unwrap().elements,
-            [hero, double, stunt]
+            [hero.into(), double.into(), stunt.into()]
         );
         // One undo step per attach.
         h.undo();
@@ -1283,7 +1363,7 @@ mod tests {
         let id = h.schedule_mut_for_ids().new_sheet_id();
         h.execute(Command::InsertSheet(Sheet {
             id,
-            elements: vec![a],
+            elements: vec![a.into()],
             ..Default::default()
         }))
         .unwrap();
@@ -1301,7 +1381,10 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(h.schedule().sheet(id).unwrap().elements, [a, b]);
+        assert_eq!(
+            h.schedule().sheet(id).unwrap().elements,
+            [a.into(), b.into()]
+        );
         h.undo();
         assert_eq!(h.schedule(), &before);
 
@@ -1319,7 +1402,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(h.schedule().sheet(id).unwrap().elements, [a]);
+        assert_eq!(h.schedule().sheet(id).unwrap().elements, [a.into()]);
         // B links back to A: attaching either adds the other, once.
         h.execute(
             add_link(
@@ -1342,7 +1425,10 @@ mod tests {
         .unwrap();
         h.execute(attach_element(h.schedule(), other, b).unwrap())
             .unwrap();
-        assert_eq!(h.schedule().sheet(other).unwrap().elements, [b, a]);
+        assert_eq!(
+            h.schedule().sheet(other).unwrap().elements,
+            [b.into(), a.into()]
+        );
 
         assert_eq!(
             add_link(

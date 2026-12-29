@@ -12,6 +12,8 @@ Cmd+Z), and the window title shows a dot when there are unsaved changes.
   Every scene heading becomes a sheet, and every speaking character becomes a Cast Member.
   New scenes land in the **Boneyard** of every Board. A `.sex` file is read as a script too, but
   the tags in it are not imported yet and the status line says so.
+- The name beside the menus shows which schedule is open. Click it for the **Home** screen or a recent
+  schedule.
 - **Production Info...** (a button in the Reports tab) sets the title and company printed on reports.
 
 ### Your work is protected
@@ -23,6 +25,8 @@ Cmd+Z), and the window title shows a dot when there are unsaved changes.
 - **Backups:** each save also keeps a dated copy. **File > Restore a Backup...** lists them and opens
   one as a new, unsaved schedule. The newest ten are always kept; older ones thin out to one an
   hour for a day, one a day for a month, then one a week.
+- **Files from KScheduling 1.0** open as they are. The first save writes the new format and keeps the old
+  file beside it, as `name (format 1).ksched`. KScheduling 1.0 cannot open the new format.
 - **File > Open Recent** lists the last ten schedules.
 - **File > Save as Template** keeps the categories, layouts, colours and Boards of a schedule without
   its scenes. **File > New from Template** starts from one.
@@ -32,16 +36,25 @@ The copies are in `KScheduling` inside your user data folder (on a Mac,
 
 ## 2. Break down (Breakdown tab, Cmd+1)
 
-Pick a scene on the left. On the right:
+The arrows at the top left step through the sheets. Click the scene name beside them to jump to another,
+or the list button to keep the scene list open. **New Sheet** is at the right.
 
-- **Scene Header**: 17 fields. Drag the `≡` handle to reorder them. Times are checked (sunrise
-  before noon, sunset from noon on), pages look like `2 3/8`.
+- **Header**: 17 fields. Drag a field by its label to move it. Times are checked (sunrise
+  before noon, sunset from noon on), pages look like `2 3/8`. Set, Location, Unit and the like are
+  elements too: `stage 1` and `Stage 1` are the same place.
 - **Quick Add**: type a name and press Enter. An existing element is reused, a new one is made
   in the chosen category and gets the next Board ID if the category numbers automatically.
   Elements **linked** to it come along (see Elements below).
-- **Category panels**: drag to reorder, **Hide Empty** to hide unused ones.
+- **Date block**, at the right of the header, in the colour of the strip: the date and shoot day.
+  Double-click it to see the strip on the Board.
+- **Category panels**: pick from the list or type a name and press Enter; point at an element for its
+  remove button. Drag the dots to reorder panels, **Hide Empty** to hide unused ones.
+- **Quantity**: type how many the scene needs in the small box beside an element (35 passengers). Leave
+  it empty for one. Untick the box next to it when the scene reuses what another scene of the same day
+  already has: the number is then left out of the day's total, which is marked with `*`. Categories
+  with **Use in Daily Quantity** off, such as Cast Members, have no boxes.
 - **Images** at the bottom: pictures of the scene.
-- Buttons: first/previous/next/last, **Merge** (with the next sheet), Duplicate, Delete.
+- **Merge** (with the next sheet), Duplicate and Delete are beside New Sheet.
 
 ## 3. Arrange (Board tab, Cmd+2)
 
@@ -54,30 +67,34 @@ New scenes sit in the Boneyard. Select them (Cmd+A in the Boneyard), then **Move
 | Cut, copy, paste | Cmd+X, C, V. Paste lands below the selected strip. Only banners and day breaks can be copied |
 | Delete | Delete or Backspace. Deleting a strip deletes the scene from every Board, after a warning |
 | Add a banner | Cmd+B |
-| Make shooting days | **+ DAY BREAK** for one, or **Automatic Day Breaks** by pages, shoot time or screen time |
-| Sort | **Sort Strips**: up to three header fields. Banners stay on top, day breaks are removed |
-| Find | The search box highlights and steps through matches |
+| Make shooting days | **New Day Break** for one, or **Automatic Day Breaks** (in the arrow menu beside it) by pages, shoot time or screen time |
+| Sort | **Sort**: up to three header fields. Banners stay on top, day breaks are removed |
+| Find | Cmd+F: the search box highlights and steps through matches |
+| Change column widths | Drag the marks on the ruler above the strips |
 | Open the sheet | Double-click a strip, or press Enter |
-| Design the strip | **Design**: rows, fields, widths, colours, import and export of layouts |
+| Design the strip | **Layout** menu: rows, fields, widths, colours, import and export of layouts |
 
 Each **Board** is a whole arrangement of the same strips (for example two units, or an episode
 block). Each Board has **Sub-Boards**; the Boneyard holds the unscheduled ones. A strip appears
 exactly once in every Board.
 
 Day numbers come from the day breaks. Dates need a start date: set it in the Calendar tab, or in
-**Sub-Board Settings** (the `⋯` menu next to the Sub-Board tabs).
+**Sub-Board Settings** (in the **Sub-Board** menu).
 
 ## 4. Calendar (Cmd+3)
 
-A month at a time for the selected Sub-Board. Right-click a day to set the start date, mark an
+A month at a time for the selected Sub-Board. Each shoot day has a bar with its number and pages, and
+its scenes below: scene, set and cast IDs. Click a day for its details. Right-click a day to set the start date, mark an
 off day (this Sub-Board), a company holiday or a move day (all Boards), add an event or a red
 flag. Events are Travel, Fitting, Unavailable, Rehearsal, Camera Test or None, with dates, a
-colour and elements. The gear menu sets the working week and the red flag view (Standard shows a
-flag only when the element is scheduled that day, List shows every flagged date).
+colour and elements. **Actions** holds the working week and the red flag types. **View** chooses what the
+days show, and the red flag view (Standard shows a flag only when the element is scheduled that day, List
+shows every flagged date).
 
 ## 5. Day-Out-of-Days (Cmd+4)
 
-Pick a category. Rows are elements, columns are calendar days.
+Pick a category. Rows are elements, columns are calendar days. Names and totals (Worked, Held, and Total,
+which is the two together) stay in view while you scroll. The arrows move a week at a time.
 
 | Code | Meaning |
 |---|---|
@@ -88,8 +105,12 @@ Pick a category. Rows are elements, columns are calendar days.
 | `/` `M` | company holiday, company move day |
 | grey | company off day |
 
+An element is dropped at most once, in its first gap that is long enough. Other gaps are holds. For
+Cast Members the minimum is 10 days in a new schedule. Sets, Locations and Units are at the end of the
+category list.
+
 Click an element's name to set **Allow Hold Days**, **Allow Drop/Pickup** and the minimum days
-between drop and pickup for this Sub-Board. **Switch view** swaps rows and columns.
+between drop and pickup for this Sub-Board. The two arrows beside Sort swap rows and columns.
 
 ## 6. Elements (Cmd+5)
 
@@ -100,27 +121,35 @@ hold days, property values, **pictures**, **linked elements** (adding this eleme
 the linked ones, for all episodes or only some; *Retroactive* applies it to existing sheets) and
 **red flags**. **Red Flag Types...** manages the kinds and colours.
 
+Set, Location, Unit and the other header fields are at the end of the list. Renaming one here changes
+it on every sheet, and **Merge into** joins two spellings of the same place. The sort order is kept with
+the category and is also used by the reports.
+
 ## 7. Conflicts and red flags
 
-The `⚠ n` button in the menu bar opens **Conflicts & Red Flags**. A *conflict* is the same
-element scheduled on the same date in two Sub-Boards of a Board. A *red flag hit* is a flagged
+The flag and triangle at the top right count red flag hits and conflicts. Click either to open
+**Conflicts & Red Flags**. A *conflict* is the same
+element, Set or Location scheduled on the same date in two Sub-Boards of a Board. A *red flag hit* is a flagged
 element working on a flagged date. Click an entry to jump to the strip. Strips, Calendar days and
 Day-Out-of-Days cells show small icons (switch them per layout in the strip designer).
 
-## 8. Reports (Cmd+6)
+The **Red Flags** tab (Cmd+6) lists every red flag, with a filter, and adds new ones.
+
+## 8. Reports (Cmd+7)
 
 Choose a report on the left, set its options, and see the pages as they will print.
 
 One-line Schedule, One-line Vertical, Shooting Schedule, DOOD Report, DOOD Summary, Daily Category
 Total, Breakdown Report, Calendar Report, Element List, Element Detail, Conflict Report, Red Flag
 Report. **Export PDF**, **Export Excel** (not for the Calendar and Breakdown reports) and
-**Print** (opens the PDF in your viewer). **Save settings...** and **Load settings...** keep a
+**Print** (opens the PDF in your viewer). Daily Category Total adds the quantities: *Daily* leaves out what is
+unticked, *Full* counts everything. **Save settings...** and **Load settings...** keep a
 report's look in a `.ksreport` file. On the Board, **Print All** and **Print Selected** open the
 One-line Schedule.
 
 ## 9. Split screen and Find & Replace
 
-**View** puts a second pane on the right: Board, Breakdown, Calendar, Images, or **Advanced Find
+**View**, or the button at the right of the tabs, puts a second pane on the right: Board, Breakdown, Calendar, Images, or **Advanced Find
 & Replace**. With two Board panes you can drag strips from one Sub-Board to another; dropping a
 strip on a shoot day in the Calendar moves it into that day. Find & Replace marks matching strips
 red on the Board; tick a rule's box to replace in it. A blank replacement asks first, because it
@@ -128,7 +157,9 @@ blanks text or unlinks elements.
 
 ## 10. Preferences
 
-**File > Preferences**: language (translation files are read from the folders listed in the
+**File > Preferences**, Cmd+comma, or the gear at the top right. **Appearance** has the theme (**Dark**, or
+**Light Grey**, which is lighter and easier to read), the interface size and compact spacing; changes show at
+once. Also: language (translation files are read from the folders listed in the
 dialog; **Reload translations** shows edits at once), the first day of the week, the date format, and
 **Save changes to my file automatically** (off at first), which also saves a schedule that already
 has a file after a five-second pause.
@@ -139,13 +170,17 @@ has a file after a five-second pause.
 |---|---|
 | Cmd+N, O, S, Shift+S | New, open, save, save as |
 | Cmd+Z, Shift+Cmd+Z | Undo, redo |
-| Cmd+1 to 6 | Breakdown, Board, Calendar, Day-Out-of-Days, Elements, Reports |
+| Cmd+1 to 7 | Breakdown, Board, Calendar, Day-Out-of-Days, Elements, Red Flags, Reports |
+| Cmd+K | Breakdown: Quick Add |
+| Cmd+F | Board: find |
+| Cmd+P | Print |
+| Cmd+, | Preferences |
 | Cmd+X, C, V, A, B | Board: cut, copy, paste, select all, insert banner |
 | Arrows, Home, End, Page keys | Board: move the selection (Shift extends) |
 | Enter, Esc | Board: open the strip, clear the selection |
 | Delete | Board: delete the selection |
 
-(Ctrl replaces Cmd on other systems.)
+**Help > Keyboard Shortcuts** shows this list in the app. (Ctrl replaces Cmd on other systems.)
 
 ## Command line
 

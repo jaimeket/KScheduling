@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use crate::board_cmds::BoardCommand;
 use crate::ids::{CategoryId, ElementId, SheetId};
-use crate::model::{Category, Element, Schedule, Sheet};
+use crate::model::{Assignment, Category, Element, Schedule, Sheet};
 use crate::values::PageCount;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -43,6 +43,10 @@ pub enum CommandError {
     LayoutInUse,
     #[error("the board does not satisfy the board rules")]
     InvalidBoard,
+    #[error("a header element belongs in the sheet header, one of each kind")]
+    HeaderElement,
+    #[error("an omitted scene stays in the Boneyard")]
+    Omitted,
 }
 
 /// The free-text fields of a sheet header.
@@ -108,7 +112,7 @@ pub enum Command {
     },
     AttachElement {
         sheet: SheetId,
-        element: ElementId,
+        element: Assignment,
         index: usize,
     },
     DetachElement {
@@ -121,6 +125,71 @@ pub enum Command {
     Board(BoardCommand),
     /// Several commands that undo as one.
     Compound(Vec<Command>),
+}
+
+impl Schedule {
+    /// What must hold before a sheet goes in.
+    fn check_sheet(&self, sheet: &Sheet) -> Result<(), CommandError> {
+        if sheet.images.iter().any(|h| !self.images.contains_key(h)) {
+            return Err(CommandError::NoItem);
+        }
+        for id in sheet.element_ids() {
+            if !self.elements.contains_key(&id) {
+                return Err(CommandError::NoElement);
+            }
+            if self.header_of(id).is_some() {
+                return Err(CommandError::HeaderElement);
+            }
+        }
+        Ok(())
+    }
+
+    /// Two elements of a header category cannot share a name: a sheet finds its element by it.
+    fn check_header_name(&self, e: &Element) -> Result<(), CommandError> {
+        if !self.is_header(e.category) {
+            return Ok(());
+        }
+        if e.name.trim().is_empty()
+            || self.elements.values().any(|o| {
+                o.id != e.id
+                    && o.category == e.category
+                    && crate::header::same_name(&o.name, e.name.trim())
+            })
+        {
+            return Err(CommandError::Duplicate);
+        }
+        Ok(())
+    }
+
+    /// Puts a changed element in place, and its new name on the sheets that show it.
+    fn replace_element(&mut self, mut new: Element) -> Result<Element, CommandError> {
+        self.check_header_name(&new)?;
+        let header = self.is_header(new.category);
+        if header {
+            new.name = new.name.trim().to_string();
+        }
+        let id = new.id;
+        let old = self.elements.get(&id).ok_or(CommandError::NoElement)?;
+        if old.category != new.category && (header || self.is_header(old.category)) {
+            return Err(CommandError::HeaderElement);
+        }
+        let slot = self.elements.get_mut(&id).ok_or(CommandError::NoElement)?;
+        let old = std::mem::replace(slot, new);
+        if header {
+            self.fill_header_text(Some(id));
+        }
+        Ok(old)
+    }
+}
+
+/// `undo`, and then the elements the command had to create are removed again.
+fn undo_created(undo: Command, created: Vec<ElementId>) -> Command {
+    if created.is_empty() {
+        return undo;
+    }
+    let mut all = vec![undo];
+    all.extend(created.into_iter().map(Command::RemoveElement));
+    Command::Compound(all)
 }
 
 impl Command {
@@ -153,6 +222,7 @@ impl Command {
                 if !s.categories.contains_key(&e.category) {
                     return Err(CommandError::NoCategory);
                 }
+                s.check_header_name(&e)?;
                 let id = e.id;
                 s.elements.insert(id, e);
                 RemoveElement(id)
@@ -171,22 +241,44 @@ impl Command {
                     s.red_flags.remove(&flag.id);
                     undo.push(Board(BoardCommand::InsertRedFlag(flag)));
                 }
+                for board in &mut s.boards {
+                    for banner in board.banners.values_mut() {
+                        if banner.unit == Some(id) {
+                            undo.push(Board(BoardCommand::UpdateBanner {
+                                board: board.id,
+                                banner: banner.clone(),
+                            }));
+                            banner.unit = None;
+                        }
+                    }
+                }
                 for sheet in s.sheets.values_mut() {
-                    if let Some(index) = sheet.elements.iter().position(|e| *e == id) {
-                        sheet.elements.remove(index);
+                    if let Some(index) = sheet.elements.iter().position(|a| a.element == id) {
+                        let element = sheet.elements.remove(index);
                         undo.push(AttachElement {
                             sheet: sheet.id,
-                            element: id,
+                            element,
                             index,
                         });
+                    }
+                    let key = sheet
+                        .header
+                        .iter()
+                        .find(|(_, e)| **e == id)
+                        .map(|(k, _)| *k);
+                    if let Some(key) = key {
+                        undo.push(UpdateSheet(sheet.clone()));
+                        sheet.header.remove(&key);
+                        sheet.header_text_mut(key).clear();
                     }
                 }
                 Compound(undo)
             }
             RenameElement { id, name } => {
-                let e = s.elements.get_mut(&id).ok_or(CommandError::NoElement)?;
-                let old = std::mem::replace(&mut e.name, name);
-                RenameElement { id, name: old }
+                let mut e = s.elements.get(&id).ok_or(CommandError::NoElement)?.clone();
+                e.name = name;
+                let old = s.replace_element(e)?;
+                RenameElement { id, name: old.name }
             }
             UpdateCategory(new) => {
                 let old = s
@@ -205,33 +297,35 @@ impl Command {
                 if !s.categories.contains_key(&new.category) {
                     return Err(CommandError::NoCategory);
                 }
-                let old = s.elements.get_mut(&new.id).ok_or(CommandError::NoElement)?;
-                UpdateElement(std::mem::replace(old, new))
+                UpdateElement(s.replace_element(new)?)
             }
-            UpdateSheet(new) => {
-                if new.images.iter().any(|h| !s.images.contains_key(h)) {
-                    return Err(CommandError::NoItem);
+            UpdateSheet(mut new) => {
+                s.check_sheet(&new)?;
+                if !s.sheets.contains_key(&new.id) {
+                    return Err(CommandError::NoSheet);
                 }
-                if new.elements.iter().any(|e| !s.elements.contains_key(e)) {
-                    return Err(CommandError::NoElement);
+                let item = crate::board::Item::Strip(new.id);
+                if new.is_omitted()
+                    && s.boards
+                        .iter()
+                        .any(|b| b.boneyard().is_none_or(|y| !y.items.contains(&item)))
+                {
+                    return Err(CommandError::Omitted);
                 }
-                let old = s.sheets.get_mut(&new.id).ok_or(CommandError::NoSheet)?;
-                UpdateSheet(std::mem::replace(old, new))
+                let created = s.resolve_header(&mut new);
+                let old = s.sheets.insert(new.id, new).ok_or(CommandError::NoSheet)?;
+                undo_created(UpdateSheet(old), created)
             }
-            InsertSheet(sheet) => {
-                if sheet.images.iter().any(|h| !s.images.contains_key(h)) {
-                    return Err(CommandError::NoItem);
-                }
+            InsertSheet(mut sheet) => {
+                s.check_sheet(&sheet)?;
                 if s.sheets.contains_key(&sheet.id) {
                     return Err(CommandError::Duplicate);
-                }
-                if sheet.elements.iter().any(|e| !s.elements.contains_key(e)) {
-                    return Err(CommandError::NoElement);
                 }
                 if s.boards.iter().any(|b| b.boneyard().is_none()) {
                     return Err(CommandError::NoSubBoard);
                 }
                 let id = sheet.id;
+                let created = s.resolve_header(&mut sheet);
                 s.sheets.insert(id, sheet);
                 // A new strip goes to the end of the Boneyard of every Board.
                 for board in &mut s.boards {
@@ -239,7 +333,7 @@ impl Command {
                         yard.items.push(crate::board::Item::Strip(id));
                     }
                 }
-                RemoveSheet(id)
+                undo_created(RemoveSheet(id), created)
             }
             RemoveSheet(id) => {
                 let sheet = s.sheets.remove(&id).ok_or(CommandError::NoSheet)?;
@@ -270,13 +364,9 @@ impl Command {
                 }
             }
             SetSheetText { id, field, value } => {
-                let sheet = s.sheets.get_mut(&id).ok_or(CommandError::NoSheet)?;
-                let old = std::mem::replace(sheet.text_mut(field), value);
-                SetSheetText {
-                    id,
-                    field,
-                    value: old,
-                }
+                let mut sheet = s.sheets.get(&id).ok_or(CommandError::NoSheet)?.clone();
+                *sheet.text_mut(field) = value;
+                return UpdateSheet(sheet).apply(s);
             }
             SetSheetPages { id, pages } => {
                 let sheet = s.sheets.get_mut(&id).ok_or(CommandError::NoSheet)?;
@@ -288,24 +378,28 @@ impl Command {
                 element,
                 index,
             } => {
-                if !s.elements.contains_key(&element) {
+                let id = element.element;
+                if !s.elements.contains_key(&id) {
                     return Err(CommandError::NoElement);
                 }
+                if s.header_of(id).is_some() {
+                    return Err(CommandError::HeaderElement);
+                }
                 let sh = s.sheets.get_mut(&sheet).ok_or(CommandError::NoSheet)?;
-                if sh.elements.contains(&element) {
+                if sh.assignment(id).is_some() {
                     return Err(CommandError::Duplicate);
                 }
                 sh.elements.insert(index.min(sh.elements.len()), element);
-                DetachElement { sheet, element }
+                DetachElement { sheet, element: id }
             }
             DetachElement { sheet, element } => {
                 let sh = s.sheets.get_mut(&sheet).ok_or(CommandError::NoSheet)?;
                 let index = sh
                     .elements
                     .iter()
-                    .position(|e| *e == element)
+                    .position(|a| a.element == element)
                     .ok_or(CommandError::NoElement)?;
-                sh.elements.remove(index);
+                let element = sh.elements.remove(index);
                 AttachElement {
                     sheet,
                     element,
@@ -466,7 +560,7 @@ mod tests {
             scene_number: "1".into(),
             set: "KITCHEN".into(),
             pages: PageCount::new(1, 2),
-            elements: vec![el],
+            elements: vec![el.into()],
             ..Default::default()
         }))
         .unwrap();

@@ -382,7 +382,7 @@ fn layout_tab(state: &mut DesignerState, ui: &mut egui::Ui, s: &Schedule) {
                 if ksched_ui::widgets::icon_button_enabled(
                     ui,
                     c > 0,
-                    "◀",
+                    ksched_ui::Icon::Previous,
                     &t!("board_screen.move_left"),
                 )
                 .clicked()
@@ -392,14 +392,16 @@ fn layout_tab(state: &mut DesignerState, ui: &mut egui::Ui, s: &Schedule) {
                 if ksched_ui::widgets::icon_button_enabled(
                     ui,
                     c + 1 < count,
-                    "▶",
+                    ksched_ui::Icon::Next,
                     &t!("board_screen.move_right"),
                 )
                 .clicked()
                 {
                     right = Some(c);
                 }
-                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
+                if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
+                    .clicked()
+                {
                     remove = Some(c);
                 }
             });
@@ -445,22 +447,29 @@ fn colors_tab(state: &mut DesignerState, ui: &mut egui::Ui, tokens: &Tokens) {
             ui.label(t!("designer.rule_tod"));
             optional_text(ui, &mut rule.time_of_day);
             ui.color_edit_button_srgb(&mut rule.fill);
-            if ksched_ui::widgets::icon_button_enabled(ui, i > 0, "▲", &t!("common.move_up"))
-                .clicked()
+            if ksched_ui::widgets::icon_button_enabled(
+                ui,
+                i > 0,
+                ksched_ui::Icon::Up,
+                &t!("common.move_up"),
+            )
+            .clicked()
             {
                 up = Some(i);
             }
             if ksched_ui::widgets::icon_button_enabled(
                 ui,
                 i + 1 < count,
-                "▼",
+                ksched_ui::Icon::Down,
                 &t!("common.move_down"),
             )
             .clicked()
             {
                 down = Some(i);
             }
-            if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
+            if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
+                .clicked()
+            {
                 remove = Some(i);
             }
         });

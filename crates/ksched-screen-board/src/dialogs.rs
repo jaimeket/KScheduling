@@ -243,21 +243,6 @@ pub fn show(screen: &mut BoardScreen, ctx: &egui::Context, tokens: &Tokens, hist
     }
 }
 
-/// Apply / Cancel buttons: `Some(true)` apply, `Some(false)` cancel.
-fn buttons(ui: &mut egui::Ui, apply_label: &str) -> Option<bool> {
-    let mut result = None;
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if ui.button(apply_label).clicked() {
-            result = Some(true);
-        }
-        if ui.button(t!("common.cancel")).clicked() {
-            result = Some(false);
-        }
-    });
-    result
-}
-
 fn confirm(
     ctx: &egui::Context,
     title: &str,
@@ -268,7 +253,7 @@ fn confirm(
     let mut answer = None;
     window(title.to_string()).show(ctx, |ui| {
         ui.label(message);
-        answer = buttons(ui, action);
+        answer = ksched_ui::widgets::dialog_buttons(ui, true, action);
     });
     match answer {
         Some(true) => {
@@ -316,7 +301,7 @@ fn auto_days(
                 t!("board_screen.invalid_limit"),
             );
         }
-        answer = buttons(ui, &t!("board_screen.apply"));
+        answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
     });
     match answer {
         Some(true) => match limit_from(*kind, text.trim()) {
@@ -363,7 +348,7 @@ fn sort(
                     });
             });
         }
-        answer = buttons(ui, &t!("board_screen.apply"));
+        answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
     });
     match answer {
         Some(true) => {
@@ -424,19 +409,23 @@ fn banner(
                 t!("breakdown_nav.invalid_value"),
             );
         }
-        answer = buttons(ui, &t!("board_screen.apply"));
+        answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
     });
     match answer {
         Some(true) => match parse_duration(duration) {
             Some(minutes) => {
-                let banner = ksched_core::Banner {
-                    id,
-                    text: text.clone(),
-                    size: *size,
-                    duration_minutes: minutes,
-                };
-                let _ =
-                    history.execute(Command::Board(BoardCommand::UpdateBanner { board, banner }));
+                // The dialog edits these three; the unit and the look stay as they are.
+                let s = history.schedule();
+                if let Some(old) = s.board(board).and_then(|b| b.banner(id)) {
+                    let banner = ksched_core::Banner {
+                        text: text.clone(),
+                        size: *size,
+                        duration_minutes: minutes,
+                        ..old.clone()
+                    };
+                    let command = BoardCommand::UpdateBanner { board, banner };
+                    let _ = history.execute(Command::Board(command));
+                }
                 false
             }
             None => {
@@ -460,7 +449,7 @@ fn day_label(
     window(t!("board.day_break")).show(ctx, |ui| {
         ui.label(t!("board_screen.day_label"));
         ui.add(egui::TextEdit::singleline(text).desired_width(240.0));
-        answer = buttons(ui, &t!("board_screen.apply"));
+        answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
     });
     match answer {
         Some(true) => {
@@ -495,7 +484,7 @@ fn rename(
                 t!("breakdown_nav.invalid_value"),
             );
         }
-        answer = buttons(ui, &t!("board_screen.apply"));
+        answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
     });
     match answer {
         Some(true) => {
@@ -560,7 +549,9 @@ fn sub_settings(
         for (i, d) in off_days.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(d.to_string());
-                if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
+                if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
+                    .clicked()
+                {
                     remove = Some(i);
                 }
             });
@@ -594,7 +585,7 @@ fn sub_settings(
                 t!("breakdown_nav.invalid_value"),
             );
         }
-        answer = buttons(ui, &t!("board_screen.apply"));
+        answer = ksched_ui::widgets::dialog_buttons(ui, true, &t!("board_screen.apply"));
     });
     match answer {
         Some(true) => {

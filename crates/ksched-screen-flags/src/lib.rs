@@ -1,6 +1,10 @@
 //! Red flags in the UI: the type manager, the add-flag dialog, a per-element list, and the global
 //! "Conflicts & Red Flags" flyout.
 
+mod screen;
+
+pub use screen::RedFlagsScreen;
+
 use egui::{Align2, Color32, RichText, vec2};
 use jiff::civil::Date;
 use ksched_core::command::Command;
@@ -114,7 +118,7 @@ impl FlagsUi {
                                 .fill(rgb(swatch))
                                 .min_size(vec2(14.0, 14.0))
                                 .stroke(if selected {
-                                    egui::Stroke::new(2.0, Color32::WHITE)
+                                    egui::Stroke::new(2.0, ui.visuals().strong_text_color())
                                 } else {
                                     egui::Stroke::NONE
                                 });
@@ -128,7 +132,7 @@ impl FlagsUi {
                         if ksched_ui::widgets::icon_button_enabled(
                             ui,
                             i > 1,
-                            "▲",
+                            ksched_ui::Icon::Up,
                             &t!("common.move_up"),
                         )
                         .clicked()
@@ -141,7 +145,7 @@ impl FlagsUi {
                         if ksched_ui::widgets::icon_button_enabled(
                             ui,
                             i > 0 && i + 1 < types.len(),
-                            "▼",
+                            ksched_ui::Icon::Down,
                             &t!("common.move_down"),
                         )
                         .clicked()
@@ -151,9 +155,13 @@ impl FlagsUi {
                                 to: i + 1,
                             }));
                         }
-                        if ui
-                            .add_enabled(!kind.builtin, egui::Button::new("✕").small())
-                            .clicked()
+                        if ksched_ui::widgets::icon_button_enabled(
+                            ui,
+                            !kind.builtin,
+                            ksched_ui::Icon::Close,
+                            &t!("common.remove"),
+                        )
+                        .clicked()
                             && let Ok(cmd) = ops::remove_red_flag_type(history.schedule(), kind.id)
                         {
                             commands.push(cmd);
@@ -172,7 +180,7 @@ impl FlagsUi {
                             .fill(rgb(*swatch))
                             .min_size(vec2(14.0, 14.0))
                             .stroke(if self.new_color == i {
-                                egui::Stroke::new(2.0, Color32::WHITE)
+                                egui::Stroke::new(2.0, ui.visuals().strong_text_color())
                             } else {
                                 egui::Stroke::NONE
                             });
@@ -228,7 +236,11 @@ impl FlagsUi {
                 ui.label(t!("flags_ui.flag_element"));
                 match dialog.element.and_then(|e| s.element(e)) {
                     Some(e) => {
-                        if ui.button(format!("{} ✕", e.name)).clicked() {
+                        if ui
+                            .button(&e.name)
+                            .on_hover_text(t!("common.remove"))
+                            .clicked()
+                        {
                             dialog.element = None;
                         }
                     }
@@ -240,7 +252,7 @@ impl FlagsUi {
                         );
                         let needle = dialog.search.trim().to_lowercase();
                         for e in s
-                            .elements()
+                            .bookable_elements()
                             .filter(|e| {
                                 needle.is_empty() || e.name.to_lowercase().contains(&needle)
                             })
@@ -275,22 +287,11 @@ impl FlagsUi {
                 if dialog.error {
                     ui.colored_label(ui.visuals().error_fg_color, t!("flags_ui.flag_dates"));
                 }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            dialog.element.is_some() && dialog.kind.is_some(),
-                            egui::Button::new(t!("flags_ui.add_flag")),
-                        )
-                        .on_disabled_hover_text(t!("flags_ui.flag_pick"))
-                        .clicked()
-                    {
-                        answer = Some(true);
-                    }
-                    if ui.button(t!("common.cancel")).clicked() {
-                        answer = Some(false);
-                    }
-                });
+                answer = ksched_ui::widgets::dialog_buttons(
+                    ui,
+                    dialog.element.is_some() && dialog.kind.is_some(),
+                    &t!("flags_ui.add_flag"),
+                );
             });
         match answer {
             Some(true) => {
@@ -350,7 +351,7 @@ pub fn element_flags(
     ui.label(
         RichText::new(t!("flags_ui.element_flags"))
             .family(fonts::semibold())
-            .color(tokens.accent),
+            .color(tokens.accent_ink),
     );
     if flags.is_empty() {
         ui.label(RichText::new(t!("flags_ui.no_flags_for_element")).color(tokens.text_faint));
@@ -363,7 +364,9 @@ pub fn element_flags(
             ui.label(f.date.to_string());
             ui.label(kind.map(|k| k.name.clone()).unwrap_or_default());
             ui.label(RichText::new(&f.note).color(tokens.text_dim));
-            if ksched_ui::widgets::icon_button(ui, "✕", &t!("common.remove")).clicked() {
+            if ksched_ui::widgets::icon_button(ui, ksched_ui::Icon::Close, &t!("common.remove"))
+                .clicked()
+            {
                 remove = Some(f.id);
             }
         });

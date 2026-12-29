@@ -29,9 +29,8 @@ pub fn field_text(
 ) -> String {
     let in_category = |category: CategoryId| {
         sheet
-            .elements
-            .iter()
-            .filter_map(|e| schedule.element(*e))
+            .element_ids()
+            .filter_map(|e| schedule.element(e))
             .filter(move |e| e.category == category)
     };
     let time = |t: Option<ksched_core::ClockTime>| t.map(|t| t.to_string()).unwrap_or_default();
@@ -71,7 +70,9 @@ pub fn field_text(
             .unwrap_or_default(),
         FieldKind::ShootingDay => day.map(|d| d.number.to_string()).unwrap_or_default(),
         FieldKind::DayNight => sheet.time_of_day.clone(),
-        FieldKind::ElementQuantity(c) => in_category(*c).count().to_string(),
+        FieldKind::ElementQuantity(c) => {
+            ksched_engine::quantity::daily(schedule, *c, [sheet]).text()
+        }
         FieldKind::Sunrise => time(sheet.sunrise),
         FieldKind::Sunset => time(sheet.sunset),
         FieldKind::Synopsis => sheet.description.clone(),
@@ -242,7 +243,7 @@ mod tests {
             time_of_day: "NIGHT".into(),
             set: "ROOF".into(),
             pages: "1 3/8".parse().unwrap(),
-            elements,
+            elements: elements.into_iter().map(Into::into).collect(),
             ..Default::default()
         };
         (h, sheet)
@@ -272,6 +273,10 @@ mod tests {
             field_text(&FieldKind::ElementQuantity(cast), &sheet, s, None),
             "2"
         );
+        let mut passengers = sheet.clone();
+        passengers.elements[0].quantity = Some(35);
+        let extras = FieldKind::ElementQuantity(cast);
+        assert_eq!(field_text(&extras, &passengers, s, None), "36");
         assert_eq!(field_text(&FieldKind::Page8th, &sheet, s, None), "11");
         assert_eq!(field_text(&FieldKind::ShootingDay, &sheet, s, None), "");
         let day = DayInfo {

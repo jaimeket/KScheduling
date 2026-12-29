@@ -474,8 +474,8 @@ mod tests {
         assert_eq!(&cells[1 + 5], &"SW");
         assert_eq!(&cells[1 + 8], &"W");
         assert_eq!(&cells[1 + 9], &"WF");
-        let totals: Vec<&str> = cells.iter().rev().take(4).rev().copied().collect();
-        assert_eq!(totals, ["3", "0", "0", "0"]);
+        let totals: Vec<&str> = cells.iter().rev().take(5).rev().copied().collect();
+        assert_eq!(totals, ["3", "0", "0", "0", "3"], "and worked + held");
         let carla = rows.iter().find(|r| r.text().contains("CARLA")).unwrap();
         assert!(
             carla.lines[0].iter().any(|c| c.text == "FT"),
@@ -548,6 +548,34 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err, ReportError::NeedsDayBreaks);
+    }
+
+    #[test]
+    fn daily_totals_add_quantities_and_mark_what_is_left_out() {
+        let mut f = production();
+        let s = f.history.schedule();
+        let sheet = |n: &str| s.sheets().find(|x| x.scene_number == n).unwrap().clone();
+        // BEN is in scenes 1 and 2, both on day 1. Cast Members must count for the boxes to matter.
+        let (mut one, mut two) = (sheet("1"), sheet("2"));
+        one.elements[1].quantity = Some(30);
+        two.elements[0].quantity = Some(30);
+        two.elements[0].in_daily_qty = false;
+        let mut cast = s.categories().next().unwrap().clone();
+        cast.use_in_daily_quantity = true;
+        for command in [
+            ksched_core::Command::UpdateCategory(cast),
+            ksched_core::Command::UpdateSheet(one),
+            ksched_core::Command::UpdateSheet(two),
+        ] {
+            f.history.execute(command).unwrap();
+        }
+        let mut def = ReportDef::new(ReportKind::DailyCategoryTotal);
+        let l = lines(&doc(&f, &def));
+        assert!(l[1].starts_with("1\tFri Oct 16\t31*\t0\t31*"), "{}", l[1]);
+        assert!(l[4].contains("Total\t34*\t1\t35*"), "{}", l[4]);
+        def.quantity = QuantityMode::Full;
+        let l = lines(&doc(&f, &def));
+        assert!(l[1].starts_with("1\tFri Oct 16\t61\t0\t61"), "{}", l[1]);
     }
 
     #[test]
@@ -759,7 +787,7 @@ mod tests {
             scene_number: "9".into(),
             set: "BRIDGE".into(),
             int_ext: "EXT".into(),
-            elements: vec![f.ana],
+            elements: vec![f.ana.into()],
             ..Default::default()
         };
         let cmd =

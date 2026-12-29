@@ -4,8 +4,8 @@
 use jiff::civil::{Date, date};
 use ksched_core::command::Command;
 use ksched_core::{
-    BannerSize, BoardCommand, BoardId, DayBreak, Element, ElementId, Event, EventKind, History,
-    Schedule, Sheet, SubBoardId, SubBoardSettings, ops,
+    BoardCommand, BoardId, DayBreak, Element, ElementId, Event, EventKind, History, Schedule,
+    Sheet, SubBoardId, SubBoardSettings, ops,
 };
 
 pub struct Fixture {
@@ -108,8 +108,8 @@ pub fn production() -> Fixture {
                 banner: ksched_core::Banner {
                     id: b,
                     text: "STATION UNIT".into(),
-                    size: BannerSize::Standard,
                     duration_minutes: 30,
+                    ..Default::default()
                 },
             }))
             .unwrap();
@@ -122,7 +122,7 @@ pub fn production() -> Fixture {
             set: set.into(),
             time_of_day: tod.into(),
             pages: ksched_core::PageCount::from_eighths(eighths),
-            elements: els.to_vec(),
+            elements: els.iter().map(|e| (*e).into()).collect(),
             description: format!("Synopsis of scene {num}."),
             shoot_time: "02:00".parse().ok(),
             ..Default::default()

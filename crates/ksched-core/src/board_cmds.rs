@@ -12,7 +12,9 @@ use crate::ids::{
     BannerId, BoardId, DayBreakId, ElementId, EventId, LayoutId, RedFlagId, RedFlagTypeId,
     SubBoardId,
 };
-use crate::model::{Image, RedFlag, RedFlagType, Schedule};
+use crate::model::{
+    HeaderLayout, Image, Labels, RedFlag, RedFlagType, SavedReport, Schedule, ScriptRevision,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BoardCommand {
@@ -153,6 +155,10 @@ pub enum BoardCommand {
     RemoveLayout(LayoutId),
     UpdateLayout(StripLayout),
     SetColorRules(Vec<ColorRule>),
+    SetRevisions(Vec<ScriptRevision>),
+    SetSavedReports(Vec<SavedReport>),
+    SetHeaderLayouts(Vec<HeaderLayout>),
+    SetLabels(Labels),
 }
 
 fn board_mut(s: &mut Schedule, id: BoardId) -> Result<&mut Board, CommandError> {
@@ -179,6 +185,16 @@ fn check_layout(l: &StripLayout) -> Result<(), CommandError> {
         return Err(CommandError::InvalidBoard);
     }
     Ok(())
+}
+
+/// A Unit Banner names an element of the Unit category.
+fn check_unit(s: &Schedule, banner: &Banner) -> Result<(), CommandError> {
+    match banner.unit {
+        Some(id) if s.header_of(id) != Some(crate::header::HeaderKey::Unit) => {
+            Err(CommandError::NoElement)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Takes `item` out of wherever it is in `board`: `(sub, index)`.
@@ -352,9 +368,12 @@ impl BoardCommand {
                 sub,
                 index,
             } => {
+                let omitted = matches!(item, Item::Strip(id)
+                    if s.sheet(id).is_some_and(crate::model::Sheet::is_omitted));
                 let b = board_mut(s, board)?;
-                if b.sub_board(sub).is_none() {
-                    return Err(CommandError::NoSubBoard);
+                let target = b.sub_board(sub).ok_or(CommandError::NoSubBoard)?;
+                if omitted && !target.boneyard {
+                    return Err(CommandError::Omitted);
                 }
                 let from = take(b, item)?;
                 let target = sub_mut(b, sub)?;
@@ -382,6 +401,7 @@ impl BoardCommand {
                 index,
                 banner,
             } => {
+                check_unit(s, &banner)?;
                 let b = board_mut(s, board)?;
                 if b.banners.contains_key(&banner.id) {
                     return Err(CommandError::Duplicate);
@@ -404,6 +424,7 @@ impl BoardCommand {
                 })
             }
             UpdateBanner { board, banner } => {
+                check_unit(s, &banner)?;
                 let slot = board_mut(s, board)?
                     .banners
                     .get_mut(&banner.id)
@@ -636,6 +657,15 @@ impl BoardCommand {
             SetColorRules(rules) => {
                 inverse(SetColorRules(std::mem::replace(&mut s.color_rules, rules)))
             }
+            SetRevisions(v) => inverse(SetRevisions(std::mem::replace(&mut s.revisions, v))),
+            SetSavedReports(v) => {
+                inverse(SetSavedReports(std::mem::replace(&mut s.saved_reports, v)))
+            }
+            SetHeaderLayouts(v) => inverse(SetHeaderLayouts(std::mem::replace(
+                &mut s.header_layouts,
+                v,
+            ))),
+            SetLabels(v) => inverse(SetLabels(std::mem::replace(&mut s.labels, v))),
         })
     }
 }

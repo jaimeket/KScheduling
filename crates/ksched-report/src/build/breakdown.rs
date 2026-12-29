@@ -144,9 +144,8 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                     rows.extend(text_rows(ctx, sheet));
                     for cat in &cats {
                         let names: Vec<String> = sheet
-                            .elements
-                            .iter()
-                            .filter_map(|e| ctx.s.element(*e))
+                            .all_element_ids()
+                            .filter_map(|e| ctx.s.element(e))
                             .filter(|e| e.category == *cat)
                             .map(|e| e.name.clone())
                             .collect();
@@ -198,9 +197,8 @@ pub(super) fn build(ctx: &Ctx) -> Result<Vec<Section>, ReportError> {
                     let mut by_element: BTreeMap<String, Vec<String>> = BTreeMap::new();
                     for sheet in &strips {
                         for e in sheet
-                            .elements
-                            .iter()
-                            .filter_map(|e| ctx.s.element(*e))
+                            .all_element_ids()
+                            .filter_map(|e| ctx.s.element(e))
                             .filter(|e| e.category == *cat)
                         {
                             by_element

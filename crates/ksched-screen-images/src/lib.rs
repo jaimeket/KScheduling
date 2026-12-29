@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use egui::{Color32, Frame, RichText, Sense, Stroke, vec2};
+use egui::{Frame, RichText, Sense, Stroke, vec2};
 use ksched_core::command::Command;
 use ksched_core::ops::{self, ImageOwner};
 use ksched_core::{History, SheetId};
@@ -96,7 +96,12 @@ impl ImagesUi {
                             resp.on_hover_text(t!("images_ui.missing"));
                         }
                     }
-                    if ksched_ui::widgets::icon_button(ui, "✕", &t!("images_ui.remove")).clicked()
+                    if ksched_ui::widgets::icon_button(
+                        ui,
+                        ksched_ui::Icon::Close,
+                        &t!("images_ui.remove"),
+                    )
+                    .clicked()
                     {
                         remove = Some(hash.clone());
                     }
@@ -148,9 +153,8 @@ impl ImagesUi {
                         let s = history.schedule();
                         let sh = s.sheet(sheet_id).expect("checked above");
                         let els: Vec<(ksched_core::ElementId, String)> = sh
-                            .elements
-                            .iter()
-                            .filter_map(|e| s.element(*e))
+                            .all_element_ids()
+                            .filter_map(|e| s.element(e))
                             .map(|e| (e.id, e.name.clone()))
                             .collect();
                         (sh.scene_number.clone(), els)
@@ -158,13 +162,13 @@ impl ImagesUi {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(t!("images_ui.scene_images", number = number))
-                            .color(tokens.accent),
+                            .color(tokens.accent_ink),
                     );
                     self.gallery(ui, tokens, history, ImageOwner::Sheet(sheet_id), 140.0);
                     for (id, name) in elements {
                         ui.add_space(10.0);
                         ui.separator();
-                        ui.label(RichText::new(name).color(Color32::WHITE));
+                        ui.label(RichText::new(name).color(tokens.text_strong));
                         self.gallery(ui, tokens, history, ImageOwner::Element(id), 100.0);
                     }
                 });
@@ -210,7 +214,7 @@ mod tests {
         h.execute(Command::InsertSheet(Sheet {
             id: sheet,
             scene_number: "12".into(),
-            elements: vec![ana],
+            elements: vec![ana.into()],
             ..Default::default()
         }))
         .unwrap();

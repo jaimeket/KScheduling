@@ -58,17 +58,7 @@ pub fn midnight_express() -> (History, BoardId, SubBoardId) {
     let mut h = History::new(Schedule::with_builtin_categories("Midnight Express"));
     let board = h.schedule().boards()[0].id;
     let sub = h.schedule().boards()[0].sub_boards[0].id;
-    // Our default lets any gap become a drop; a one-day gap in this schedule is a hold.
-    let mut cast_members = h
-        .schedule()
-        .categories()
-        .next()
-        .expect("Cast Members")
-        .clone();
-    cast_members.min_days_drop_pickup = 10;
-    let category = cast_members.id;
-    h.execute(Command::UpdateCategory(cast_members))
-        .expect("drop rule");
+    let category = h.schedule().categories().next().expect("Cast Members").id;
     let cast = CAST.map(|name| {
         let mut e = ops::new_element(h.schedule_mut_for_ids(), category, name, None).expect("cast");
         e.allow_hold_days = true;
@@ -91,7 +81,7 @@ pub fn midnight_express() -> (History, BoardId, SubBoardId) {
                 time_of_day: time_of_day.into(),
                 pages: PageCount::from_eighths(eighths),
                 shoot_time: Some(ClockTime::new(minutes / 60, minutes % 60).expect("a duration")),
-                elements: who.iter().map(|c| cast[c - 1]).collect(),
+                elements: who.iter().map(|c| cast[c - 1].into()).collect(),
                 ..Default::default()
             };
             let after = last_item(&h);
@@ -172,16 +162,13 @@ mod tests {
         assert_eq!(PageCount::from_eighths(total).to_string(), "12 2/8");
     }
 
-    /// Records today's default, which is up for review in M11 (plan §3.2).
+    /// The one-day gap is a hold with the default minimum, and would be a drop with none.
     #[test]
-    fn with_no_minimum_a_one_day_gap_is_a_drop() {
+    fn the_minimum_decides_between_a_hold_and_a_drop() {
         let (mut h, board, sub) = midnight_express();
         let mut cast = h.schedule().categories().next().unwrap().clone();
-        cast.min_days_drop_pickup = Schedule::with_builtin_categories("T")
-            .categories()
-            .next()
-            .unwrap()
-            .min_days_drop_pickup;
+        assert_eq!(cast.min_days_drop_pickup, 10);
+        cast.min_days_drop_pickup = 0;
         let id = cast.id;
         h.execute(Command::UpdateCategory(cast)).unwrap();
         let grid =

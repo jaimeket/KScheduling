@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use egui::{RichText, vec2};
 use jiff::Timestamp;
 use ksched_core::{History, Schedule};
+use ksched_engine::dood;
 use ksched_i18n::t;
 use ksched_io::prefs::{RecentFiles, recent_path};
 use ksched_io::safety::{self, AutoSaver, Backup, Orphan, Timing};
@@ -224,7 +225,9 @@ impl Shell {
         self.selection = None;
         self.flag_counts = None;
         self.breakdown = Default::default();
-        self.board = Default::default();
+        self.board = super::main_board();
+        self.red_flags = Default::default();
+        self.home = false;
         self.calendar = Default::default();
         self.dood = Default::default();
         self.reports = Default::default();
@@ -242,8 +245,14 @@ impl Shell {
         if has_extension(path, TEMPLATE_EXT) {
             self.new_from_template(path);
         } else if let Some(schedule) = self.report(ksched_io::load(path)) {
+            // An actor could be dropped several times before; now it is once.
+            let changed = ksched_io::is_older(path) && dood::had_more_drops(&schedule);
             self.replace_document(schedule, Some(path.to_path_buf()));
-            self.status = t!("file_actions.opened", name = file_name(path));
+            self.status = if changed {
+                t!("recovery.drop_rule_changed", name = file_name(path))
+            } else {
+                t!("file_actions.opened", name = file_name(path))
+            };
             self.remember(path);
         }
     }

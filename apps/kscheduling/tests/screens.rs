@@ -1,0 +1,118 @@
+//! Every screen in every theme, both densities. The pictures need a graphics device, so they are
+//! only drawn when `KSCHED_SHOTS=<folder>` says where to keep them; the layout always runs.
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ksched_core::{Assignment, Command, History, ops};
+use ksched_io::prefs::{Preferences, ThemeChoice};
+use kscheduling::shell::Shell;
+
+/// Extras with quantities on the first scene, so that the Breakdown shows its boxes.
+fn add_extras(h: &mut History) {
+    let extras = h.schedule().categories().nth(1).unwrap().id;
+    let mut sheet = h.schedule().sheets().next().unwrap().clone();
+    sheet.location = "Stage 1".into();
+    for (name, quantity, in_daily_qty) in [
+        ("PASSENGERS", Some(35), true),
+        ("SOLDIERS ON LEAVE WITH KITBAGS", Some(12), false),
+        ("PORTER", None, true),
+    ] {
+        let e = ops::new_element(h.schedule_mut_for_ids(), extras, name, None).unwrap();
+        sheet.elements.push(Assignment {
+            element: e.id,
+            quantity,
+            in_daily_qty,
+        });
+        h.execute(Command::InsertElement(e)).unwrap();
+    }
+    h.execute(Command::UpdateSheet(sheet)).unwrap();
+}
+
+const TABS: [&str; 7] = [
+    "Breakdown",
+    "Board",
+    "Calendar",
+    "Day-Out-of-Days",
+    "Elements",
+    "Red Flags",
+    "Reports",
+];
+
+fn every_screen(theme: ThemeChoice, scale: u16, compact: bool, prefix: &str) {
+    let dir = std::env::var_os("KSCHED_SHOTS").map(std::path::PathBuf::from);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+    h.run();
+    let mut sample = ksched_testkit::sample::sample_production();
+    add_extras(&mut sample);
+    h.state_mut()
+        .load_schedule_for_test(sample.schedule().clone());
+    h.state_mut().set_preferences(Preferences {
+        theme,
+        scale,
+        compact,
+        ..Default::default()
+    });
+    let mut last = None;
+    for name in TABS {
+        h.get_all_by_label(name).next().expect("a tab").click();
+        h.run_steps(4);
+        let tab = h.state().active_tab();
+        assert_ne!(last, Some(tab), "{name} did not open");
+        last = Some(tab);
+        if let Some(dir) = &dir {
+            let image = h.render().expect("drawn");
+            image
+                .save(dir.join(format!("{prefix}-{name}.png")))
+                .expect("saved");
+        }
+    }
+}
+
+#[test]
+fn every_screen_draws_in_dark() {
+    every_screen(ThemeChoice::Dark, 100, false, "dark");
+}
+
+#[test]
+fn every_screen_draws_in_light_grey() {
+    every_screen(ThemeChoice::LightGrey, 100, false, "grey");
+}
+
+#[test]
+fn every_screen_draws_in_compact() {
+    every_screen(ThemeChoice::Dark, 100, true, "dark-compact");
+    every_screen(ThemeChoice::LightGrey, 100, true, "grey-compact");
+}
+
+#[test]
+fn every_screen_draws_at_150_percent() {
+    every_screen(ThemeChoice::Dark, 150, false, "dark-150");
+    every_screen(ThemeChoice::LightGrey, 150, false, "grey-150");
+}
+
+#[test]
+fn the_title_bar_fits_in_the_window() {
+    for width in [1024.0, 1440.0] {
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(width, 768.0))
+            .build_eframe(|cc| Shell::new(&cc.egui_ctx));
+        h.run();
+        for name in [
+            "File",
+            "Help",
+            "Undo",
+            "Redo",
+            "Preferences",
+            "Conflicts: 0",
+            "Red flags: 0",
+        ] {
+            let rect = h.get_by_label(name).rect();
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= width,
+                "{name} is at {rect:?} in a window {width} wide"
+            );
+        }
+    }
+}

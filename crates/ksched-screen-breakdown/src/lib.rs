@@ -8,20 +8,34 @@ mod fields;
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Frame, Id, RichText, TextEdit, vec2};
+use egui::{Align2, Frame, Id, Rect, RichText, Stroke, TextEdit, vec2};
 use ksched_core::command::Command;
 use ksched_core::{
-    BoardId, Category, CategoryId, ElementId, History, Item, Sheet, SheetId, SubBoardId, ops,
+    Assignment, BoardId, Category, CategoryId, ElementId, History, Item, Sheet, SheetId,
+    SubBoardId, ops,
 };
 use ksched_i18n::{t, tr};
 use ksched_screen_images::ImagesUi;
-use ksched_ui::{Tokens, fonts};
+use ksched_ui::{Icon, Tokens, fonts, widgets};
 
 pub use fields::{HeaderField, move_item};
 
 /// Drag payloads, distinct so a header field cannot be dropped on a category panel.
 struct HeaderDrag(usize);
 struct PanelDrag(usize);
+
+/// What the Breakdown asks the app to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BreakdownEvent {
+    /// Show this sheet's strip on the Board.
+    Reveal(SheetId),
+}
+
+/// A panel: its place in the user's order, its category and the elements on the sheet.
+type PanelRow = (usize, Category, Vec<(Assignment, String)>);
+
+/// The narrowest a category panel may be.
+const PANEL_W: f32 = 215.0;
 
 /// UI state of the screen. The document lives in the [`History`].
 pub struct Breakdown {
@@ -33,6 +47,11 @@ pub struct Breakdown {
     invalid: HashSet<&'static str>,
     quick_add: String,
     quick_add_category: Option<CategoryId>,
+    focus_quick_add: bool,
+    /// The scene list at the left.
+    show_list: bool,
+    /// What is typed in each category panel.
+    panel_text: HashMap<CategoryId, String>,
     new_category: String,
     hide_empty: bool,
     header_order: Vec<HeaderField>,
@@ -49,9 +68,12 @@ impl Default for Breakdown {
             invalid: HashSet::new(),
             quick_add: String::new(),
             quick_add_category: None,
+            focus_quick_add: false,
+            show_list: false,
+            panel_text: HashMap::new(),
             new_category: String::new(),
             hide_empty: false,
-            header_order: HeaderField::ALL.to_vec(),
+            header_order: HeaderField::DEFAULT_ORDER.to_vec(),
             panel_order: Vec::new(),
             images: ImagesUi::default(),
         }
@@ -75,6 +97,11 @@ impl Breakdown {
         self.selected = id;
     }
 
+    /// Puts the cursor in the Quick Add box.
+    pub fn focus_quick_add(&mut self) {
+        self.focus_quick_add = true;
+    }
+
     pub fn header_order(&self) -> &[HeaderField] {
         &self.header_order
     }
@@ -86,7 +113,7 @@ impl Breakdown {
         tokens: &Tokens,
         history: &mut History,
         placement: Option<(BoardId, SubBoardId)>,
-    ) {
+    ) -> Option<BreakdownEvent> {
         // Keep the selection valid after undo, delete or open.
         if self
             .selected
@@ -98,23 +125,52 @@ impl Breakdown {
             self.selected = history.schedule().sheets().next().map(|s| s.id);
         }
         self.sync_panels(history);
-        egui::Panel::left(ui.id().with("breakdown-scenes"))
-            .default_size(280.0)
-            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(8.0))
-            .show(ui, |ui| self.scene_list(ui, tokens, history, placement));
+        let mut commands = Vec::new();
+        egui::Panel::top(ui.id().with("breakdown-bar"))
+            .frame(
+                Frame::NONE
+                    .fill(tokens.panel_bg)
+                    .inner_margin(egui::Margin::symmetric(10, 4)),
+            )
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                self.toolbar(ui, tokens, history, placement, &mut commands)
+            });
+        if self.show_list {
+            egui::Panel::left(ui.id().with("breakdown-scenes"))
+                .default_size(250.0)
+                .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(6.0))
+                .show(ui, |ui| self.scene_list(ui, tokens, history));
+        }
+        let mut event = None;
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(16.0))
+            .frame(Frame::NONE.fill(tokens.panel_bg))
             .show(ui, |ui| match self.selected {
                 Some(id) => {
-                    egui::ScrollArea::vertical()
-                        .show(ui, |ui| self.sheet(ui, tokens, history, id, placement));
+                    event = self.sheet(ui, tokens, history, id, placement, &mut commands);
                 }
                 None => {
-                    ui.label(
-                        RichText::new(t!("breakdown_screen.no_selection")).color(tokens.text_dim),
-                    );
+                    ui.add_space(24.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(24.0);
+                        ui.label(
+                            RichText::new(t!("breakdown_screen.no_selection"))
+                                .color(tokens.text_dim),
+                        );
+                    });
                 }
             });
+        // One command is one undo step; several from the same frame group together.
+        match commands.len() {
+            0 => {}
+            1 => {
+                let _ = history.execute(commands.remove(0));
+            }
+            _ => {
+                let _ = history.execute(Command::Compound(commands));
+            }
+        }
+        event
     }
 
     /// Keeps `panel_order` equal to the schedule's categories: new ones go last.
@@ -128,22 +184,7 @@ impl Breakdown {
         }
     }
 
-    fn scene_list(
-        &mut self,
-        ui: &mut egui::Ui,
-        tokens: &Tokens,
-        history: &mut History,
-        placement: Option<(BoardId, SubBoardId)>,
-    ) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t!("breakdown_screen.scene_list")).family(fonts::semibold()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(t!("breakdown.new_sheet")).clicked() {
-                    self.new_sheet(history, placement);
-                }
-            });
-        });
-        ui.separator();
+    fn scene_list(&mut self, ui: &mut egui::Ui, tokens: &Tokens, history: &History) {
         let rows: Vec<(SheetId, String)> = history
             .schedule()
             .sheets()
@@ -153,14 +194,10 @@ impl Breakdown {
             ui.label(RichText::new(t!("breakdown_screen.no_scenes")).color(tokens.text_dim));
             return;
         }
-        egui::ScrollArea::vertical().show_rows(ui, 24.0, rows.len(), |ui, range| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().show_rows(ui, tokens.row_h, rows.len(), |ui, range| {
             for (id, label) in &rows[range] {
-                let selected = self.selected == Some(*id);
-                let resp = ui.add_sized(
-                    vec2(ui.available_width(), 22.0),
-                    egui::Button::selectable(selected, label),
-                );
-                if resp.clicked() {
+                if widgets::list_row(ui, tokens, self.selected == Some(*id), label).clicked() {
                     self.selected = Some(*id);
                 }
             }
@@ -211,160 +248,220 @@ impl Breakdown {
         history: &mut History,
         id: SheetId,
         placement: Option<(BoardId, SubBoardId)>,
-    ) {
-        let Some(sheet) = history.schedule().sheet(id).cloned() else {
-            return;
-        };
+        commands: &mut Vec<Command>,
+    ) -> Option<BreakdownEvent> {
+        let sheet = history.schedule().sheet(id).cloned()?;
         if self.shown != Some(id) {
             self.shown = Some(id);
             self.invalid.clear();
         }
-        let mut commands = Vec::new();
-
-        self.toolbar(ui, history, id, &sheet, placement, &mut commands);
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new(t!("breakdown.scene_header"))
-                .family(fonts::semibold())
-                .size(16.0),
-        );
-        ui.add_space(4.0);
-        self.header_fields(ui, tokens, &sheet, &mut commands);
-
-        ui.add_space(12.0);
-        self.quick_add_row(ui, tokens, history, id, &mut commands);
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.hide_empty, t!("breakdown.hide_empty"));
-            ui.add_space(16.0);
-            ui.add(
-                TextEdit::singleline(&mut self.new_category)
-                    .hint_text(t!("breakdown_nav.new_category_hint"))
-                    .desired_width(160.0),
-            );
-            if ui.button(t!("elements.add_category")).clicked()
-                && !self.new_category.trim().is_empty()
-            {
-                let cat = Category {
-                    id: history.schedule_mut_for_ids().new_category_id(),
-                    name: self.new_category.trim().to_string(),
-                    ..Default::default()
-                };
-                commands.push(Command::InsertCategory(cat));
-                self.new_category.clear();
-            }
-        });
-        ui.separator();
-        self.category_panels(ui, tokens, history, &sheet, &mut commands);
-
-        // One command is one undo step; several from the same frame group together.
-        match commands.len() {
-            0 => {}
-            1 => {
-                let _ = history.execute(commands.remove(0));
-            }
-            _ => {
-                let _ = history.execute(Command::Compound(commands));
-            }
-        }
-
-        // Pictures of the scene. They are added after the edits above, so a stale copy of the
-        // sheet can never overwrite them.
-        if history.schedule().sheet(id).is_some() {
-            ui.add_space(12.0);
-            ui.separator();
-            ui.label(
-                RichText::new(t!("images_ui.images"))
-                    .family(fonts::semibold())
-                    .color(tokens.accent),
-            );
-            self.images.gallery(
-                ui,
-                tokens,
-                history,
-                ksched_core::ops::ImageOwner::Sheet(id),
-                90.0,
-            );
-        }
+        let mut event = None;
+        egui::Panel::top(ui.id().with("breakdown-header"))
+            .frame(Frame::NONE.fill(tokens.band_bg))
+            .show(ui, |ui| {
+                let day = placement.and_then(|(board, sub)| {
+                    ksched_engine::shoot_calendar(history.schedule(), board, sub)?
+                        .days
+                        .into_iter()
+                        .find(|d| d.strips.contains(&id))
+                });
+                event = self.header_band(ui, tokens, history, &sheet, day.as_ref(), commands);
+            });
+        egui::Panel::top(ui.id().with("breakdown-quick-add"))
+            .frame(
+                Frame::NONE
+                    .fill(tokens.panel_bg)
+                    .inner_margin(egui::Margin::symmetric(10, 5)),
+            )
+            .show(ui, |ui| {
+                self.quick_add_row(ui, tokens, history, id, commands)
+            });
+        egui::CentralPanel::default()
+            .frame(Frame::NONE.fill(tokens.panel_bg).inner_margin(10.0))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.category_panels(ui, tokens, history, &sheet, commands);
+                        ui.add_space(12.0);
+                        ui.label(RichText::new(t!("images_ui.images")).family(fonts::semibold()));
+                        self.images.gallery(
+                            ui,
+                            tokens,
+                            history,
+                            ksched_core::ops::ImageOwner::Sheet(id),
+                            90.0,
+                        );
+                    });
+            });
+        event
     }
 
-    /// First/previous/next/last, merge, duplicate, delete.
+    /// Sheet arrows and a list to jump from at the left; merge, duplicate, delete, new at the right.
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
+        tokens: &Tokens,
         history: &mut History,
-        id: SheetId,
-        sheet: &Sheet,
         placement: Option<(BoardId, SubBoardId)>,
         commands: &mut Vec<Command>,
     ) {
         let ids: Vec<SheetId> = history.schedule().sheets().map(|s| s.id).collect();
-        let pos = ids.iter().position(|s| *s == id).unwrap_or(0);
+        let pos = self
+            .selected
+            .and_then(|id| ids.iter().position(|s| *s == id));
+        let at = pos.unwrap_or(0);
         let last = ids.len().saturating_sub(1);
         ui.horizontal(|ui| {
-            for (label, hint, target, enabled) in [
-                (
-                    t!("breakdown_nav.first"),
-                    t!("breakdown.first_sheet"),
-                    0,
-                    pos > 0,
-                ),
-                (
-                    t!("breakdown_nav.previous"),
-                    t!("breakdown.previous_sheet"),
-                    pos.saturating_sub(1),
-                    pos > 0,
-                ),
-                (
-                    t!("breakdown_nav.next"),
-                    t!("breakdown.next_sheet"),
-                    pos + 1,
-                    pos < last,
-                ),
-                (
-                    t!("breakdown_nav.last"),
-                    t!("breakdown.last_sheet"),
-                    last,
-                    pos < last,
-                ),
-            ] {
-                if ui
-                    .add_enabled(enabled, egui::Button::new(label))
-                    .on_hover_text(hint)
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if widgets::icon_button(ui, Icon::List, &t!("breakdown_screen.scene_list")).clicked() {
+                self.show_list = !self.show_list;
+            }
+            ui.separator();
+            let arrow = |ui: &mut egui::Ui, icon, name: String, enabled: bool| {
+                widgets::icon_button_enabled(ui, enabled, icon, &name).clicked()
+            };
+            if arrow(ui, Icon::First, t!("breakdown.first_sheet"), at > 0) {
+                self.selected = ids.first().copied();
+            }
+            if arrow(ui, Icon::Previous, t!("breakdown.previous_sheet"), at > 0) {
+                self.selected = ids.get(at.saturating_sub(1)).copied();
+            }
+            if arrow(ui, Icon::Next, t!("breakdown.next_sheet"), at < last) {
+                self.selected = ids.get(at + 1).copied();
+            }
+            if arrow(ui, Icon::Last, t!("breakdown.last_sheet"), at < last) {
+                self.selected = ids.last().copied();
+            }
+            let current = self
+                .selected
+                .and_then(|id| history.schedule().sheet(id))
+                .cloned();
+            if let Some(sheet) = &current {
+                let label = scene_label(sheet);
+                widgets::link_menu(ui, tokens, true, &label, |ui| {
+                    ui.set_min_width(300.0);
+                    ui.set_max_height(420.0);
+                    let before = self.selected;
+                    self.scene_list(ui, tokens, history);
+                    if self.selected != before {
+                        ui.close();
+                    }
+                });
+                ui.label(
+                    RichText::new(t!(
+                        "board_screen.find_count",
+                        index = at + 1,
+                        total = ids.len()
+                    ))
+                    .color(tokens.text_dim),
+                );
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::primary_button(ui, tokens, t!("breakdown_bar.new_sheet")).clicked() {
+                    self.new_sheet(history, placement);
+                }
+                let Some(sheet) = current else { return };
+                let id = sheet.id;
+                if widgets::icon_button(ui, Icon::Trash, &t!("breakdown_screen.delete_sheet"))
                     .clicked()
                 {
-                    self.selected = ids.get(target).copied();
+                    self.selected = ids
+                        .get(at + 1)
+                        .or(at.checked_sub(1).and_then(|p| ids.get(p)))
+                        .copied();
+                    commands.push(Command::RemoveSheet(id));
                 }
-            }
-            ui.add_space(16.0);
-            let next = ids.get(pos + 1).copied();
-            if ui
-                .add_enabled(next.is_some(), egui::Button::new(t!("common.merge")))
-                .on_hover_text(t!("breakdown_nav.merge_next"))
-                .clicked()
-                && let Some(next) = next
-                && let Ok(cmd) = ops::merge_sheets(history.schedule(), id, next)
-            {
-                commands.push(cmd);
-            }
-            if ui.button(t!("breakdown_screen.duplicate_sheet")).clicked() {
-                let mut copy = sheet.clone();
-                copy.id = history.schedule_mut_for_ids().new_sheet_id();
-                copy.scene_number = format!("{}A", sheet.scene_number);
-                self.selected = Some(copy.id);
-                commands.push(self.placed(history.schedule(), copy, placement, Some(id)));
-            }
-            if ui.button(t!("breakdown_screen.delete_sheet")).clicked() {
-                self.selected = ids
-                    .get(pos + 1)
-                    .or(pos.checked_sub(1).and_then(|p| ids.get(p)))
-                    .copied();
-                commands.push(Command::RemoveSheet(id));
-            }
+                if widgets::icon_button(ui, Icon::Copy, &t!("breakdown_screen.duplicate_sheet"))
+                    .clicked()
+                {
+                    let mut copy = sheet.clone();
+                    copy.id = history.schedule_mut_for_ids().new_sheet_id();
+                    copy.scene_number = format!("{}A", sheet.scene_number);
+                    self.selected = Some(copy.id);
+                    commands.push(self.placed(history.schedule(), copy, placement, Some(id)));
+                }
+                let next = ids.get(at + 1).copied();
+                if widgets::link_button(ui, tokens, next.is_some(), &t!("board_bar.merge"))
+                    .on_hover_text(t!("breakdown_nav.merge_next"))
+                    .clicked()
+                    && let Some(next) = next
+                    && let Ok(cmd) = ops::merge_sheets(history.schedule(), id, next)
+                {
+                    commands.push(cmd);
+                }
+            });
         });
     }
 
-    /// The header fields in the user's order; a handle on each row drags it.
+    /// The header fields, flowing in rows, and at the right a block in the strip's colour that
+    /// says when the scene is shot.
+    fn header_band(
+        &mut self,
+        ui: &mut egui::Ui,
+        tokens: &Tokens,
+        history: &History,
+        sheet: &Sheet,
+        day: Option<&ksched_engine::DayInfo>,
+        commands: &mut Vec<Command>,
+    ) -> Option<BreakdownEvent> {
+        const BLOCK_W: f32 = 132.0;
+        let full = ui.available_rect_before_wrap();
+        let width = (full.width() - BLOCK_W - 20.0).max(320.0);
+        let inner = ui
+            .allocate_ui_with_layout(
+                vec2(width + 20.0, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(10, 7))
+                        .show(ui, |ui| {
+                            ui.set_width(width);
+                            self.header_fields(ui, tokens, sheet, commands);
+                        });
+                },
+            )
+            .response
+            .rect;
+        let block = Rect::from_min_max(
+            egui::pos2(full.right() - BLOCK_W, inner.top()),
+            egui::pos2(full.right(), inner.bottom()),
+        );
+        let fill = ksched_core::design::strip_color(
+            history.schedule().color_rules(),
+            &sheet.int_ext,
+            &sheet.time_of_day,
+        );
+        let ink = ksched_layout::text_color_for(fill);
+        let rgb = |c: [u8; 3]| egui::Color32::from_rgb(c[0], c[1], c[2]);
+        ui.painter().rect_filled(block, 0.0, rgb(fill));
+        let lines = match day {
+            Some(d) => vec![
+                d.date.map(ksched_layout::format_date).unwrap_or_default(),
+                t!("board.shoot_day_label", number = d.number),
+            ],
+            None => vec![t!("breakdown_bar.not_scheduled")],
+        };
+        let mut y = block.center().y - 9.0 * (lines.len() as f32 - 1.0);
+        for line in lines {
+            ui.painter().text(
+                egui::pos2(block.center().x, y),
+                Align2::CENTER_CENTER,
+                line,
+                egui::FontId::new(13.0, fonts::semibold()),
+                rgb(ink),
+            );
+            y += 18.0;
+        }
+        let resp = ui
+            .interact(block, ui.id().with("strip-block"), egui::Sense::click())
+            .on_hover_text(t!("breakdown_bar.go_to_strip"));
+        resp.double_clicked()
+            .then_some(BreakdownEvent::Reveal(sheet.id))
+    }
+
+    /// The header fields in the user's order, as many to a row as fit. A field is dragged by its
+    /// label.
     fn header_fields(
         &mut self,
         ui: &mut egui::Ui,
@@ -372,23 +469,80 @@ impl Breakdown {
         sheet: &Sheet,
         commands: &mut Vec<Command>,
     ) {
+        const GAP: f32 = 12.0;
+        const LABEL_GAP: f32 = 5.0;
         let order = self.header_order.clone();
+        let room = ui.available_width();
+        let label_w = |ui: &egui::Ui, f: HeaderField| {
+            ui.painter()
+                .layout_no_wrap(f.label(), egui::FontId::proportional(12.0), tokens.text)
+                .size()
+                .x
+                .ceil()
+                + LABEL_GAP
+        };
+        // Fill rows with the narrowest sizes, then share out what is left of each.
+        let mut rows: Vec<Vec<(usize, HeaderField, f32)>> = vec![Vec::new()];
+        let mut used = 0.0;
+        for (i, f) in order.iter().copied().enumerate() {
+            let label = label_w(ui, f);
+            let need = label + f.width().0 + GAP;
+            if used + need > room + GAP && used > 0.0 {
+                rows.push(Vec::new());
+                used = 0.0;
+            }
+            used += need;
+            rows.last_mut().expect("a row").push((i, f, label));
+        }
         let mut moved = None;
         let mut updated = sheet.clone();
         let mut changed = false;
-        for (i, field) in order.iter().copied().enumerate() {
-            let (_, dropped) = ui.dnd_drop_zone::<HeaderDrag, _>(Frame::NONE, |ui| {
-                ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 5.0);
+        for row in rows {
+            let least: f32 = row
+                .iter()
+                .map(|(_, f, l)| l + f.width().0 + GAP)
+                .sum::<f32>()
+                - GAP;
+            let shares: f32 = row.iter().map(|(_, f, _)| f.width().1).sum();
+            let spare = (room - least).max(0.0);
+            ui.horizontal(|ui| {
+                for (i, field, label) in row {
+                    let (min, share) = field.width();
+                    let width = min
+                        + if shares > 0.0 {
+                            spare * share / shares
+                        } else {
+                            0.0
+                        };
+                    let start = ui.cursor().min;
                     ui.dnd_drag_source(
                         Id::new(("header-drag", field.key())),
                         HeaderDrag(i),
                         |ui| {
-                            ui.label(RichText::new("≡").color(tokens.text_faint))
-                                .on_hover_text(t!("breakdown_nav.drag_to_reorder"));
+                            ui.allocate_ui_with_layout(
+                                vec2(label, 20.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_width(label);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(field.label())
+                                                .size(12.0)
+                                                .color(tokens.text),
+                                        )
+                                        .selectable(false)
+                                        .extend(),
+                                    );
+                                },
+                            );
                         },
-                    );
-                    ui.add_sized(vec2(110.0, 20.0), egui::Label::new(field.label()));
-                    if let Some(text) = self.field_editor(ui, tokens, field, &field.get(sheet)) {
+                    )
+                    .response
+                    .on_hover_text(t!("breakdown_nav.drag_to_reorder"));
+                    if let Some(text) =
+                        self.field_editor(ui, tokens, field, &field.get(sheet), width)
+                    {
                         match field.set(&mut updated, &text) {
                             Ok(()) => {
                                 self.invalid.remove(field.key());
@@ -399,16 +553,13 @@ impl Breakdown {
                             }
                         }
                     }
-                    if self.invalid.contains(field.key()) {
-                        ui.label(
-                            RichText::new(t!("breakdown_nav.invalid_value")).color(tokens.danger),
-                        );
+                    let area = Rect::from_min_size(start, vec2(label + width, 22.0));
+                    if let Some(from) = dropped_on::<HeaderDrag>(ui, tokens, area) {
+                        moved = Some((from.0, i));
                     }
-                });
+                    ui.add_space(GAP);
+                }
             });
-            if let Some(from) = dropped {
-                moved = Some((from.0, i));
-            }
         }
         if let Some((from, to)) = moved {
             move_item(&mut self.header_order, from, to);
@@ -425,6 +576,7 @@ impl Breakdown {
         tokens: &Tokens,
         field: HeaderField,
         current: &str,
+        width: f32,
     ) -> Option<String> {
         let key = field.key();
         let id = ui.make_persistent_id(("header-field", key));
@@ -435,91 +587,294 @@ impl Breakdown {
             *buf = current.to_string();
         }
         let color = if rejected { tokens.danger } else { tokens.text };
-        let edit = if field.multiline() {
-            TextEdit::multiline(buf)
-                .desired_rows(2)
-                .desired_width(360.0)
+        let resp = ui.add(
+            TextEdit::singleline(buf)
+                .id(id)
+                .text_color(color)
+                .margin(egui::Margin::symmetric(4, 2))
+                .desired_width(width - 10.0),
+        );
+        if rejected {
+            ui.painter().rect_stroke(
+                resp.rect,
+                2.0,
+                Stroke::new(1.5, tokens.danger),
+                egui::StrokeKind::Outside,
+            );
+        }
+        let resp = if rejected {
+            resp.on_hover_text(t!("breakdown_nav.invalid_value"))
+        } else if buf.chars().count() as f32 * 6.5 > width {
+            // Long text does not fit in the box.
+            resp.on_hover_text(buf.as_str())
         } else {
-            TextEdit::singleline(buf).desired_width(220.0)
+            resp
         };
-        let resp = ui.add(edit.id(id).text_color(color));
         (resp.lost_focus() && buf.trim() != current).then(|| buf.clone())
     }
 
+    /// One panel per category, in columns that fill from top to bottom.
     fn category_panels(
         &mut self,
         ui: &mut egui::Ui,
         tokens: &Tokens,
-        history: &History,
+        history: &mut History,
         sheet: &Sheet,
         commands: &mut Vec<Command>,
     ) {
-        let order = self.panel_order.clone();
+        const GAP: f32 = 12.0;
+        let color_of: HashMap<CategoryId, usize> = history
+            .schedule()
+            .categories()
+            .enumerate()
+            .map(|(i, c)| (c.id, i))
+            .collect();
+        let panels: Vec<PanelRow> = self
+            .panel_order
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| {
+                let category = history.schedule().category(*id)?.clone();
+                let members: Vec<(Assignment, String)> = sheet
+                    .elements
+                    .iter()
+                    .filter_map(|a| Some((*a, history.schedule().element(a.element)?)))
+                    .filter(|(_, e)| e.category == *id)
+                    .map(|(a, e)| (a, element_label(e)))
+                    .collect();
+                (!members.is_empty() || !self.hide_empty).then_some((i, category, members))
+            })
+            .collect();
+        let columns = (((ui.available_width() + GAP) / (PANEL_W + GAP)).floor() as usize).max(1);
+        let width = (ui.available_width() + GAP) / columns as f32 - GAP;
+        let height = |members: usize| 74.0 + 20.0 * members as f32;
+        let total: f32 = panels.iter().map(|p| height(p.2.len())).sum();
         let mut moved = None;
-        for (i, cat_id) in order.iter().enumerate() {
-            let Some(category) = history.schedule().category(*cat_id) else {
-                continue;
-            };
-            let members: Vec<(ElementId, String)> = sheet
-                .elements
-                .iter()
-                .filter_map(|e| history.schedule().element(*e))
-                .filter(|e| e.category == category.id)
-                .map(|e| {
-                    let label = if e.board_id.is_empty() {
-                        e.name.clone()
-                    } else {
-                        format!("{}  {}", e.board_id, e.name)
-                    };
-                    (e.id, label)
-                })
-                .collect();
-            if members.is_empty() && self.hide_empty {
-                continue;
-            }
-            let (_, dropped) = ui.dnd_drop_zone::<PanelDrag, _>(Frame::NONE, |ui| {
-                ui.horizontal(|ui| {
-                    ui.dnd_drag_source(
-                        Id::new(("panel-drag", category.id.0)),
-                        PanelDrag(i),
-                        |ui| {
-                            ui.label(RichText::new("≡").color(tokens.text_faint))
-                                .on_hover_text(t!("breakdown_nav.drag_to_reorder"));
-                        },
-                    );
-                    ui.label(RichText::new(category_name(category)).color(tokens.accent));
+        ui.spacing_mut().item_spacing.x = GAP;
+        ui.horizontal_top(|ui| {
+            let mut rest = panels.into_iter().peekable();
+            for column in 0..columns {
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                    let mut filled = 0.0;
+                    // The last column takes what is left.
+                    while let Some((_, _, members)) = rest.peek() {
+                        if filled >= total / columns as f32 && column + 1 < columns {
+                            break;
+                        }
+                        filled += height(members.len());
+                        let Some((i, category, members)) = rest.next() else {
+                            break;
+                        };
+                        let color = category.color.map_or_else(
+                            || category_color(color_of[&category.id]),
+                            |[r, g, b]| egui::Color32::from_rgb(r, g, b),
+                        );
+                        let rect = self.panel(
+                            ui, tokens, history, sheet, i, &category, &members, color, commands,
+                        );
+                        if let Some(from) = dropped_on::<PanelDrag>(ui, tokens, rect) {
+                            moved = Some((from.0, i));
+                        }
+                        ui.add_space(6.0);
+                    }
                 });
-                if members.is_empty() {
+            }
+        });
+        if let Some((from, to)) = moved {
+            move_item(&mut self.panel_order, from, to);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        tokens: &Tokens,
+        history: &mut History,
+        sheet: &Sheet,
+        index: usize,
+        category: &Category,
+        members: &[(Assignment, String)],
+        color: egui::Color32,
+        commands: &mut Vec<Command>,
+    ) -> Rect {
+        let name = category_name(category);
+        let rect = Frame::NONE
+            .fill(tokens.panel_bg)
+            .stroke(Stroke::new(1.0, tokens.separator))
+            .inner_margin(egui::Margin {
+                left: 12,
+                right: 8,
+                top: 5,
+                bottom: 7,
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(t!("breakdown_screen.empty_category"))
-                            .color(tokens.text_faint),
+                        RichText::new(format!("{name} ({})", members.len()))
+                            .family(fonts::semibold())
+                            .size(13.0)
+                            .color(tokens.text_strong),
                     );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.dnd_drag_source(
+                            Id::new(("panel-drag", category.id.0)),
+                            PanelDrag(index),
+                            |ui| widgets::grip(ui, &t!("breakdown_nav.drag_to_reorder")),
+                        );
+                    });
+                });
+                let free: Vec<(ElementId, String)> =
+                    ops::elements_in_order(history.schedule(), category.id)
+                        .into_iter()
+                        .filter(|e| !sheet.has(e.id))
+                        .map(|e| (e.id, element_label(e)))
+                        .collect();
+                let labels: Vec<String> = free.iter().map(|f| f.1.clone()).collect();
+                let text = self.panel_text.entry(category.id).or_default();
+                let got = widgets::picker(
+                    ui,
+                    Id::new(("panel-add", category.id.0)),
+                    text,
+                    "",
+                    ui.available_width(),
+                    &labels,
+                );
+                let hint = t!("breakdown_bar.add_to", category = name);
+                got.response.clone().on_hover_text(hint);
+                if let Some(i) = got.option {
+                    if let Ok(cmd) = ops::attach_element(history.schedule(), sheet.id, free[i].0) {
+                        commands.push(cmd);
+                    }
+                    text.clear();
+                } else if got.entered && !text.trim().is_empty() {
+                    let typed = text.trim().to_uppercase();
+                    text.clear();
+                    add_to_category(history, sheet, category.id, &typed, commands);
+                    got.response.request_focus();
                 }
-                for (element, label) in &members {
-                    ui.horizontal(|ui| {
-                        ui.add_space(24.0);
-                        ui.label(label);
-                        if ui
-                            .small_button("✕")
-                            .on_hover_text(t!("breakdown_screen.remove"))
-                            .clicked()
-                        {
+                for (assignment, label) in members {
+                    let element = &assignment.element;
+                    let row = ui.horizontal(|ui| {
+                        ui.spacing_mut().interact_size.y = 18.0;
+                        ui.set_height(18.0);
+                        if !category.use_in_daily_quantity {
+                            ui.add(egui::Label::new(RichText::new(label).size(13.0)).truncate());
+                            return;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            // The cross that removes the element shows here.
+                            ui.add_space(20.0);
+                            if let Some(new) =
+                                self.quantity(ui, tokens, sheet.id, *assignment, label)
+                            {
+                                let mut sheet = sheet.clone();
+                                if let Some(a) =
+                                    sheet.elements.iter_mut().find(|a| a.element == new.element)
+                                {
+                                    *a = new;
+                                }
+                                commands.push(Command::UpdateSheet(sheet));
+                            }
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(RichText::new(label).size(13.0))
+                                            .truncate(),
+                                    );
+                                },
+                            );
+                        });
+                    });
+                    let area = row.response.rect.with_max_x(ui.max_rect().right());
+                    if ui.rect_contains_pointer(area) {
+                        let at = Rect::from_center_size(
+                            area.right_center() - vec2(8.0, 0.0),
+                            vec2(16.0, 16.0),
+                        );
+                        let name = t!("breakdown_bar.remove", name = label);
+                        let resp = ui
+                            .interact(
+                                at,
+                                Id::new(("detach", sheet.id.0, element.0)),
+                                egui::Sense::click(),
+                            )
+                            .on_hover_text(name);
+                        ui.painter().rect_filled(at, 2.0, tokens.hover);
+                        ksched_ui::icons::paint(
+                            ui.painter(),
+                            at.shrink(2.0),
+                            Icon::Close,
+                            tokens.text,
+                        );
+                        if resp.clicked() {
                             commands.push(Command::DetachElement {
                                 sheet: sheet.id,
                                 element: *element,
                             });
                         }
-                    });
+                    }
                 }
-                ui.add_space(4.0);
-            });
-            if let Some(from) = dropped {
-                moved = Some((from.0, i));
-            }
+            })
+            .response
+            .rect;
+        let mut bar = rect;
+        bar.set_width(4.0);
+        ui.painter().rect_filled(bar, 0.0, color);
+        rect
+    }
+
+    /// The number needed in this scene, and whether it counts for the day. `Some` when changed.
+    fn quantity(
+        &mut self,
+        ui: &mut egui::Ui,
+        tokens: &Tokens,
+        sheet: SheetId,
+        current: Assignment,
+        label: &str,
+    ) -> Option<Assignment> {
+        let mut new = current;
+        let id = Id::new(("quantity", sheet.0, current.element.0));
+        let text = current.quantity.map(|n| n.to_string()).unwrap_or_default();
+        // The text being typed lives with the box, and only while it has the focus.
+        let mut typed = ui
+            .data(|d| d.get_temp::<String>(id))
+            .filter(|_| ui.memory(|m| m.has_focus(id)))
+            .unwrap_or_else(|| text.clone());
+        let name = t!("breakdown_bar.quantity", name = label);
+        let resp = ui
+            .add_sized(
+                vec2(36.0, 18.0),
+                TextEdit::singleline(&mut typed)
+                    .id(id)
+                    .font(egui::FontId::proportional(13.0))
+                    .margin(egui::Margin::symmetric(3, 1))
+                    .horizontal_align(egui::Align::RIGHT),
+            )
+            .on_hover_text(&name);
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_label(name));
+        typed.retain(|c| c.is_ascii_digit());
+        typed.truncate(6);
+        ui.data_mut(|d| d.insert_temp(id, typed.clone()));
+        if resp.lost_focus() && typed != text {
+            new.quantity = typed.parse().ok();
         }
-        if let Some((from, to)) = moved {
-            move_item(&mut self.panel_order, from, to);
-        }
+        let tick = ui.add(egui::Checkbox::without_text(&mut new.in_daily_qty));
+        let name = t!("breakdown_bar.use_in_daily", name = label);
+        tick.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, new.in_daily_qty, &name)
+        });
+        tick.on_hover_ui(|ui| {
+            ui.label(&name);
+            ui.label(RichText::new(t!("breakdown_bar.use_in_daily_hint")).color(tokens.text_dim));
+        });
+        (new != current).then_some(new)
     }
 
     fn quick_add_row(
@@ -533,7 +888,7 @@ impl Breakdown {
         let schedule = history.schedule();
         let on_sheet: Vec<ElementId> = schedule
             .sheet(sheet)
-            .map(|s| s.elements.clone())
+            .map(|s| s.element_ids().collect())
             .unwrap_or_default();
         let categories: Vec<_> = schedule.categories().cloned().collect();
         if self
@@ -552,12 +907,15 @@ impl Breakdown {
             .map(category_name)
             .unwrap_or_default();
         ui.horizontal(|ui| {
-            ui.label(t!("breakdown.quick_add"));
+            ui.label(RichText::new(t!("breakdown.quick_add")).family(fonts::semibold()));
             let resp = ui.add(
                 TextEdit::singleline(&mut self.quick_add)
                     .hint_text(t!("breakdown_screen.quick_add_hint"))
                     .desired_width(220.0),
             );
+            if std::mem::take(&mut self.focus_quick_add) {
+                resp.request_focus();
+            }
             ui.label(t!("breakdown_screen.in_category"));
             egui::ComboBox::from_id_salt("quick-add-category")
                 .selected_text(current_name)
@@ -587,13 +945,37 @@ impl Breakdown {
                     resp.request_focus();
                 }
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                widgets::link_menu(ui, tokens, true, &t!("breakdown_bar.new_category"), |ui| {
+                    let entry = ui.add(
+                        TextEdit::singleline(&mut self.new_category)
+                            .hint_text(t!("breakdown_nav.new_category_hint"))
+                            .desired_width(180.0),
+                    );
+                    let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if (ui.button(t!("elements.add_category")).clicked() || enter)
+                        && !self.new_category.trim().is_empty()
+                    {
+                        commands.push(Command::InsertCategory(Category {
+                            id: history.schedule_mut_for_ids().new_category_id(),
+                            name: self.new_category.trim().to_string(),
+                            ..Default::default()
+                        }));
+                        self.new_category.clear();
+                        ui.close();
+                    }
+                })
+                // Typing in the box must not close it.
+                .on_hover_text(t!("elements.add_category"));
+                ui.checkbox(&mut self.hide_empty, t!("breakdown.hide_empty"));
+            });
         });
         // Type-ahead: existing elements that match and are not on this sheet yet.
         let needle = self.quick_add.trim().to_lowercase();
         if !needle.is_empty() {
             let suggestions: Vec<_> = history
                 .schedule()
-                .elements()
+                .panel_elements()
                 .filter(|e| !on_sheet.contains(&e.id) && e.name.to_lowercase().contains(&needle))
                 .take(6)
                 .map(|e| (e.id, e.name.clone()))
@@ -610,6 +992,73 @@ impl Breakdown {
                 }
             }
         }
+    }
+}
+
+/// `1  ANA`, or just the name.
+fn element_label(e: &ksched_core::Element) -> String {
+    if e.board_id.is_empty() {
+        e.name.clone()
+    } else {
+        format!("{}  {}", e.board_id, e.name)
+    }
+}
+
+/// The bar at the left of each panel: spread around the colour wheel, so neighbours differ.
+fn category_color(index: usize) -> egui::Color32 {
+    let hue = (index as f32 * 0.381_966 + 0.09).fract();
+    egui::ecolor::Hsva::new(hue, 0.62, 0.78, 1.0).into()
+}
+
+/// Something of type `P` dropped on `area` this frame; `area` is marked while it hovers.
+fn dropped_on<P: Send + Sync + 'static>(
+    ui: &egui::Ui,
+    tokens: &Tokens,
+    area: Rect,
+) -> Option<std::sync::Arc<P>> {
+    if !egui::DragAndDrop::has_payload_of_type::<P>(ui.ctx()) || !ui.rect_contains_pointer(area) {
+        return None;
+    }
+    ui.painter().rect_stroke(
+        area.expand(1.0),
+        2.0,
+        Stroke::new(2.0, tokens.accent_ink),
+        egui::StrokeKind::Outside,
+    );
+    ui.input(|i| i.pointer.any_released())
+        .then(|| egui::DragAndDrop::take_payload::<P>(ui.ctx()))
+        .flatten()
+}
+
+/// Adds the element of this category with this name, creating it if it is new.
+fn add_to_category(
+    history: &mut History,
+    sheet: &Sheet,
+    category: CategoryId,
+    name: &str,
+    commands: &mut Vec<Command>,
+) {
+    let existing = history
+        .schedule()
+        .elements()
+        .find(|e| e.category == category && e.name.eq_ignore_ascii_case(name))
+        .map(|e| e.id);
+    if let Some(id) = existing {
+        if !sheet.has(id)
+            && let Ok(cmd) = ops::attach_element(history.schedule(), sheet.id, id)
+        {
+            commands.push(cmd);
+        }
+    } else if let Ok(element) =
+        ops::new_element(history.schedule_mut_for_ids(), category, name, None)
+    {
+        let id = element.id;
+        commands.push(Command::InsertElement(element));
+        commands.push(Command::AttachElement {
+            sheet: sheet.id,
+            element: id.into(),
+            index: usize::MAX,
+        });
     }
 }
 
@@ -639,7 +1088,7 @@ fn quick_add(
 ) {
     let existing = history
         .schedule()
-        .elements()
+        .panel_elements()
         .find(|e| e.name.to_lowercase() == name.to_lowercase())
         .map(|e| e.id);
     let element = match (existing, category) {
@@ -667,7 +1116,7 @@ fn quick_add(
     if !on_sheet.contains(&element) {
         commands.push(Command::AttachElement {
             sheet,
-            element,
+            element: element.into(),
             index: usize::MAX,
         });
     }
@@ -694,7 +1143,7 @@ mod tests {
                         *fonts_ready = true;
                         return;
                     }
-                    screen.ui(ui, &tokens, history, None)
+                    screen.ui(ui, &tokens, history, None);
                 },
                 (Breakdown::default(), history, false),
             );
@@ -727,13 +1176,13 @@ mod tests {
         quick_add(&mut h, sheet, &[], cast, "ANA", &mut cmds);
         assert_eq!(cmds.len(), 2, "create + attach");
         h.execute(Command::Compound(cmds)).unwrap();
-        assert_eq!(h.schedule().elements().next().unwrap().board_id, "1");
+        assert_eq!(h.schedule().panel_elements().next().unwrap().board_id, "1");
 
-        let on_sheet = h.schedule().sheet(sheet).unwrap().elements.clone();
+        let on_sheet: Vec<_> = h.schedule().sheet(sheet).unwrap().element_ids().collect();
         let mut again = Vec::new();
         quick_add(&mut h, sheet, &on_sheet, cast, "ana", &mut again);
         assert!(again.is_empty(), "already on the sheet: nothing to do");
-        assert_eq!(h.schedule().elements().count(), 1);
+        assert_eq!(h.schedule().panel_elements().count(), 1);
     }
 
     #[test]
@@ -746,7 +1195,7 @@ mod tests {
         quick_add(&mut h, sheet, &[], cast, "DOUBLE", &mut first);
         h.execute(Command::Compound(first)).unwrap();
         let (hero, double) = {
-            let mut els = h.schedule().elements();
+            let mut els = h.schedule().panel_elements();
             (els.next().unwrap().id, els.next().unwrap().id)
         };
         h.execute(
@@ -771,13 +1220,59 @@ mod tests {
         let mut cmds = Vec::new();
         quick_add(&mut h, other, &[], cast, "hero", &mut cmds);
         h.execute(Command::Compound(cmds)).unwrap();
-        assert_eq!(h.schedule().sheet(other).unwrap().elements, [hero, double]);
+        assert_eq!(
+            h.schedule().sheet(other).unwrap().elements,
+            [hero.into(), double.into()]
+        );
+    }
+
+    /// One scene with an extra (whose category counts in the day) and a cast member (it does not).
+    fn with_quantities() -> (History, SheetId) {
+        let mut h = with_sheets(1);
+        let sheet = h.schedule().sheets().next().unwrap().id;
+        for (category, name) in [(0, "ANA"), (1, "PASSENGERS")] {
+            let category = h.schedule().categories().nth(category).unwrap().id;
+            let e = ops::new_element(h.schedule_mut_for_ids(), category, name, None).unwrap();
+            let id = e.id;
+            h.execute(Command::InsertElement(e)).unwrap();
+            let cmd = ops::attach_element(h.schedule(), sheet, id).unwrap();
+            h.execute(cmd).unwrap();
+        }
+        (h, sheet)
+    }
+
+    #[test]
+    fn a_quantity_is_typed_beside_the_element_and_undone_in_one_step() {
+        let (history, sheet) = with_quantities();
+        let mut h = harness(history);
+        assert!(
+            h.query_by_label("Quantity: 1  ANA").is_none(),
+            "Cast Members do not count in the day, so they have no boxes"
+        );
+        h.get_by_label("Quantity: PASSENGERS").focus();
+        h.run();
+        h.get_by_label("Quantity: PASSENGERS").type_text("3x5");
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        let passengers =
+            |h: &Harness<State>| h.state().1.schedule().sheet(sheet).unwrap().elements[1];
+        assert_eq!(passengers(&h).quantity, Some(35), "digits only");
+
+        h.get_by_label("Use in Daily Qty: PASSENGERS").click();
+        h.run();
+        assert!(!passengers(&h).in_daily_qty);
+        assert_eq!(passengers(&h).quantity, Some(35));
+        assert!(h.state_mut().1.undo());
+        assert!(passengers(&h).in_daily_qty);
+        assert!(h.state_mut().1.undo());
+        assert_eq!(passengers(&h).quantity, None);
     }
 
     #[test]
     fn new_sheet_button_adds_and_selects_a_sheet() {
         let mut h = harness(History::new(Schedule::with_builtin_categories("T")));
-        h.get_by_label("New Sheet").click();
+        h.get_by_label("NEW SHEET").click();
         h.run();
         let (screen, history, _) = h.state();
         assert_eq!(history.schedule().sheets().count(), 1);
@@ -789,13 +1284,13 @@ mod tests {
         let mut h = harness(with_sheets(3));
         let ids: Vec<_> = h.state().1.schedule().sheets().map(|s| s.id).collect();
         assert_eq!(h.state().0.selected(), Some(ids[0]));
-        h.get_by_label(">|").click();
+        h.get_by_label("Last sheet").click();
         h.run();
         assert_eq!(h.state().0.selected(), Some(ids[2]));
-        h.get_by_label("<").click();
+        h.get_by_label("Previous sheet").click();
         h.run();
         assert_eq!(h.state().0.selected(), Some(ids[1]));
-        h.get_by_label("|<").click();
+        h.get_by_label("First sheet").click();
         h.run();
         assert_eq!(h.state().0.selected(), Some(ids[0]));
     }
@@ -803,7 +1298,7 @@ mod tests {
     #[test]
     fn merge_and_delete_buttons_edit_the_document() {
         let mut h = harness(with_sheets(3));
-        h.get_by_label("Merge").click();
+        h.get_by_label("MERGE").click();
         h.run();
         assert_eq!(h.state().1.schedule().sheets().count(), 2);
         h.get_by_label("Delete Sheet").click();

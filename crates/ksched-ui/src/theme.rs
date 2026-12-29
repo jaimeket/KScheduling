@@ -13,13 +13,43 @@ pub const BRAND_BLACK: Color32 = Color32::from_rgb(0x1A, 0x17, 0x1B);
 /// Brand white, used for titles and the wordmark.
 pub const BRAND_WHITE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 
+/// The looks to choose from (Preferences > Appearance).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    #[default]
+    Dark,
+    LightGrey,
+}
+
+/// How much room rows and buttons take.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+/// Every colour and size of the interface. Strip colours are not here: they belong to the
+/// schedule and never change with the theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
-    /// Gaps between panels.
-    pub app_bg: Color32,
+    pub dark: bool,
+    /// Title bar and tab bar: black in both themes.
     pub header_bg: Color32,
-    pub panel_bg: Color32,
     pub tab_bg: Color32,
+    pub bar_text: Color32,
+    pub bar_text_dim: Color32,
+    pub bar_hover: Color32,
+
+    /// Behind everything (gaps, empty space).
+    pub app_bg: Color32,
+    pub panel_bg: Color32,
+    /// The band behind the sheet header and the toolbars.
+    pub band_bg: Color32,
     pub field_bg: Color32,
     pub field_border: Color32,
     pub separator: Color32,
@@ -28,15 +58,16 @@ pub struct Tokens {
     pub row_alt: Color32,
     pub row_selected: Color32,
 
-    pub accent: Color32,
+    /// Yellow as a surface, always under black text.
+    pub accent_fill: Color32,
     pub accent_hover: Color32,
     pub accent_pressed: Color32,
-    /// Text drawn on top of `accent` fills. Always brand black: white on yellow fails contrast.
+    /// The edge of a yellow button.
+    pub accent_edge: Color32,
+    /// Text on `accent_fill`: always brand black, white on yellow is unreadable.
     pub on_accent: Color32,
-    pub focus: Color32,
-    pub playhead: Color32,
-    pub hot_text: Color32,
-    pub timecode: Color32,
+    /// Yellow that must be read or seen as a line: text, links, icons, focus.
+    pub accent_ink: Color32,
 
     pub text_strong: Color32,
     pub text: Color32,
@@ -47,90 +78,204 @@ pub struct Tokens {
     pub warning: Color32,
     pub success: Color32,
 
-    pub radius: f32,
+    /// Day-Out-of-Days cells, each with the text on it.
+    pub day_work: Color32,
+    pub on_day_work: Color32,
+    pub day_hold: Color32,
+    pub on_day_hold: Color32,
+    /// Travel, fitting, rehearsal.
+    pub day_event: Color32,
+    pub on_day_event: Color32,
+    pub day_off: Color32,
+
     pub radius_sm: f32,
-    pub gap: f32,
     pub tab_h: f32,
     pub header_h: f32,
+    pub row_h: f32,
 }
 
 impl Tokens {
-    /// The default (and for v1 the only) theme: KScheduling dark (the KDCP palette).
+    pub const fn new(theme: Theme, density: Density) -> Self {
+        let mut t = match theme {
+            Theme::Dark => Self::dark(),
+            Theme::LightGrey => Self::light_grey(),
+        };
+        if matches!(density, Density::Compact) {
+            t.row_h = 20.0;
+            t.tab_h = 28.0;
+            t.header_h = 34.0;
+        }
+        t
+    }
+
+    /// The default theme: the KDCP palette.
     pub const fn dark() -> Self {
         Tokens {
-            app_bg: Color32::from_rgb(0x0F, 0x0D, 0x10),
+            dark: true,
             header_bg: BRAND_BLACK,
-            panel_bg: BRAND_BLACK,
             tab_bg: BRAND_BLACK,
-            field_bg: Color32::from_rgb(0x0F, 0x0D, 0x10),
-            field_border: Color32::from_rgb(0x2E, 0x2A, 0x2F),
-            separator: Color32::from_rgb(0x2E, 0x2A, 0x2F),
-            hover: Color32::from_rgb(0x29, 0x25, 0x2A),
-            pressed: Color32::from_rgb(0x3A, 0x35, 0x3B),
-            row_alt: Color32::from_rgb(0x1E, 0x1B, 0x1F),
-            row_selected: Color32::from_rgb(0x3A, 0x32, 0x1C),
+            bar_text: BRAND_WHITE,
+            bar_text_dim: rgb(0xB0B0B0),
+            bar_hover: rgb(0x332E34),
 
-            accent: BRAND_YELLOW,
-            accent_hover: Color32::from_rgb(0xF2, 0xCD, 0x67),
-            accent_pressed: Color32::from_rgb(0xD6, 0xA9, 0x2E),
+            app_bg: rgb(0x0F0D10),
+            panel_bg: BRAND_BLACK,
+            band_bg: rgb(0x262227),
+            field_bg: rgb(0x0F0D10),
+            field_border: rgb(0x7A757B),
+            separator: rgb(0x3D383E),
+            hover: rgb(0x332E34),
+            pressed: rgb(0x443E45),
+            row_alt: rgb(0x1F1C20),
+            row_selected: rgb(0x3A321C),
+
+            accent_fill: BRAND_YELLOW,
+            accent_hover: rgb(0xF2CD67),
+            accent_pressed: rgb(0xD6A92E),
+            accent_edge: BRAND_YELLOW,
             on_accent: BRAND_BLACK,
-            focus: BRAND_YELLOW,
-            playhead: BRAND_YELLOW,
-            hot_text: BRAND_YELLOW,
-            timecode: BRAND_YELLOW,
+            accent_ink: BRAND_YELLOW,
 
             text_strong: BRAND_WHITE,
-            text: Color32::from_rgb(0xD1, 0xD1, 0xD1),
-            text_dim: Color32::from_rgb(0xB0, 0xB0, 0xB0),
-            text_faint: Color32::from_rgb(0x6E, 0x6E, 0x6E),
+            text: rgb(0xD1D1D1),
+            text_dim: rgb(0xB0B0B0),
+            text_faint: rgb(0x858086),
 
-            // FilmCraft uses #DC513D, which is 4.47:1 on brand black; lightened to pass AA.
-            danger: Color32::from_rgb(0xE8, 0x66, 0x4F),
-            warning: Color32::from_rgb(0xF0, 0xA9, 0x3B),
-            success: Color32::from_rgb(0x2D, 0x9D, 0x78),
+            danger: rgb(0xEE7560),
+            warning: rgb(0xF08A3B),
+            success: rgb(0x3BB38C),
 
-            radius: 0.0,
-            radius_sm: 4.0,
-            gap: 4.0,
-            tab_h: 32.0,
-            header_h: 44.0,
+            day_work: BRAND_YELLOW,
+            on_day_work: BRAND_BLACK,
+            day_hold: rgb(0x6B5620),
+            on_day_hold: BRAND_WHITE,
+            day_event: rgb(0x1F7A5C),
+            on_day_event: BRAND_WHITE,
+            day_off: rgb(0x39343A),
+
+            radius_sm: 3.0,
+            tab_h: 34.0,
+            header_h: 42.0,
+            row_h: 26.0,
+        }
+    }
+
+    /// Grey but clearer: light work area, strong borders, darker yellow wherever it is read.
+    pub const fn light_grey() -> Self {
+        Tokens {
+            dark: false,
+            header_bg: BRAND_BLACK,
+            tab_bg: rgb(0x2A262B),
+            bar_text: BRAND_WHITE,
+            bar_text_dim: rgb(0xC4C4C4),
+            bar_hover: rgb(0x443E45),
+
+            app_bg: rgb(0xE6E7E9),
+            panel_bg: rgb(0xF4F4F5),
+            band_bg: rgb(0xDCDDDF),
+            field_bg: BRAND_WHITE,
+            field_border: rgb(0x70757C),
+            separator: rgb(0xB4B7BC),
+            hover: rgb(0xE2E3E6),
+            pressed: rgb(0xCDD0D4),
+            row_alt: rgb(0xEBECEE),
+            row_selected: rgb(0xEAD9A6),
+
+            accent_fill: BRAND_YELLOW,
+            accent_hover: rgb(0xF2CD67),
+            accent_pressed: rgb(0xD6A92E),
+            accent_edge: rgb(0x7A5800),
+            on_accent: BRAND_BLACK,
+            accent_ink: rgb(0x6B4D00),
+
+            text_strong: rgb(0x000000),
+            text: rgb(0x111214),
+            text_dim: rgb(0x3C4046),
+            text_faint: rgb(0x6B7076),
+
+            danger: rgb(0xA32414),
+            warning: rgb(0x744400),
+            success: rgb(0x14573F),
+
+            day_work: rgb(0x2A262B),
+            on_day_work: BRAND_WHITE,
+            day_hold: rgb(0xA7ABB1),
+            on_day_hold: BRAND_BLACK,
+            day_event: rgb(0x1F7A5C),
+            on_day_event: BRAND_WHITE,
+            day_off: rgb(0xCDD0D4),
+
+            radius_sm: 3.0,
+            tab_h: 34.0,
+            header_h: 42.0,
+            row_h: 26.0,
         }
     }
 
     /// Applies these tokens to egui's global style.
     pub fn apply(&self, ctx: &egui::Context) {
-        ctx.set_theme(egui::Theme::Dark);
-        ctx.set_visuals_of(egui::Theme::Dark, self.visuals());
+        let theme = if self.dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("ksched-tokens"), *self));
+        ctx.set_theme(theme);
+        ctx.set_visuals_of(theme, self.visuals());
+        let compact = self.row_h < 24.0;
         ctx.all_styles_mut(|style| {
-            style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-            style.spacing.button_padding = egui::vec2(10.0, 4.0);
+            style.spacing.item_spacing = if compact {
+                egui::vec2(6.0, 3.0)
+            } else {
+                egui::vec2(8.0, 6.0)
+            };
+            style.spacing.button_padding = if compact {
+                egui::vec2(8.0, 1.0)
+            } else {
+                egui::vec2(10.0, 3.0)
+            };
+            style.spacing.interact_size.y = if compact { 19.0 } else { 23.0 };
+            style.visuals.widgets.noninteractive.expansion = 0.0;
         });
     }
 
+    /// The tokens applied last, for shared widgets that are not handed them.
+    pub fn of(ctx: &egui::Context) -> Tokens {
+        ctx.data(|d| d.get_temp(egui::Id::new("ksched-tokens")))
+            .unwrap_or_default()
+    }
+
     fn visuals(&self) -> Visuals {
-        let mut v = Visuals::dark();
+        let mut v = if self.dark {
+            Visuals::dark()
+        } else {
+            Visuals::light()
+        };
         let r = CornerRadius::same(self.radius_sm as u8);
         v.override_text_color = None;
         v.panel_fill = self.panel_bg;
         v.window_fill = self.panel_bg;
-        v.window_stroke = Stroke::new(1.0, self.separator);
+        v.window_stroke = Stroke::new(1.0, self.field_border);
         v.window_corner_radius = r;
         v.menu_corner_radius = r;
         v.extreme_bg_color = self.field_bg;
+        v.text_edit_bg_color = Some(self.field_bg);
         v.faint_bg_color = self.row_alt;
         v.code_bg_color = self.field_bg;
-        v.hyperlink_color = self.accent;
+        v.hyperlink_color = self.accent_ink;
         v.warn_fg_color = self.warning;
         v.error_fg_color = self.danger;
         v.selection.bg_fill = self.row_selected;
-        v.selection.stroke = Stroke::new(1.0, self.accent);
-        v.text_cursor.stroke = Stroke::new(2.0, self.accent);
+        v.selection.stroke = Stroke::new(1.0, self.accent_ink);
+        v.text_cursor.stroke = Stroke::new(2.0, self.accent_ink);
+        v.weak_text_color = Some(self.text_dim);
 
         let w = &mut v.widgets;
         w.noninteractive.bg_fill = self.panel_bg;
         w.noninteractive.weak_bg_fill = self.panel_bg;
         w.noninteractive.bg_stroke = Stroke::new(1.0, self.separator);
         w.noninteractive.fg_stroke = Stroke::new(1.0, self.text);
+        w.noninteractive.corner_radius = r;
         for (state, fill) in [
             (&mut w.inactive, self.field_bg),
             (&mut w.hovered, self.hover),
@@ -140,11 +285,12 @@ impl Tokens {
             state.bg_fill = fill;
             state.weak_bg_fill = fill;
             state.corner_radius = r;
+            state.expansion = 0.0;
             state.bg_stroke = Stroke::new(1.0, self.field_border);
             state.fg_stroke = Stroke::new(1.0, self.text);
         }
-        w.hovered.bg_stroke = Stroke::new(1.0, self.text_faint);
-        w.active.bg_stroke = Stroke::new(1.0, self.accent);
+        w.hovered.bg_stroke = Stroke::new(1.0, self.text_dim);
+        w.active.bg_stroke = Stroke::new(1.0, self.accent_ink);
         w.hovered.fg_stroke = Stroke::new(1.0, self.text_strong);
         w.active.fg_stroke = Stroke::new(1.0, self.text_strong);
         v
@@ -178,53 +324,102 @@ pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
 mod tests {
     use super::*;
 
-    /// Plan §3.8: text/background pairs must reach WCAG AA (4.5:1).
-    ///
-    /// - Status colours (danger, warning) are checked on base backgrounds only. Selected rows
-    ///   draw their text in the normal text colours, never in status colours.
-    /// - `text_faint` is only for disabled and decorative text, so it is held to 3:1 on the
-    ///   base backgrounds it is drawn on (not on hover or selection fills).
+    fn themes() -> [(&'static str, Tokens); 2] {
+        [("dark", Tokens::dark()), ("grey", Tokens::light_grey())]
+    }
+
+    /// Plan §3.8: text reaches WCAG AA (4.5:1) on everything it is drawn on, in both themes.
+    /// `text_faint` is only for disabled and decorative text, so it is held to 3:1.
     #[test]
-    fn text_tokens_meet_contrast() {
-        let t = Tokens::dark();
-        let base = [t.app_bg, t.panel_bg, t.field_bg, t.row_alt, t.hover];
-        let all = [
-            t.app_bg,
-            t.panel_bg,
-            t.field_bg,
-            t.row_alt,
-            t.hover,
-            t.row_selected,
-        ];
-        let check = |name: &str, fg: Color32, bgs: &[Color32], min: f32| {
-            for &bg in bgs {
-                let ratio = contrast_ratio(fg, bg);
-                assert!(ratio >= min, "{name} on {bg:?}: {ratio:.2} < {min}");
+    fn text_meets_contrast_in_every_theme() {
+        for (theme, t) in themes() {
+            let base = [
+                t.app_bg, t.panel_bg, t.band_bg, t.field_bg, t.row_alt, t.hover,
+            ];
+            let selected = [t.row_selected];
+            let bars = [t.header_bg, t.tab_bg, t.bar_hover];
+            let check = |name: &str, fg: Color32, bgs: &[Color32], min: f32| {
+                for &bg in bgs {
+                    let ratio = contrast_ratio(fg, bg);
+                    assert!(
+                        ratio >= min,
+                        "{theme}: {name} on {bg:?}: {ratio:.2} < {min}"
+                    );
+                }
+            };
+            for (name, fg) in [
+                ("text_strong", t.text_strong),
+                ("text", t.text),
+                ("text_dim", t.text_dim),
+                ("accent_ink", t.accent_ink),
+            ] {
+                check(name, fg, &base, 4.5);
+                check(name, fg, &selected, 4.5);
             }
-        };
-        check("text_strong", t.text_strong, &all, 4.5);
-        check("text", t.text, &all, 4.5);
-        check("text_dim", t.text_dim, &all, 4.5);
-        check("accent", t.accent, &all, 4.5);
-        check("danger", t.danger, &base, 4.5);
-        check("warning", t.warning, &base, 4.5);
-        check(
-            "success",
-            t.success,
-            &[t.app_bg, t.panel_bg, t.field_bg],
-            4.5,
-        );
-        check(
-            "text_faint",
-            t.text_faint,
-            &[t.app_bg, t.panel_bg, t.field_bg],
-            3.0,
-        );
-        for fill in [t.accent, t.accent_hover, t.accent_pressed] {
-            assert!(
-                contrast_ratio(t.on_accent, fill) >= 4.5,
-                "on_accent on {fill:?}"
-            );
+            for (name, fg) in [
+                ("danger", t.danger),
+                ("warning", t.warning),
+                ("success", t.success),
+            ] {
+                check(name, fg, &base, 4.5);
+            }
+            check("bar_text", t.bar_text, &bars, 4.5);
+            check("bar_text_dim", t.bar_text_dim, &bars, 4.5);
+            check("text_faint", t.text_faint, &base, 3.0);
+            for fill in [t.accent_fill, t.accent_hover, t.accent_pressed] {
+                check("on_accent", t.on_accent, &[fill], 4.5);
+            }
+            check("work", t.on_day_work, &[t.day_work], 4.5);
+            check("hold", t.on_day_hold, &[t.day_hold], 4.5);
+            check("event", t.on_day_event, &[t.day_event], 4.5);
+        }
+    }
+
+    /// The outline of a field, and of a yellow button, must be visible (WCAG 1.4.11: 3:1).
+    #[test]
+    fn borders_are_visible_in_every_theme() {
+        for (theme, t) in themes() {
+            for bg in [t.panel_bg, t.band_bg, t.field_bg] {
+                let ratio = contrast_ratio(t.field_border, bg);
+                assert!(ratio >= 3.0, "{theme}: border on {bg:?}: {ratio:.2}");
+                let ratio = contrast_ratio(t.accent_edge, bg);
+                assert!(ratio >= 3.0, "{theme}: button edge on {bg:?}: {ratio:.2}");
+            }
+        }
+    }
+
+    /// The owner's rule: yellow, never Movie Magic's blue.
+    #[test]
+    fn no_interface_colour_is_blue() {
+        for (theme, t) in themes() {
+            let v = t.visuals();
+            let w = &v.widgets;
+            let mut all = vec![
+                v.hyperlink_color,
+                v.selection.bg_fill,
+                v.selection.stroke.color,
+                v.text_cursor.stroke.color,
+                v.window_fill,
+                v.window_stroke.color,
+            ];
+            for s in [
+                &w.noninteractive,
+                &w.inactive,
+                &w.hovered,
+                &w.active,
+                &w.open,
+            ] {
+                all.extend([
+                    s.bg_fill,
+                    s.weak_bg_fill,
+                    s.bg_stroke.color,
+                    s.fg_stroke.color,
+                ]);
+            }
+            for c in all {
+                let (r, g, b) = (c.r() as i32, c.g() as i32, c.b() as i32);
+                assert!(b - r.max(g) < 16, "{theme}: {c:?} is blue");
+            }
         }
     }
 

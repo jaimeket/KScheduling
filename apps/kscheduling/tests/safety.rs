@@ -154,3 +154,29 @@ fn opening_and_saving_fill_the_recent_list_and_templates_start_untitled() {
         "templates are not listed"
     );
 }
+
+#[test]
+fn a_version_1_file_opens_in_the_app_and_saving_keeps_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let film = dir.path().join("film.ksched");
+    let old = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/ksched-io/tests/data/every-field-v1.ksched"
+    );
+    let original = std::fs::read(old).unwrap();
+    std::fs::write(&film, &original).unwrap();
+    let mut h = shell(dir.path());
+    h.state_mut().open_file(&film);
+    h.run();
+    assert_eq!(scenes(&h), 18);
+    assert!(!h.state().is_dirty(), "opening changes nothing by itself");
+    assert_eq!(std::fs::read(&film).unwrap(), original);
+    h.state_mut().save_to_for_test(&film);
+    h.run();
+    let copy = dir.path().join("film (format 1).ksched");
+    assert_eq!(std::fs::read(copy).unwrap(), original);
+    assert_eq!(
+        ksched_io::load(&film).unwrap(),
+        *h.state().history().schedule()
+    );
+}

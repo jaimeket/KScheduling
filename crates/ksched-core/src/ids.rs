@@ -45,3 +45,8 @@ id_type!(
     /// A kind of red flag (with a colour).
     RedFlagTypeId
 );
+
+id_type!(
+    /// A revision of the script (Blue, Pink...).
+    RevisionId
+);

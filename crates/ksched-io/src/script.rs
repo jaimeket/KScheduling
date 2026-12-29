@@ -107,7 +107,7 @@ mod tests {
             (r.summary.scenes, r.notes.as_slice()),
             (1, &[ScriptNote::TagsNotImported][..])
         );
-        assert_eq!(h.schedule().elements().count(), 1);
+        assert_eq!(h.schedule().panel_elements().count(), 1);
         // An untagged .sex says nothing about tags.
         let mut h = history();
         assert!(

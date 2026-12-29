@@ -18,6 +18,8 @@ pub fn strip(painter: &Painter, rect: Rect, strip: &ResolvedStrip) {
     painter.rect_filled(rect.shrink2(vec2(0.0, 0.5)), 0.0, rgb(strip.fill));
     let ink = rgb(text_color_for(strip.fill));
     let mut y = rect.top();
+    // Thin, and never stronger than the text.
+    let line = Stroke::new(1.0, ink.gamma_multiply(0.28));
     for cells in &strip.rows {
         let row_h = row_height(cells);
         let weights: f32 = cells.iter().map(|c| c.weight as f32).sum::<f32>().max(1.0);
@@ -38,12 +40,18 @@ pub fn strip(painter: &Painter, rect: Rect, strip: &ResolvedStrip) {
                 ink,
             );
             x += w;
+            if x < rect.right() - 1.0 {
+                painter.vline(x, y..=(y + row_h), line);
+            }
         }
         y += row_h;
+        if y < rect.bottom() - 2.0 {
+            painter.hline(rect.x_range(), y, line);
+        }
     }
     painter.hline(
         rect.x_range(),
         rect.bottom() - 0.5,
-        Stroke::new(1.0, Color32::from_black_alpha(80)),
+        Stroke::new(1.0, Color32::from_black_alpha(150)),
     );
 }
