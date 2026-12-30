@@ -240,7 +240,12 @@ pub fn package_macos(root: &Path, options: &Options) -> Result<Built> {
     }
     std::fs::create_dir_all(&stage)?;
     run(Command::new("cp").arg("-R").arg(&app).arg(&stage), "cp")?;
-    std::os::unix::fs::symlink("/Applications", stage.join("Applications"))?;
+    run(
+        Command::new("ln")
+            .args(["-s", "/Applications"])
+            .arg(stage.join("Applications")),
+        "ln",
+    )?;
     let dmg = out.join(format!(
         "{APP_NAME}-{version}-macos-{}.dmg",
         match options.native {
