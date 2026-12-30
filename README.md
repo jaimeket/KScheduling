@@ -33,6 +33,7 @@ cargo run --release -p kscheduling samples/dracula/dracula.ksched
 
 This opens *Dracula*, a complete feature of 58 scenes with two units. The
 **[User Guide](samples/user-guide/user-guide.md)** goes through the whole app with it, in 12 chapters and with exercises.
+It is also [in Spanish](samples/user-guide/user-guide.es.md).
 
 Without a file the app opens on its Home screen. **Help > Guided Tour** there takes a few minutes, with a short film.
 
@@ -155,6 +156,7 @@ The pictures on this page are the real window, drawn without a screen. After a c
 
 ```sh
 cargo run -p kscheduling --example captures -- samples/user-guide/images
+cargo run -p kscheduling --example captures -- --lang es samples/user-guide/images-es
 ```
 
 See [docs/packaging.md](docs/packaging.md) for signing and notarization.
@@ -178,6 +180,7 @@ programming: see the [translation guide](docs/translation-guide.md).
 ## Documentation
 
 - **[User Guide](samples/user-guide/user-guide.md)**: the whole app in depth, with pictures and *Dracula*
+- **[Guía de usuario](samples/user-guide/user-guide.es.md)**: the same guide in Spanish, with the app in Spanish
 - [Short guide](docs/user-guide.md): every command in brief. It is also in the app, under **Help**
 - [Coming from Movie Magic Scheduling](docs/coming-from-movie-magic.md)
 - [File format](docs/file-format.md)

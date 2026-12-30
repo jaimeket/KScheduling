@@ -1,8 +1,12 @@
 //! Takes the pictures of the user guide: the real window, drawn without a screen at twice its size,
 //! with the sample in `samples/dracula`.
 //!
-//! `cargo run -p kscheduling --example captures -- <folder> [part...]`
+//! `cargo run -p kscheduling --example captures -- [--lang es] <folder> [part...]`
+//!
+//! The parts below name the controls in English. In another language each name is looked up in its
+//! translation file.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use egui::accesskit::Role;
@@ -46,7 +50,11 @@ fn main() {
             .status();
         std::process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1));
     }
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    let mut language = "en".to_owned();
+    if args.next_if(|a| a == "--lang").is_some() {
+        language = args.next().expect("a language, such as es");
+    }
     let dir = PathBuf::from(args.next().expect("a folder for the pictures"));
     std::fs::create_dir_all(&dir).expect("the folder can be made");
     let dir = dir.canonicalize().expect("the folder");
@@ -54,7 +62,7 @@ fn main() {
     std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).expect("the repo");
     for (name, part) in PARTS {
         if wanted.is_empty() || wanted.iter().any(|w| w == name) {
-            let mut guide = Guide::new(&dir);
+            let mut guide = Guide::new(&dir, &language);
             part(&mut guide);
         }
     }
@@ -63,16 +71,43 @@ fn main() {
 struct Guide {
     h: Harness<'static, Shell>,
     dir: PathBuf,
+    language: String,
+    /// Texts in English with the same in the language of the pictures.
+    words: Vec<(String, String)>,
+}
+
+/// The texts of a translation file by section and key. One text to a line is all these files have.
+fn texts(language: &str) -> BTreeMap<String, String> {
+    let file = std::fs::read_to_string(format!("locales/{language}.toml")).expect("a language");
+    let mut section = "";
+    let mut found = BTreeMap::new();
+    for line in file.lines() {
+        if let Some(name) = line.strip_prefix('[') {
+            section = name.trim_end_matches(']');
+        } else if let Some((key, text)) = line.split_once(" = ") {
+            let text = text.trim_matches(['"', '\'']);
+            found.insert(format!("{section}.{key}"), text.to_owned());
+        }
+    }
+    found
+}
+
+fn words(language: &str) -> Vec<(String, String)> {
+    let (english, mut other) = (texts("en"), texts(language));
+    let pairs = english
+        .into_iter()
+        .filter_map(|(key, text)| Some((text, other.remove(&key)?)));
+    pairs.collect()
 }
 
 impl Guide {
-    fn new(dir: &Path) -> Self {
-        let mut g = Self::empty(dir);
+    fn new(dir: &Path, language: &str) -> Self {
+        let mut g = Self::empty(dir, language);
         g.open_sample();
         g
     }
 
-    fn empty(dir: &Path) -> Self {
+    fn empty(dir: &Path, language: &str) -> Self {
         let mut h = Harness::builder()
             .with_size(SIZE)
             .with_pixels_per_point(2.0)
@@ -80,10 +115,13 @@ impl Guide {
             .with_os(egui::os::OperatingSystem::Mac)
             .build_eframe(|cc| Shell::new(&cc.egui_ctx));
         h.run_steps(4);
-        let dir = dir.into();
-        let mut g = Guide { h, dir };
-        // The names of the languages are read when the preferences are applied.
-        g.preferences(|_| {});
+        let mut g = Guide {
+            h,
+            dir: dir.into(),
+            language: language.into(),
+            words: words(language),
+        };
+        g.preferences(|p| p.language = language.into());
         g
     }
 
@@ -98,11 +136,47 @@ impl Guide {
         self.h.run_steps(8);
     }
 
+    /// What this may be called in the language of the pictures. The names in the film stay.
+    fn names(&self, label: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        for (english, other) in &self.words {
+            if english == label {
+                names.push(other.clone());
+            } else if let (Some((a, b)), Some((c, d))) = (around(english), around(other))
+                && let Some(value) = label.strip_prefix(a).and_then(|l| l.strip_suffix(b))
+                && !(a.is_empty() && b.is_empty())
+            {
+                names.push(format!("{c}{value}{d}"));
+            }
+        }
+        names.push(label.into());
+        names
+    }
+
+    /// The controls with this name, or with the first of its translations that is on the screen.
+    fn all(&self, label: &str) -> Vec<Rect> {
+        let named = |name: String| -> Vec<Rect> {
+            let nodes = self.h.query_all_by_label(&name);
+            nodes.map(|n| n.rect()).collect()
+        };
+        let mut found = self.names(label).into_iter().map(named);
+        found.find(|f| !f.is_empty()).unwrap_or_default()
+    }
+
+    fn containing(&self, label: &str) -> Rect {
+        let named = |name: String| -> Option<Rect> {
+            let mut nodes = self.h.query_all_by_label_contains(&name);
+            nodes.next().map(|n| n.rect())
+        };
+        let found = self.names(label).into_iter().find_map(named);
+        found.unwrap_or_else(|| panic!("no {label}"))
+    }
+
     /// The control with this name. The `nth` one, for names that are there more than once.
     fn find(&self, label: &str, nth: usize) -> Rect {
-        let exact: Vec<Rect> = self.h.get_all_by_label(label).map(|n| n.rect()).collect();
-        let found = exact.get(nth);
-        *found.unwrap_or_else(|| panic!("{label} is there {} times", exact.len()))
+        let all = self.all(label);
+        let found = all.get(nth);
+        *found.unwrap_or_else(|| panic!("{label} is there {} times", all.len()))
     }
 
     fn click(&mut self, label: &str) {
@@ -154,10 +228,12 @@ impl Guide {
 
     /// Types into the box with this name or hint.
     fn write(&mut self, label: &str, text: &str) {
+        let names = self.names(label);
+        let is = |text: Option<String>| text.is_some_and(|t| names.contains(&t));
         let boxes: Vec<_> = self.h.get_all_by_role(Role::TextInput).collect();
         let node = boxes.iter().find(|n| {
             let n = n.accesskit_node();
-            n.label().as_deref() == Some(label) || n.placeholder() == Some(label)
+            is(n.label()) || is(n.placeholder().map(Into::into))
         });
         let at = node.unwrap_or_else(|| panic!("no box {label}")).rect();
         self.click_at(at.center());
@@ -210,9 +286,16 @@ impl Guide {
     }
 }
 
+/// What is before and after the one value in a text.
+fn around(text: &str) -> Option<(&str, &str)> {
+    let (before, rest) = text.split_once('{')?;
+    let (_, after) = rest.split_once('}')?;
+    (!after.contains('{')).then_some((before, after))
+}
+
 fn start(g: &mut Guide) {
     let data = std::env::temp_dir().join(format!("kscheduling-captures-{}", std::process::id()));
-    let mut home = Guide::empty(&g.dir);
+    let mut home = Guide::empty(&g.dir, &g.language);
     home.h.state_mut().start_safety_for_test(&data);
     let films = Path::new(FILMS);
     std::fs::create_dir(films).expect("a new folder for the films");
@@ -370,9 +453,7 @@ fn dood(g: &mut Guide) {
     g.click("Next week");
     g.click("Next week");
     g.shot("07-dood-later");
-    let rule = "Hold and drop rules: 11  FIRST BRIDE";
-    let bride = g.h.get_all_by_label_contains("FIRST BRIDE").next();
-    let at = bride.unwrap_or_else(|| panic!("no {rule}")).rect().center();
+    let at = g.containing("FIRST BRIDE").center();
     g.click_at(at);
     g.shot("07-dood-rules");
     g.click("Cancel");
@@ -399,7 +480,7 @@ fn elements(g: &mut Guide) {
         ("Scenes", "scenes"),
         ("Red Flags", "flags"),
     ] {
-        let last = g.h.get_all_by_label(tab).count() - 1;
+        let last = g.all(tab).len() - 1;
         g.click_nth(tab, last);
         g.part(&format!("08-element-{name}"), dialog.0, dialog.1);
     }
@@ -407,15 +488,13 @@ fn elements(g: &mut Guide) {
     g.click("Edit Category");
     g.shot("08-category");
     g.click("Cancel");
-    let animals = g.h.get_all_by_label_contains("Animals").next();
-    let at = animals.expect("Animals").rect().center();
+    let at = g.containing("Animals").center();
     g.click_at(at);
     g.click("Edit GREY WOLF");
     g.click("Links");
     g.part("08-element-links", dialog.0, dialog.1);
     g.click("Cancel");
-    let props = g.h.get_all_by_label_contains("Props").next();
-    let at = props.expect("Props").rect().center();
+    let at = g.containing("Props").center();
     g.click_at(at);
     g.click("Edit DRACULA SEAL RING");
     g.click("Images");
@@ -496,11 +575,15 @@ fn looks(g: &mut Guide) {
     g.preferences(|p| p.theme = ThemeChoice::LightGrey);
     g.click("Calendar");
     g.shot("12-light-grey");
+    let (other, name) = match g.language.as_str() {
+        "en" => ("es", "12-spanish"),
+        _ => ("en", "12-english"),
+    };
     g.preferences(|p| {
         p.theme = ThemeChoice::Dark;
-        p.language = "es".into();
+        p.language = other.into();
     });
-    g.shot("12-spanish");
+    g.shot(name);
 }
 
 fn revisions(g: &mut Guide) {

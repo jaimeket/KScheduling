@@ -2,6 +2,8 @@
 
 **From script to shooting schedule, with *Dracula***
 
+English · [Español](user-guide.es.md)
+
 ![The Board of Dracula, in Whitby](images/04-board-days.png)
 
 This guide takes one film through the whole of KScheduling: from the script to the reports that go out to the crew.

@@ -1,11 +1,19 @@
 # Notes for the designers of the PDF
 
-The text is in [user-guide.md](user-guide.md) and the pictures are in [images](images). This page is for you; it does not
-belong in the PDF.
+| | Text | Pictures |
+|---|---|---|
+| English | [user-guide.md](user-guide.md) | [images](images) |
+| Spanish | [user-guide.es.md](user-guide.es.md) | [images-es](images-es) |
+
+This page is for you; it does not belong in the PDF.
+
+The two guides have the same chapters, pictures and notes in the same order, so one layout serves both. Spanish text is
+longer: leave room for it. The names of its pictures are the same, but for the last chapter: `12-spanish` in the English
+guide is `12-english` in the Spanish one. The Spanish guide has one more tip, in chapter 3, about colors. The film itself is in English in both.
 
 ## The pictures
 
-- All 77 are PNG in RGB, taken at twice the size of the screen. A whole window is 2880 x 1800 pixels: about 24 cm wide at
+- All 77 of each language are PNG in RGB, taken at twice the size of the screen. A whole window is 2880 x 1800 pixels: about 24 cm wide at
   300 dpi.
 - The number at the start of a name is the chapter: `04-sort.png` belongs to chapter 4. A few are used from
   another chapter (`02-import-table.png` was taken with the Board open).
@@ -18,6 +26,7 @@ belong in the PDF.
 ```sh
 cargo run -p kscheduling --example captures -- samples/user-guide/images
 cargo run -p kscheduling --example captures -- samples/user-guide/images board calendar   # only some
+cargo run -p kscheduling --example captures -- --lang es samples/user-guide/images-es
 ```
 
   The parts are start, import, breakdown, board, strips, designer, calendar, dood, elements, reports, flags, panes, looks and
@@ -29,9 +38,9 @@ cargo run -p kscheduling --example captures -- samples/user-guide/images board c
 | In the text | Meant as |
 |---|---|
 | `##` with a number | A chapter: start on a new page, perhaps with a colored strip |
-| `> **Try it.**` | An exercise with the sample film |
-| `> **Tip.**` | Advice |
-| `> **Careful.**` | A warning: the strongest of the three |
+| `> **Try it.**`, `> **Pruébalo.**` | An exercise with the sample film |
+| `> **Tip.**`, `> **Consejo.**` | Advice |
+| `> **Careful.**`, `> **Cuidado.**` | A warning: the strongest of the three |
 | **Bold** in a sentence | A word on the screen |
 | Tables | Reference: keep them whole on a page if you can |
 
