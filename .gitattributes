@@ -1,0 +1,3 @@
+# Text files keep the line endings they are stored with (LF), also on Windows:
+# the tests compare the samples with what the app writes, byte for byte.
+* text=auto eol=lf
