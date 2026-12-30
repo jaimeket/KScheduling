@@ -8,7 +8,7 @@ professional**. It has three goals:
 2. **Close the feature gaps** against MMS 10.16, the current version.
 3. **Be safe to run a real production on**: autosave, backups, templates, printing, signed releases.
 
-The phase 1 plan is in git history (`git show 25dc8ed:plan.md`). Section numbers §2.3, §3.2 to §3.8
+The phase 1 plan is in git history (`git show 371aeea:plan.md`). Section numbers §2.3, §3.2 to §3.8
 and §5.2 keep their meaning, because code comments cite them.
 
 Decisions that stay fixed: Rust, MIT, our own open file format, MMS terminology and shortcuts,
