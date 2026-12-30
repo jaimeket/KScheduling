@@ -1,7 +1,6 @@
 name: Release
-on:
-  push:
-    tags: ["v*"]
+# Started by hand, on the tag to release: Actions > Release > Run workflow.
+on: workflow_dispatch
 jobs:
   macos:
     runs-on: macos-latest

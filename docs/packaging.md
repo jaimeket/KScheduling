@@ -50,8 +50,8 @@ hdiutil verify target/macos/*.dmg
 
 ## Releases
 
-`.github/workflows/release.yml` builds the disk image on a macOS runner when a `v*` tag is
-pushed and attaches it to a draft release. To sign there, add the identity as a certificate in
+`.github/workflows/release.yml` builds the disk image on a macOS runner and attaches it to a
+draft release. Start it by hand, on the tag to release (Actions > Release > Run workflow). To sign there, add the identity as a certificate in
 the runner keychain and set the two variables above as secrets. That workflow has not run yet.
 
 ## Not done yet
