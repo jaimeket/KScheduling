@@ -11,12 +11,12 @@ description = "Sample and large productions for tests and performance checks."
 ksched-core.workspace = true
 ksched-engine.workspace = true
 ksched-io.workspace = true
+ksched-report.workspace = true
 jiff.workspace = true
 
 [dev-dependencies]
 calamine.workspace = true
 ksched-layout.workspace = true
-ksched-report.workspace = true
 
 [lints]
 workspace = true

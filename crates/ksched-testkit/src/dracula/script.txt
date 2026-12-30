@@ -1,0 +1,404 @@
+# DRACULA: an original screenplay breakdown after Bram Stoker's novel of 1897, which is in the public domain.
+# Some lines echo the novel; nothing is taken from a film or another screenplay. Released with KScheduling under the MIT license.
+#
+# = scene | heading | pages | story day | shoot minutes | location | shoot day (M main unit, S second unit, - none)
+# > synopsis
+# action, with {CATEGORY:element} tags; a number in front is a quantity
+# NAME: dialogue
+
+= 1 | INT. HAWKINS LAW OFFICE - DAY | 1 6/8 | D1 | 180 | Lincoln's Inn, London | M24
+> Hawkins sends Harker abroad to close a sale for a foreign count.
+Rain on tall windows. {X:4 law clerks} scratch at ledgers while Hawkins slides a {P:sealed deed box} over the desk.
+MR. HAWKINS: He asked for a man who is young, discreet and does not ask questions.
+JONATHAN HARKER: I have two of the three, sir.
+
+= 2 | EXT. EXETER STATION - DAY | 1 1/8 | D1 | 150 | Heritage Railway, Sussex | M23
+> Mina sees Jonathan off and gives him a travel journal.
+Steam rolls over {X:40 rail passengers} and {X:6 porters}. Mina presses a {P:travel journal} into his hands as the {V:steam locomotive} whistles. {W:travelling tweeds}
+MINA MURRAY: Write everything down. Even the dull parts.
+JONATHAN HARKER: It is a property sale, Mina. It is all dull parts.
+
+= 3 | INT. TRAIN COMPARTMENT - DUSK | 6/8 | D3 | 75 | Heritage Railway, Sussex | M23
+> Harker writes in his journal as the country grows wilder.
+Mountains slide past the glass, a {VFX:window plates} composite. {C:Jonathan Harker} writes in the {P:travel journal}; the ink jumps with the rails.
+
+= 4 | EXT. BISTRITZ INN - DUSK | 2 1/8 | D4 | 210 | Borgo Pass, Romania | M25
+> The villagers beg Harker not to go on. The innkeeper gives him a crucifix.
+{X:25 villagers} go quiet at the name of the castle. The {V:mail coach} waits with its {A:4 coach horses}. The innkeeper hangs a {P:silver crucifix} round his neck.
+INNKEEPER: Tonight of all nights, you would travel?
+JONATHAN HARKER: My client is expecting me.
+INNKEEPER: Yes. That is what I am afraid of.
+
+= 5 | EXT. BORGO PASS - NIGHT | 1 5/8 | N4 | 240 | Borgo Pass, Romania | M25
+> A black carriage takes Harker from the mail coach.
+{SE:low fog} over the road. The {V:mail coach} stops dead and {C:Jonathan Harker} climbs down. A {V:black calèche} comes out of nowhere behind {A:4 black horses}, its driver muffled to the eyes. {EQ:lighting balloon}
+COUNT DRACULA: You are early, my friend.
+{S:Coach driver double} takes the pass at speed.
+
+= 6 | EXT. FOREST ROAD - NIGHT | 1 | N4 | 240 | Borgo Pass, Romania | S5
+> Wolves ring the carriage. The driver sends them away with one gesture.
+Eyes between the trees. {A:6 wolves} close on the {V:black calèche} and {C:Jonathan Harker} inside it. The driver, {C:Count Dracula}, steps down and lifts an arm; they melt into the dark. {S:Harker double} {VFX:wolf pack extension} {SE:low fog}
+
+= 7 | EXT. CASTLE DRACULA - COURTYARD - NIGHT | 1 | N4 | 150 | Hunedoara Castle, Romania | M26
+> Harker is left alone at the door. It opens.
+The {V:black calèche} rattles away and leaves {C:Jonathan Harker}. Chains, bolts, a key in a lock not used for years. An old man holds an {P:antique silver lamp}. {M:Old Dracula prosthetics}
+COUNT DRACULA: Come in freely, Mr. Harker. Leave something of yourself behind.
+
+= 8 | INT. CASTLE DRACULA - GREAT HALL - NIGHT | 2 2/8 | N4 | 300 | Stage A, Castle | M1
+> Supper for one. The Count does not eat, and the wolves sing.
+A fire, a roast, a single plate. {SD:banquet table} {SD:tapestries} {SE:fireplace gag} {M:Old Dracula prosthetics}
+COUNT DRACULA: You will excuse me. I have dined already.
+JONATHAN HARKER: Alone?
+COUNT DRACULA: Very seldom.
+Outside, howling. {SND:wolf howl playback}
+
+= 9 | INT. CASTLE DRACULA - LIBRARY - NIGHT | 1 7/8 | N5 | 210 | Stage A, Castle | M1
+> The Count practises his English and asks about London.
+Shelves of English books, all with cut pages. {SD:English library books} The {P:Carfax deeds} lie open. {M:Old Dracula prosthetics}
+COUNT DRACULA: Here I am known. In London I wish to be nobody.
+JONATHAN HARKER: That, sir, London does for everyone.
+
+= 10 | INT. CASTLE DRACULA - HARKER'S ROOM - DAWN | 1 3/8 | D6 | 210 | Stage A, Castle | M2
+> The shaving mirror shows an empty room. A cut, a drop of blood.
+{C:Jonathan Harker} shaves with a {P:shaving mirror} and {P:straight razor}. A hand on his shoulder; the glass shows nobody. {VFX:mirror removal} {M:blood, shaving cut} {M:Old Dracula prosthetics}
+COUNT DRACULA: Take care how you cut yourself. It is more dangerous here than you think.
+The mirror goes out of the window. {P:breakaway mirror}
+
+= 11 | INT. CASTLE DRACULA - LIBRARY - NIGHT | 2 | N6 | 240 | Stage A, Castle | M2
+> The deeds are signed. The Count finds Mina's photograph.
+Wax drips on the {P:Carfax deeds}. {P:Dracula seal ring} The Count lifts {P:Mina's photograph} from the papers and does not put it down. {M:Old Dracula prosthetics}
+COUNT DRACULA: Who is this?
+JONATHAN HARKER: The reason I am going home.
+COUNT DRACULA: Then you must write to her that you will stay a month.
+
+= 12 | EXT. CASTLE DRACULA - WALL - NIGHT | 4/8 | N8 | 180 | Hunedoara Castle, Romania | M28
+> Harker sees the Count crawl head first down the wall.
+{C:Jonathan Harker} at the window. Below him a shape, cloak spread, going down the stone like a lizard. {S:Dracula double} {EQ:descender rig} {VFX:wire removal} {VFX:castle set extension}
+
+= 13 | INT. CASTLE DRACULA - LADIES' WING - NIGHT | 2 4/8 | N12 | 420 | Stage A, Castle | M3
+> Three women find Harker asleep. The Count claims him.
+{C:Jonathan Harker} wakes on a couch. Dust turns in the moonlight and becomes three women. {VFX:dust to brides} {W:Bride gowns} {SD:cobwebbed bed} {M:fangs} {SEC:closed set}
+FIRST BRIDE: He is young and strong. There are kisses for us all.
+The door bursts. {SE:wind machine}
+COUNT DRACULA: This man belongs to me.
+SECOND BRIDE: And tonight, are we to have nothing?
+He drops a bag that moves. The THIRD BRIDE is already on her knees beside it.
+THIRD BRIDE: Mine.
+
+= 14 | INT. CASTLE DRACULA - CRYPT - DAY | 1 6/8 | D25 | 240 | Stage A, Castle | M4
+> Fifty boxes of earth. In one of them, the Count, asleep and younger.
+{C:Jonathan Harker} counts {SD:earth boxes} by {P:candle lantern}. He lifts a lid: {C:Count Dracula}. {M:Young Dracula makeup} He raises a {P:shovel}; the eyes open. {A:rats}
+
+= 15 | INT. CASTLE DRACULA - HARKER'S ROOM - NIGHT | 1 1/8 | N25 | 135 | Stage A, Castle | M3
+> Locked in, Harker decides to climb.
+He knots the {P:bed-sheet rope} and puts the {P:travel journal} inside his shirt.
+JONATHAN HARKER: At its foot a man may sleep, as a man.
+
+= 16 | EXT. CASTLE DRACULA - WALL - DAY | 6/8 | D26 | 240 | Hunedoara Castle, Romania | M28
+> Harker climbs down the castle wall, and falls.
+Bare hands on bare stone. {C:Jonathan Harker} looks up once. {S:Harker double} {EQ:descender rig} {EQ:technocrane} {VFX:wire removal} {VFX:castle set extension}
+
+= 17 | EXT. WHITBY ABBEY - DAY | 2 2/8 | D30 | 270 | Whitby, Yorkshire | M16
+> Lucy tells Mina of three proposals. Old Swales tells them about the dead.
+Wind, gulls, ruins. {X:12 seaside visitors} {P:parasols} {W:summer day dresses}
+LUCY WESTENRA: Three in one day, Mina! Why can't they let a girl marry three men?
+MR. SWALES: Half them stones is lies, miss. There's nobody under 'em.
+MINA MURRAY: Then where are they, Mr. Swales?
+MR. SWALES: At sea. Where they'll stop, if they've any sense.
+
+= 18 | INT. ASYLUM - SEWARD'S STUDY - DAY | 1 2/8 | D30 | 135 | Stage B, Asylum | M6
+> Seward records his diary: a refusal, and an interesting patient.
+Seward speaks into a {P:phonograph}. {P:wax cylinders} {SD:medical books}
+DR. SEWARD: The lady said no. So I shall work. There is a man here who eats flies.
+
+= 19 | INT. ASYLUM - RENFIELD'S CELL - DAY | 2 | D30 | 240 | Stage B, Asylum | M6
+> Renfield explains the arithmetic of flies, spiders and birds.
+Sugar on the sill. {A:live flies} {A:spiders} {A:sparrows} {W:asylum uniforms} {P:Renfield's notebook}
+RENFIELD: A spider is worth thirty flies. A sparrow is worth a great many spiders.
+DR. SEWARD: And after the sparrow?
+RENFIELD: May I have a kitten, doctor?
+ATTENDANT SIMMONS: He ate the last lot raw, sir.
+
+= 20 | INT. HILLINGHAM - DRAWING ROOM - DAY | 2 3/8 | D31 | 270 | Hillingham House, Hertfordshire | M11
+> The engagement is announced to the two men who lost.
+{X:8 party guests} {X:3 housemaids} {P:champagne service} {SD:party flowers} {MU:string trio playback}
+ARTHUR HOLMWOOD: She has said yes. I thought you should both hear it from me.
+QUINCEY MORRIS: Then I'll drink to the better man, and check his saddle after.
+DR. SEWARD: To Lucy.
+LUCY WESTENRA: Oh, don't all be so noble. It is unbearable.
+MRS. WESTENRA: Lucy. The guests.
+
+= 21 | EXT. DEMETER - DECK - NIGHT | 1 6/8 | N36 | 360 | Stage C, Water Tank | S1
+> A sailor vanishes in the storm. The crew is down to five.
+{SE:rain towers} {SE:wind machine} {MFX:ship gimbal} {X:5 sailors} {S:sailor falls overboard} {EQ:water safety team} {W:oilskins}
+FIRST MATE: That is the third man, Captain!
+CAPTAIN OF THE DEMETER: Then we search her again. Stem to stern.
+
+= 22 | INT. DEMETER - HOLD - NIGHT | 1 4/8 | N37 | 300 | Stage C, Water Tank | S2
+> The mate opens a box. Something stands up.
+One {P:ship's lantern}, swinging. {SD:earth boxes} {MFX:ship gimbal} {A:rats} The mate levers a lid with an {P:axe}. {M:Young Dracula makeup}
+FIRST MATE: It is only earth. Only...
+COUNT DRACULA: Good evening.
+
+= 23 | EXT. DEMETER - HELM - NIGHT | 1 | N38 | 270 | Stage C, Water Tank | S1
+> The captain ties himself to the wheel with a rosary.
+{SE:rain towers} {SE:lightning} {MFX:ship gimbal} {P:rosary} {P:ship's log in a bottle} {W:oilskins}
+CAPTAIN OF THE DEMETER: He shall not have my ship.
+
+= 24 | EXT. WHITBY HARBOUR - NIGHT | 2 | N38 | 360 | Whitby, Yorkshire | M17
+> The Demeter comes in with a dead man at the wheel. A dog leaps ashore.
+{X:50 townspeople} {X:6 coastguards} {SE:rain towers} {SE:lightning} {EQ:searchlight} {VFX:Demeter ship} {A:black dog} {EQ:lighting balloon}
+MR. SWALES: She's coming in under full sail, and there's nobody steering!
+MINA MURRAY: There is. Look at the wheel.
+
+= 25 | EXT. WHITBY HARBOUR - DAY | 1 1/8 | D39 | 150 | Whitby, Yorkshire | M18
+> The coastguard reads the log. Fifty boxes go to the railway.
+{X:6 coastguards} {X:10 carters} {V:horse carts} {A:4 cart horses} {SD:earth boxes} {P:ship's log in a bottle}
+MR. SWALES: A cargo of dirt. Who ships dirt?
+
+= 26 | INT. WHITBY LODGINGS - BEDROOM - NIGHT | 6/8 | N41 | 90 | Stage B, Asylum | M10
+> Mina wakes. Lucy's bed is empty and the door is open.
+{P:candle lantern} {W:Lucy's nightdress} {C:Mina Murray} sits up. The key is still in the lock.
+
+= 27 | EXT. WHITBY ABBEY - NIGHT | 1 4/8 | N41 | 270 | Whitby, Yorkshire | M17
+> Something dark bends over Lucy on the churchyard seat.
+{SE:low fog} {EQ:lighting balloon} {W:Lucy's nightdress} {P:Mina's shawl} Mina runs. Two red points turn towards her, then only the moon. {VFX:red eyes} {M:neck wounds}
+MINA MURRAY: Lucy!
+{S:Mina double} takes the steps three at a time. COUNT DRACULA is a shape and a shadow, no more.
+COUNT DRACULA: Mina.
+
+= 28 | INT. ASYLUM - RENFIELD'S CELL - NIGHT | 1 2/8 | N41 | 150 | Stage B, Asylum | M7
+> Renfield feels his master land.
+{W:asylum uniforms} He sniffs at the window bars like a hound.
+RENFIELD: I don't want to talk to you. You don't count now. The master is at hand.
+ATTENDANT SIMMONS: Sir, I'd put him in the jacket. {P:strait-jacket}
+
+= 29 | EXT. ASYLUM - GROUNDS - NIGHT | 1 3/8 | N42 | 240 | Old Priory, Surrey | M21
+> Renfield escapes over the wall to the chapel of Carfax.
+{SE:low fog} {S:Renfield wall climb} {X:6 asylum attendants} {P:ship's lantern} {EQ:lighting balloon}
+RENFIELD: I am here to do your bidding, master!
+DR. SEWARD: Gently. All of you, gently.
+
+= 30 | INT. HILLINGHAM - LUCY'S BEDROOM - DAY | 1 4/8 | D50 | 165 | Hillingham House, Hertfordshire | M11
+> Lucy is pale and does not know why. Arthur asks Seward for help.
+{M:Lucy pale stage 1} {W:Lucy's nightdress} {P:velvet neck band}
+LUCY WESTENRA: I dream, and in the morning there is less of me.
+ARTHUR HOLMWOOD: Jack, please. As a friend.
+DR. SEWARD: There is one man who might know. He is in Amsterdam.
+
+= 31 | INT. ASYLUM - SEWARD'S STUDY - DAY | 1 5/8 | D52 | 165 | Stage B, Asylum | M7
+> Van Helsing arrives with two bags and no explanation.
+{P:Van Helsing's medical bag} {P:phonograph} {SD:medical books}
+VAN HELSING: You have told me the symptoms. Now tell me what frightened you.
+DR. SEWARD: Nothing did. That is what frightened me.
+
+= 32 | INT. HILLINGHAM - LUCY'S BEDROOM - NIGHT | 2 2/8 | N52 | 300 | Hillingham House, Hertfordshire | M12
+> A transfusion, with Arthur's blood.
+{P:transfusion apparatus} {SE:blood tubing gag} {M:Lucy pale stage 2} {M:neck wounds} {MISC:medical adviser}
+VAN HELSING: She wants blood, and blood she must have. You are the lover? Take off your coat.
+ARTHUR HOLMWOOD: Take all of it.
+DR. SEWARD: Professor. Where did it go?
+VAN HELSING: That is the first sensible question of the evening.
+
+= 33 | INT. HILLINGHAM - LUCY'S BEDROOM - NIGHT | 1 4/8 | N55 | 165 | Hillingham House, Hertfordshire | M12
+> Van Helsing hangs garlic on every window and lock.
+{G:garlic flowers} {M:Lucy pale stage 2} {W:Lucy's nightdress}
+LUCY WESTENRA: Professor, this is only common garlic.
+VAN HELSING: I never jest, Miss Lucy. There is a grim purpose in all I do.
+MRS. WESTENRA: The smell, in a sickroom! I shall open a window.
+
+= 34 | EXT. ZOOLOGICAL GARDENS - NIGHT | 5/8 | N57 | 180 | Old Priory, Surrey | S3
+> The wolf Berserker walks out of his cage towards a tall gentleman.
+Bars bent outwards. {A:grey wolf} {SD:zoo cage} {MFX:bending bars} {SE:low fog} {S:Dracula double}
+
+= 35 | INT. HILLINGHAM - LUCY'S BEDROOM - NIGHT | 2 | N57 | 330 | Hillingham House, Hertfordshire | M13
+> The wolf breaks the window. Mrs. Westenra dies of fright.
+{A:grey wolf} {SE:breakaway window} {S:Mrs. Westenra double} {G:garlic flowers} {M:Lucy pale stage 3} {SE:wind machine}
+MRS. WESTENRA: Lucy, there is something at the glass!
+LUCY WESTENRA: Mother, don't touch the flowers.
+COUNT DRACULA: Lucy.
+
+= 36 | INT. HILLINGHAM - LUCY'S BEDROOM - DAWN | 2 1/8 | D58 | 270 | Hillingham House, Hertfordshire | M14
+> Lucy dies, and for a moment something else looks out of her.
+{M:Lucy pale stage 3} {M:fangs} {W:Lucy's nightdress} {P:silver crucifix}
+LUCY WESTENRA: Arthur, my love. Kiss me.
+VAN HELSING: Not for your life!
+ARTHUR HOLMWOOD: Let go of me!
+QUINCEY MORRIS: Art. Look at her teeth.
+DR. SEWARD: It is over, then.
+VAN HELSING: No. It is only beginning.
+
+= 37 | INT. BUDAPEST HOSPITAL - WARD - DAY | 1 5/8 | D60 | 195 | Stage B, Asylum | M9
+> Mina marries Jonathan at his bedside and seals the journal.
+{X:4 nursing sisters} {X:8 patients} {W:nursing habits} {P:travel journal} {P:wedding ring}
+JONATHAN HARKER: It is all in there. Read it if you want to. I never will.
+MINA MURRAY: Then neither shall I, until duty asks me.
+
+= 38 | EXT. HIGHGATE CEMETERY - DAY | 1 3/8 | D62 | 180 | Highgate Cemetery, London | M19
+> The funeral of Lucy and her mother.
+{X:30 mourners} {V:horse-drawn hearse} {A:2 plumed horses} {G:funeral wreaths} {W:mourning dress} {P:umbrellas}
+QUINCEY MORRIS: Never saw a dead girl look so well.
+VAN HELSING: No. Nor should you.
+ARTHUR HOLMWOOD: She is my wife now, in the sight of God. I gave her my blood.
+DR. SEWARD: Yes, Art. You did.
+
+= 39 | EXT. PICCADILLY - DAY | 1 3/8 | D66 | 210 | Lincoln's Inn, London | M24
+> Harker sees the Count in a London crowd, grown young.
+{X:45 London pedestrians} part round {C:Count Dracula}. {V:2 hansom cabs} {V:horse omnibus} {A:4 cab horses} {M:Young Dracula makeup} {SEC:street closure} {VFX:period clean-up}
+JONATHAN HARKER: It is the man himself. He has grown young.
+MINA MURRAY: Jonathan, who?
+
+= 40 | INT. ASYLUM - SEWARD'S STUDY - NIGHT | 2 2/8 | N68 | 210 | Stage B, Asylum | M8
+> Van Helsing tells Seward who is taking the children.
+{P:newspapers} {P:phonograph} {SD:medical books}
+VAN HELSING: The children say a beautiful lady asked them to walk with her.
+DR. SEWARD: And the wounds were made by the same creature as Miss Lucy's?
+VAN HELSING: I wish it were so. They were made by Miss Lucy.
+
+= 41 | EXT. HIGHGATE CEMETERY - NIGHT | 1 7/8 | N69 | 330 | Highgate Cemetery, London | M20
+> Lucy comes home with a child in her arms.
+{X:small child} {MISC:child chaperone} {SE:low fog} {EQ:lighting balloon} {M:Vampire Lucy makeup} {M:fangs} {W:burial gown} {P:silver crucifix}
+LUCY WESTENRA: Come to me, Arthur. Leave these others.
+ARTHUR HOLMWOOD: Lucy?
+VAN HELSING: Shall I go on with my work, my friend?
+ARTHUR HOLMWOOD: Do as you will.
+QUINCEY MORRIS: God help us all.
+DR. SEWARD: The child is alive.
+
+= 42 | INT. WESTENRA TOMB - DAY | 2 | D70 | 300 | Stage B, Asylum | M10
+> Arthur does what has to be done.
+{P:wooden stake} {P:mallet} {SE:blood pump} {M:Vampire Lucy makeup} {W:burial gown} {SD:lead coffin} {S:Lucy double} {SEC:closed set}
+VAN HELSING: One moment's courage, and it is done.
+ARTHUR HOLMWOOD: Tell me where.
+QUINCEY MORRIS: I'll hold the light.
+DR. SEWARD: That is Lucy's own face.
+
+= 43 | INT. HARKER HOUSE - STUDY - DAY | 1 4/8 | D71 | 135 | Hillingham House, Hertfordshire | M15
+> Mina breaks the seal and types the journal in triplicate.
+{P:travellers' typewriter} {P:travel journal} {P:carbon typescript} {W:mourning dress}
+MINA MURRAY: He is real, Professor.
+VAN HELSING: Madam Mina, you have just told me that your husband is not mad.
+JONATHAN HARKER: It was the doubt that was killing me.
+
+= 44 | INT. ASYLUM - SEWARD'S STUDY - DAY | 3 1/8 | D72 | 330 | Stage B, Asylum | M8
+> The council: what he can do, what he cannot, and how to find fifty boxes.
+{P:London map} {P:carbon typescript} {P:Bible} {SD:council table}
+VAN HELSING: He throws no shadow. He makes no reflection. He may not enter unless he is asked.
+MINA MURRAY: Fifty boxes left Whitby. I have the carrier's book.
+QUINCEY MORRIS: Give me a rifle and a map.
+ARTHUR HOLMWOOD: You have both.
+JONATHAN HARKER: Twenty-nine are next door. I sold him the house.
+DR. SEWARD: Then we begin next door.
+
+= 45 | INT. CARFAX ABBEY - CHAPEL - NIGHT | 2 2/8 | N72 | 360 | Old Priory, Surrey | M21
+> The chapel, the boxes, and ten thousand rats.
+{SD:earth boxes} {A:rats} {VFX:rat swarm} {A:3 terriers} {P:ship's lantern} {P:skeleton keys} {SE:low fog}
+JONATHAN HARKER: Twenty-nine. There should be fifty.
+ARTHUR HOLMWOOD: Something moved. There.
+QUINCEY MORRIS: Whole floor moved.
+VAN HELSING: Arthur, your whistle. Call the dogs!
+DR. SEWARD: He is feeding us to them.
+
+= 46 | INT. ASYLUM - RENFIELD'S CELL - NIGHT | 1 6/8 | N73 | 240 | Stage B, Asylum | M9
+> Renfield refused his master. He tells them what is upstairs.
+{M:Renfield injuries} {W:asylum uniforms} {S:Renfield thrown} {SE:mist through window}
+RENFIELD: I invited him. And then I saw her face, and it was like tea with the water added.
+VAN HELSING: He is here. And we know his purpose.
+DR. SEWARD: Mina.
+ATTENDANT SIMMONS: He's gone, sir.
+
+= 47 | INT. ASYLUM - HARKERS' BEDROOM - NIGHT | 1 7/8 | N73 | 300 | Stage B, Asylum | M10
+> The Count at Mina's bedside. The wafer burns her forehead.
+{SE:mist through window} {M:Young Dracula makeup} {M:Mina forehead scar} {SE:blood tubing gag} {P:silver crucifix} {VFX:Dracula to mist} {SEC:closed set}
+COUNT DRACULA: You, their best beloved one, are now to me flesh of my flesh.
+VAN HELSING: Back! In that name, back!
+JONATHAN HARKER: Mina!
+MINA MURRAY: Unclean. I am unclean.
+
+= 48 | INT. CARFAX ABBEY - CHAPEL - DAY | 1 2/8 | D74 | 180 | Old Priory, Surrey | M22
+> They seal the boxes one by one.
+{SD:earth boxes} {P:screwdrivers} {P:Bible} {P:ship's lantern}
+VAN HELSING: This earth, so holy, he has made it his bed. We make it holy again.
+ARTHUR HOLMWOOD: Twenty-nine. Then the ones in town.
+QUINCEY MORRIS: One left at the end of the day. I'd lay money.
+
+= 49 | INT. PICCADILLY HOUSE - DINING ROOM - DAY | 2 1/8 | D74 | 330 | Old Priory, Surrey | M22
+> The Count walks into the trap, and out of the window.
+{P:kukri knife} {P:Quincey's bowie knife} {P:gold coins} {SE:breakaway window} {S:Dracula double} {S:Harker double} {M:Young Dracula makeup}
+JONATHAN HARKER: Now!
+COUNT DRACULA: You think to baffle me, you with your pale faces all in a row. My revenge is only begun.
+QUINCEY MORRIS: He bleeds money. Look at that.
+DR. SEWARD: He is afraid of us.
+VAN HELSING: He is afraid of time. One box, my friends. One box only.
+
+= 50 | INT. ASYLUM - SEWARD'S STUDY - DAWN | 1 3/8 | D75 | 135 | Stage B, Asylum | M9
+> Under hypnosis Mina hears water, and an anchor chain.
+{P:pocket watch} {M:Mina forehead scar} {SND:ship's hold playback}
+VAN HELSING: What do you hear?
+MINA MURRAY: Water. It is dark. Chains, and men running overhead.
+JONATHAN HARKER: A ship. He is running.
+
+= 51 | EXT. LONDON DOCKS - DUSK | 1 | D75 | 180 | | -
+> They miss the Czarina Catherine by a tide.
+{X:20 dockers} {V:steam tug} {SE:low fog} {VFX:docks extension}
+ARTHUR HOLMWOOD: Varna. She is bound for Varna.
+QUINCEY MORRIS: Then so are we.
+
+= 52 | INT. ORIENT EXPRESS - SALOON - NIGHT | 1 6/8 | N79 | 210 | Heritage Railway, Sussex | M23
+> Across Europe. Mina makes them promise to kill her if it comes to that.
+{X:10 first class travellers} {X:2 stewards} {VFX:window plates} {P:Winchester rifles} {P:railway timetable} {M:Mina forehead scar}
+MINA MURRAY: If I change, you will all do for me what you did for Lucy. Promise.
+QUINCEY MORRIS: I promise.
+ARTHUR HOLMWOOD: And I.
+DR. SEWARD: And I.
+JONATHAN HARKER: Must I too?
+VAN HELSING: You too, my child. You first.
+
+= 53 | EXT. SERETH RIVER - DAY | 1 1/8 | D92 | 270 | Bicaz Lake, Romania | S4
+> Arthur and Jonathan chase the raft by steam launch.
+{V:steam launch} {V:timber raft} {X:8 raftsmen} {P:Winchester rifles} {EQ:camera boat} {EQ:water safety team} {EQ:drone unit}
+ARTHUR HOLMWOOD: She won't take more steam!
+JONATHAN HARKER: She will take it.
+
+= 54 | EXT. BORGO PASS - CAMP - NIGHT | 2 1/8 | N93 | 330 | Borgo Pass, Romania | M29
+> Van Helsing draws a circle round Mina. The brides call to their sister.
+{SE:snow machines} {SE:camp fire} {A:2 coach horses} {V:travelling carriage} {W:Bride gowns} {W:winter furs} {M:Mina forehead scar} {M:fangs} {VFX:dust to brides} {EQ:lighting balloon}
+FIRST BRIDE: Come, sister. Come to us.
+SECOND BRIDE: The circle is cold, sister.
+THIRD BRIDE: Come.
+MINA MURRAY: They cannot come in. And I cannot go out. That is good, Professor.
+VAN HELSING: That is what I wished to know. And feared.
+
+= 55 | INT. CASTLE DRACULA - CRYPT - DAY | 1 5/8 | D94 | 270 | Stage A, Castle | M5
+> Van Helsing does his butcher's work, three times.
+{P:wooden stake} {P:mallet} {P:Van Helsing's medical bag} {SE:blood pump} {VFX:brides to dust} {W:Bride gowns} {M:fangs} {SD:stone tombs}
+VAN HELSING: I am an old man, and I was nearly too late. She was so fair to look on.
+FIRST BRIDE opens her eyes. SECOND BRIDE and THIRD BRIDE sleep on.
+FIRST BRIDE: Stay.
+SECOND BRIDE: Stay.
+THIRD BRIDE: Stay.
+
+= 56 | EXT. CASTLE ROAD - DUSK | 1 4/8 | D94 | 360 | Borgo Pass, Romania | S5
+> Riders, a cart, the sun going down.
+{X:12 escort riders} {A:14 riding horses} {V:leiter-wagon} {S:6 stunt riders} {S:cart turnover} {SE:snow machines} {EQ:tracking vehicle} {EQ:drone unit} {P:Winchester rifles}
+
+= 57 | EXT. CASTLE ROAD - GATE - DUSK | 3 2/8 | D94 | 540 | Hunedoara Castle, Romania | M26
+> The last box, the last light. Quincey's knife and Jonathan's.
+{X:12 escort riders} {A:6 riding horses} {V:leiter-wagon} {SE:snow machines} {P:kukri knife} {P:Quincey's bowie knife} {P:Winchester rifles} {S:knife fight} {VFX:Dracula to dust} {M:Dracula aged} {M:Mina forehead scar} {M:Quincey wound} {W:winter furs}
+JONATHAN HARKER: The sun! Get the lid off!
+COUNT DRACULA: Too late.
+QUINCEY MORRIS: Not by my watch.
+MINA MURRAY: Look at his face. There is peace in it.
+VAN HELSING: The scar, Madam Mina. It is gone.
+ARTHUR HOLMWOOD: Quincey. Lie still.
+DR. SEWARD: Let him talk.
+QUINCEY MORRIS: It was worth it. Look. Just look at her.
+
+= 58 | EXT. CASTLE DRACULA - COURTYARD - DAY | 1 3/8 | D800 | 180 | Hunedoara Castle, Romania | M27
+> Seven years later, a boy named Quincey runs through the ruins.
+{X:young Quincey Harker} {MISC:child chaperone} {G:wild flowers} {W:summer day dresses} {V:travelling carriage} {EQ:drone unit}
+MINA MURRAY: He has all your names. We only call him by the one.
+VAN HELSING: We want no proofs. We ask nobody to believe us.
+JONATHAN HARKER: It is only a pile of papers, Professor.
+ARTHUR HOLMWOOD: Come on, young Quincey. I'll race you to the gate.
+DR. SEWARD: End of the diary.

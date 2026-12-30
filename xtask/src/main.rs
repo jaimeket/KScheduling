@@ -26,7 +26,8 @@ fn main() -> Result<()> {
         }
         Some("sample") => {
             sample::write(&root().join("samples"))?;
-            println!("wrote samples/night-train.fdx and samples/night-train.ksched");
+            sample::write_dracula(&root().join("samples/dracula"))?;
+            println!("wrote samples/night-train.* and samples/dracula");
             Ok(())
         }
         Some("guides") => {

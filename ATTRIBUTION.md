@@ -20,6 +20,10 @@ No code was copied; the layouts in these projects were followed.
 - **Universal Schedule Standard**, <https://github.com/UniversalScheduleStandard>. Copyright (c) 2022 Universal
   Schedule Standard. `crates/ksched-io/src/uss.rs` follows version 1.0.0 and the schema of its validator.
 
+## Sample film
+*Dracula*, in `samples/dracula`, is our own adaptation of the novel by Bram Stoker (1897), which is in the public domain.
+Some lines echo the novel. The pictures in it are ours.
+
 ## Trademarks
 "Movie Magic" and "Entertainment Partners" are trademarks of their owners. KScheduling is an
 independent project and uses no EP artwork, text or code. It does not read `.mmsx` files.

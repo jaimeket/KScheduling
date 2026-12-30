@@ -1,0 +1,1264 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5">
+  <Content>
+    <Paragraph Number="1" Type="Scene Heading">
+      <SceneProperties Length="1 6/8" Page="1" Title=""><Summary><Paragraph><Text>Hawkins sends Harker abroad to close a sale for a foreign count.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="1">INT. HAWKINS LAW OFFICE - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Rain on tall windows. </Text><Text TagNumber="2">4 law clerks</Text><Text> scratch at ledgers while Hawkins slides a </Text><Text TagNumber="3">sealed deed box</Text><Text> over the desk.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MR. HAWKINS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He asked for a man who is young, discreet and does not ask questions.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I have two of the three, sir.</Text></Paragraph>
+    <Paragraph Number="2" Type="Scene Heading">
+      <SceneProperties Length="1 1/8" Page="2" Title=""><Summary><Paragraph><Text>Mina sees Jonathan off and gives him a travel journal.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="4">EXT. EXETER STATION - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Steam rolls over </Text><Text TagNumber="5">40 rail passengers</Text><Text> and </Text><Text TagNumber="6">6 porters</Text><Text>. Mina presses a </Text><Text TagNumber="7">travel journal</Text><Text> into his hands as the </Text><Text TagNumber="8">steam locomotive</Text><Text> whistles. </Text><Text TagNumber="9">travelling tweeds</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Write everything down. Even the dull parts.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It is a property sale, Mina. It is all dull parts.</Text></Paragraph>
+    <Paragraph Number="3" Type="Scene Heading">
+      <SceneProperties Length="6/8" Page="3" Title=""><Summary><Paragraph><Text>Harker writes in his journal as the country grows wilder.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="10">INT. TRAIN COMPARTMENT - DUSK</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Mountains slide past the glass, a </Text><Text TagNumber="11">window plates</Text><Text> composite. </Text><Text TagNumber="12">Jonathan Harker</Text><Text> writes in the </Text><Text TagNumber="13">travel journal</Text><Text>; the ink jumps with the rails.</Text></Paragraph>
+    <Paragraph Number="4" Type="Scene Heading">
+      <SceneProperties Length="2 1/8" Page="4" Title=""><Summary><Paragraph><Text>The villagers beg Harker not to go on. The innkeeper gives him a crucifix.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="14">EXT. BISTRITZ INN - DUSK</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="15">25 villagers</Text><Text> go quiet at the name of the castle. The </Text><Text TagNumber="16">mail coach</Text><Text> waits with its </Text><Text TagNumber="17">4 coach horses</Text><Text>. The innkeeper hangs a </Text><Text TagNumber="18">silver crucifix</Text><Text> round his neck.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>INNKEEPER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Tonight of all nights, you would travel?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>My client is expecting me.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>INNKEEPER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Yes. That is what I am afraid of.</Text></Paragraph>
+    <Paragraph Number="5" Type="Scene Heading">
+      <SceneProperties Length="1 5/8" Page="6" Title=""><Summary><Paragraph><Text>A black carriage takes Harker from the mail coach.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="19">EXT. BORGO PASS - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="20">low fog</Text><Text> over the road. The </Text><Text TagNumber="21">mail coach</Text><Text> stops dead and </Text><Text TagNumber="22">Jonathan Harker</Text><Text> climbs down. A </Text><Text TagNumber="23">black calèche</Text><Text> comes out of nowhere behind </Text><Text TagNumber="24">4 black horses</Text><Text>, its driver muffled to the eyes. </Text><Text TagNumber="25">lighting balloon</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>You are early, my friend.</Text></Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="26">Coach driver double</Text><Text> takes the pass at speed.</Text></Paragraph>
+    <Paragraph Number="6" Type="Scene Heading">
+      <SceneProperties Length="1" Page="8" Title=""><Summary><Paragraph><Text>Wolves ring the carriage. The driver sends them away with one gesture.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="27">EXT. FOREST ROAD - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Eyes between the trees. </Text><Text TagNumber="28">6 wolves</Text><Text> close on the </Text><Text TagNumber="29">black calèche</Text><Text> and </Text><Text TagNumber="30">Jonathan Harker</Text><Text> inside it. The driver, </Text><Text TagNumber="31">Count Dracula</Text><Text>, steps down and lifts an arm; they melt into the dark. </Text><Text TagNumber="32">Harker double</Text><Text> </Text><Text TagNumber="33">wolf pack extension</Text><Text> </Text><Text TagNumber="34">low fog</Text></Paragraph>
+    <Paragraph Number="7" Type="Scene Heading">
+      <SceneProperties Length="1" Page="9" Title=""><Summary><Paragraph><Text>Harker is left alone at the door. It opens.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="35">EXT. CASTLE DRACULA - COURTYARD - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>The </Text><Text TagNumber="36">black calèche</Text><Text> rattles away and leaves </Text><Text TagNumber="37">Jonathan Harker</Text><Text>. Chains, bolts, a key in a lock not used for years. An old man holds an </Text><Text TagNumber="38">antique silver lamp</Text><Text>. </Text><Text TagNumber="39">Old Dracula prosthetics</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Come in freely, Mr. Harker. Leave something of yourself behind.</Text></Paragraph>
+    <Paragraph Number="8" Type="Scene Heading">
+      <SceneProperties Length="2 2/8" Page="10" Title=""><Summary><Paragraph><Text>Supper for one. The Count does not eat, and the wolves sing.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="40">INT. CASTLE DRACULA - GREAT HALL - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>A fire, a roast, a single plate. </Text><Text TagNumber="41">banquet table</Text><Text> </Text><Text TagNumber="42">tapestries</Text><Text> </Text><Text TagNumber="43">fireplace gag</Text><Text> </Text><Text TagNumber="44">Old Dracula prosthetics</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>You will excuse me. I have dined already.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Alone?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Very seldom.</Text></Paragraph>
+    <Paragraph Type="Action"><Text>Outside, howling. </Text><Text TagNumber="45">wolf howl playback</Text></Paragraph>
+    <Paragraph Number="9" Type="Scene Heading">
+      <SceneProperties Length="1 7/8" Page="12" Title=""><Summary><Paragraph><Text>The Count practises his English and asks about London.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="46">INT. CASTLE DRACULA - LIBRARY - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Shelves of English books, all with cut pages. </Text><Text TagNumber="47">English library books</Text><Text> The </Text><Text TagNumber="48">Carfax deeds</Text><Text> lie open. </Text><Text TagNumber="49">Old Dracula prosthetics</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Here I am known. In London I wish to be nobody.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>That, sir, London does for everyone.</Text></Paragraph>
+    <Paragraph Number="10" Type="Scene Heading">
+      <SceneProperties Length="1 3/8" Page="14" Title=""><Summary><Paragraph><Text>The shaving mirror shows an empty room. A cut, a drop of blood.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="50">INT. CASTLE DRACULA - HARKER'S ROOM - DAWN</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="51">Jonathan Harker</Text><Text> shaves with a </Text><Text TagNumber="52">shaving mirror</Text><Text> and </Text><Text TagNumber="53">straight razor</Text><Text>. A hand on his shoulder; the glass shows nobody. </Text><Text TagNumber="54">mirror removal</Text><Text> </Text><Text TagNumber="55">blood, shaving cut</Text><Text> </Text><Text TagNumber="56">Old Dracula prosthetics</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Take care how you cut yourself. It is more dangerous here than you think.</Text></Paragraph>
+    <Paragraph Type="Action"><Text>The mirror goes out of the window. </Text><Text TagNumber="57">breakaway mirror</Text></Paragraph>
+    <Paragraph Number="11" Type="Scene Heading">
+      <SceneProperties Length="2" Page="15" Title=""><Summary><Paragraph><Text>The deeds are signed. The Count finds Mina's photograph.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="58">INT. CASTLE DRACULA - LIBRARY - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Wax drips on the </Text><Text TagNumber="59">Carfax deeds</Text><Text>. </Text><Text TagNumber="60">Dracula seal ring</Text><Text> The Count lifts </Text><Text TagNumber="61">Mina's photograph</Text><Text> from the papers and does not put it down. </Text><Text TagNumber="62">Old Dracula prosthetics</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Who is this?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The reason I am going home.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Then you must write to her that you will stay a month.</Text></Paragraph>
+    <Paragraph Number="12" Type="Scene Heading">
+      <SceneProperties Length="4/8" Page="17" Title=""><Summary><Paragraph><Text>Harker sees the Count crawl head first down the wall.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="63">EXT. CASTLE DRACULA - WALL - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="64">Jonathan Harker</Text><Text> at the window. Below him a shape, cloak spread, going down the stone like a lizard. </Text><Text TagNumber="65">Dracula double</Text><Text> </Text><Text TagNumber="66">descender rig</Text><Text> </Text><Text TagNumber="67">wire removal</Text><Text> </Text><Text TagNumber="68">castle set extension</Text></Paragraph>
+    <Paragraph Number="13" Type="Scene Heading">
+      <SceneProperties Length="2 4/8" Page="18" Title=""><Summary><Paragraph><Text>Three women find Harker asleep. The Count claims him.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="69">INT. CASTLE DRACULA - LADIES' WING - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="70">Jonathan Harker</Text><Text> wakes on a couch. Dust turns in the moonlight and becomes three women. </Text><Text TagNumber="71">dust to brides</Text><Text> </Text><Text TagNumber="72">Bride gowns</Text><Text> </Text><Text TagNumber="73">cobwebbed bed</Text><Text> </Text><Text TagNumber="74">fangs</Text><Text> </Text><Text TagNumber="75">closed set</Text></Paragraph>
+    <Paragraph Type="Character"><Text>FIRST BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He is young and strong. There are kisses for us all.</Text></Paragraph>
+    <Paragraph Type="Action"><Text>The door bursts. </Text><Text TagNumber="76">wind machine</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>This man belongs to me.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>SECOND BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>And tonight, are we to have nothing?</Text></Paragraph>
+    <Paragraph Type="Action"><Text>He drops a bag that moves. The THIRD BRIDE is already on her knees beside it.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>THIRD BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Mine.</Text></Paragraph>
+    <Paragraph Number="14" Type="Scene Heading">
+      <SceneProperties Length="1 6/8" Page="20" Title=""><Summary><Paragraph><Text>Fifty boxes of earth. In one of them, the Count, asleep and younger.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="77">INT. CASTLE DRACULA - CRYPT - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="78">Jonathan Harker</Text><Text> counts </Text><Text TagNumber="79">earth boxes</Text><Text> by </Text><Text TagNumber="80">candle lantern</Text><Text>. He lifts a lid: </Text><Text TagNumber="81">Count Dracula</Text><Text>. </Text><Text TagNumber="82">Young Dracula makeup</Text><Text> He raises a </Text><Text TagNumber="83">shovel</Text><Text>; the eyes open. </Text><Text TagNumber="84">rats</Text></Paragraph>
+    <Paragraph Number="15" Type="Scene Heading">
+      <SceneProperties Length="1 1/8" Page="22" Title=""><Summary><Paragraph><Text>Locked in, Harker decides to climb.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="85">INT. CASTLE DRACULA - HARKER'S ROOM - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>He knots the </Text><Text TagNumber="86">bed-sheet rope</Text><Text> and puts the </Text><Text TagNumber="87">travel journal</Text><Text> inside his shirt.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>At its foot a man may sleep, as a man.</Text></Paragraph>
+    <Paragraph Number="16" Type="Scene Heading">
+      <SceneProperties Length="6/8" Page="23" Title=""><Summary><Paragraph><Text>Harker climbs down the castle wall, and falls.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="88">EXT. CASTLE DRACULA - WALL - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Bare hands on bare stone. </Text><Text TagNumber="89">Jonathan Harker</Text><Text> looks up once. </Text><Text TagNumber="90">Harker double</Text><Text> </Text><Text TagNumber="91">descender rig</Text><Text> </Text><Text TagNumber="92">technocrane</Text><Text> </Text><Text TagNumber="93">wire removal</Text><Text> </Text><Text TagNumber="94">castle set extension</Text></Paragraph>
+    <Paragraph Number="17" Type="Scene Heading">
+      <SceneProperties Length="2 2/8" Page="24" Title=""><Summary><Paragraph><Text>Lucy tells Mina of three proposals. Old Swales tells them about the dead.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="95">EXT. WHITBY ABBEY - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Wind, gulls, ruins. </Text><Text TagNumber="96">12 seaside visitors</Text><Text> </Text><Text TagNumber="97">parasols</Text><Text> </Text><Text TagNumber="98">summer day dresses</Text></Paragraph>
+    <Paragraph Type="Character"><Text>LUCY WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Three in one day, Mina! Why can't they let a girl marry three men?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MR. SWALES</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Half them stones is lies, miss. There's nobody under 'em.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Then where are they, Mr. Swales?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MR. SWALES</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>At sea. Where they'll stop, if they've any sense.</Text></Paragraph>
+    <Paragraph Number="18" Type="Scene Heading">
+      <SceneProperties Length="1 2/8" Page="26" Title=""><Summary><Paragraph><Text>Seward records his diary: a refusal, and an interesting patient.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="99">INT. ASYLUM - SEWARD'S STUDY - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Seward speaks into a </Text><Text TagNumber="100">phonograph</Text><Text>. </Text><Text TagNumber="101">wax cylinders</Text><Text> </Text><Text TagNumber="102">medical books</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The lady said no. So I shall work. There is a man here who eats flies.</Text></Paragraph>
+    <Paragraph Number="19" Type="Scene Heading">
+      <SceneProperties Length="2" Page="28" Title=""><Summary><Paragraph><Text>Renfield explains the arithmetic of flies, spiders and birds.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="103">INT. ASYLUM - RENFIELD'S CELL - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Sugar on the sill. </Text><Text TagNumber="104">live flies</Text><Text> </Text><Text TagNumber="105">spiders</Text><Text> </Text><Text TagNumber="106">sparrows</Text><Text> </Text><Text TagNumber="107">asylum uniforms</Text><Text> </Text><Text TagNumber="108">Renfield's notebook</Text></Paragraph>
+    <Paragraph Type="Character"><Text>RENFIELD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>A spider is worth thirty flies. A sparrow is worth a great many spiders.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>And after the sparrow?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>RENFIELD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>May I have a kitten, doctor?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ATTENDANT SIMMONS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He ate the last lot raw, sir.</Text></Paragraph>
+    <Paragraph Number="20" Type="Scene Heading">
+      <SceneProperties Length="2 3/8" Page="30" Title=""><Summary><Paragraph><Text>The engagement is announced to the two men who lost.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="109">INT. HILLINGHAM - DRAWING ROOM - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="110">8 party guests</Text><Text> </Text><Text TagNumber="111">3 housemaids</Text><Text> </Text><Text TagNumber="112">champagne service</Text><Text> </Text><Text TagNumber="113">party flowers</Text><Text> </Text><Text TagNumber="114">string trio playback</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>She has said yes. I thought you should both hear it from me.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Then I'll drink to the better man, and check his saddle after.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>To Lucy.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>LUCY WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Oh, don't all be so noble. It is unbearable.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MRS. WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Lucy. The guests.</Text></Paragraph>
+    <Paragraph Number="21" Type="Scene Heading">
+      <SceneProperties Length="1 6/8" Page="32" Title=""><Summary><Paragraph><Text>A sailor vanishes in the storm. The crew is down to five.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="115">EXT. DEMETER - DECK - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="116">rain towers</Text><Text> </Text><Text TagNumber="117">wind machine</Text><Text> </Text><Text TagNumber="118">ship gimbal</Text><Text> </Text><Text TagNumber="119">5 sailors</Text><Text> </Text><Text TagNumber="120">sailor falls overboard</Text><Text> </Text><Text TagNumber="121">water safety team</Text><Text> </Text><Text TagNumber="122">oilskins</Text></Paragraph>
+    <Paragraph Type="Character"><Text>FIRST MATE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>That is the third man, Captain!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>CAPTAIN OF THE DEMETER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Then we search her again. Stem to stern.</Text></Paragraph>
+    <Paragraph Number="22" Type="Scene Heading">
+      <SceneProperties Length="1 4/8" Page="34" Title=""><Summary><Paragraph><Text>The mate opens a box. Something stands up.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="123">INT. DEMETER - HOLD - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>One </Text><Text TagNumber="124">ship's lantern</Text><Text>, swinging. </Text><Text TagNumber="125">earth boxes</Text><Text> </Text><Text TagNumber="126">ship gimbal</Text><Text> </Text><Text TagNumber="127">rats</Text><Text> The mate levers a lid with an </Text><Text TagNumber="128">axe</Text><Text>. </Text><Text TagNumber="129">Young Dracula makeup</Text></Paragraph>
+    <Paragraph Type="Character"><Text>FIRST MATE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It is only earth. Only...</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Good evening.</Text></Paragraph>
+    <Paragraph Number="23" Type="Scene Heading">
+      <SceneProperties Length="1" Page="35" Title=""><Summary><Paragraph><Text>The captain ties himself to the wheel with a rosary.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="130">EXT. DEMETER - HELM - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="131">rain towers</Text><Text> </Text><Text TagNumber="132">lightning</Text><Text> </Text><Text TagNumber="133">ship gimbal</Text><Text> </Text><Text TagNumber="134">rosary</Text><Text> </Text><Text TagNumber="135">ship's log in a bottle</Text><Text> </Text><Text TagNumber="136">oilskins</Text></Paragraph>
+    <Paragraph Type="Character"><Text>CAPTAIN OF THE DEMETER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He shall not have my ship.</Text></Paragraph>
+    <Paragraph Number="24" Type="Scene Heading">
+      <SceneProperties Length="2" Page="36" Title=""><Summary><Paragraph><Text>The Demeter comes in with a dead man at the wheel. A dog leaps ashore.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="137">EXT. WHITBY HARBOUR - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="138">50 townspeople</Text><Text> </Text><Text TagNumber="139">6 coastguards</Text><Text> </Text><Text TagNumber="140">rain towers</Text><Text> </Text><Text TagNumber="141">lightning</Text><Text> </Text><Text TagNumber="142">searchlight</Text><Text> </Text><Text TagNumber="143">Demeter ship</Text><Text> </Text><Text TagNumber="144">black dog</Text><Text> </Text><Text TagNumber="145">lighting balloon</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MR. SWALES</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>She's coming in under full sail, and there's nobody steering!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>There is. Look at the wheel.</Text></Paragraph>
+    <Paragraph Number="25" Type="Scene Heading">
+      <SceneProperties Length="1 1/8" Page="38" Title=""><Summary><Paragraph><Text>The coastguard reads the log. Fifty boxes go to the railway.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="146">EXT. WHITBY HARBOUR - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="147">6 coastguards</Text><Text> </Text><Text TagNumber="148">10 carters</Text><Text> </Text><Text TagNumber="149">horse carts</Text><Text> </Text><Text TagNumber="150">4 cart horses</Text><Text> </Text><Text TagNumber="151">earth boxes</Text><Text> </Text><Text TagNumber="152">ship's log in a bottle</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MR. SWALES</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>A cargo of dirt. Who ships dirt?</Text></Paragraph>
+    <Paragraph Number="26" Type="Scene Heading">
+      <SceneProperties Length="6/8" Page="39" Title=""><Summary><Paragraph><Text>Mina wakes. Lucy's bed is empty and the door is open.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="153">INT. WHITBY LODGINGS - BEDROOM - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="154">candle lantern</Text><Text> </Text><Text TagNumber="155">Lucy's nightdress</Text><Text> </Text><Text TagNumber="156">Mina Murray</Text><Text> sits up. The key is still in the lock.</Text></Paragraph>
+    <Paragraph Number="27" Type="Scene Heading">
+      <SceneProperties Length="1 4/8" Page="40" Title=""><Summary><Paragraph><Text>Something dark bends over Lucy on the churchyard seat.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="157">EXT. WHITBY ABBEY - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="158">low fog</Text><Text> </Text><Text TagNumber="159">lighting balloon</Text><Text> </Text><Text TagNumber="160">Lucy's nightdress</Text><Text> </Text><Text TagNumber="161">Mina's shawl</Text><Text> Mina runs. Two red points turn towards her, then only the moon. </Text><Text TagNumber="162">red eyes</Text><Text> </Text><Text TagNumber="163">neck wounds</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Lucy!</Text></Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="164">Mina double</Text><Text> takes the steps three at a time. COUNT DRACULA is a shape and a shadow, no more.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Mina.</Text></Paragraph>
+    <Paragraph Number="28" Type="Scene Heading">
+      <SceneProperties Length="1 2/8" Page="42" Title=""><Summary><Paragraph><Text>Renfield feels his master land.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="165">INT. ASYLUM - RENFIELD'S CELL - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="166">asylum uniforms</Text><Text> He sniffs at the window bars like a hound.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>RENFIELD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I don't want to talk to you. You don't count now. The master is at hand.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ATTENDANT SIMMONS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Sir, I'd put him in the jacket. {P:strait-jacket}</Text></Paragraph>
+    <Paragraph Number="29" Type="Scene Heading">
+      <SceneProperties Length="1 3/8" Page="43" Title=""><Summary><Paragraph><Text>Renfield escapes over the wall to the chapel of Carfax.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="167">EXT. ASYLUM - GROUNDS - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="168">low fog</Text><Text> </Text><Text TagNumber="169">Renfield wall climb</Text><Text> </Text><Text TagNumber="170">6 asylum attendants</Text><Text> </Text><Text TagNumber="171">ship's lantern</Text><Text> </Text><Text TagNumber="172">lighting balloon</Text></Paragraph>
+    <Paragraph Type="Character"><Text>RENFIELD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I am here to do your bidding, master!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Gently. All of you, gently.</Text></Paragraph>
+    <Paragraph Number="30" Type="Scene Heading">
+      <SceneProperties Length="1 4/8" Page="44" Title=""><Summary><Paragraph><Text>Lucy is pale and does not know why. Arthur asks Seward for help.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="173">INT. HILLINGHAM - LUCY'S BEDROOM - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="174">Lucy pale stage 1</Text><Text> </Text><Text TagNumber="175">Lucy's nightdress</Text><Text> </Text><Text TagNumber="176">velvet neck band</Text></Paragraph>
+    <Paragraph Type="Character"><Text>LUCY WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I dream, and in the morning there is less of me.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Jack, please. As a friend.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>There is one man who might know. He is in Amsterdam.</Text></Paragraph>
+    <Paragraph Number="31" Type="Scene Heading">
+      <SceneProperties Length="1 5/8" Page="46" Title=""><Summary><Paragraph><Text>Van Helsing arrives with two bags and no explanation.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="177">INT. ASYLUM - SEWARD'S STUDY - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="178">Van Helsing's medical bag</Text><Text> </Text><Text TagNumber="179">phonograph</Text><Text> </Text><Text TagNumber="180">medical books</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>You have told me the symptoms. Now tell me what frightened you.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Nothing did. That is what frightened me.</Text></Paragraph>
+    <Paragraph Number="32" Type="Scene Heading">
+      <SceneProperties Length="2 2/8" Page="47" Title=""><Summary><Paragraph><Text>A transfusion, with Arthur's blood.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="181">INT. HILLINGHAM - LUCY'S BEDROOM - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="182">transfusion apparatus</Text><Text> </Text><Text TagNumber="183">blood tubing gag</Text><Text> </Text><Text TagNumber="184">Lucy pale stage 2</Text><Text> </Text><Text TagNumber="185">neck wounds</Text><Text> </Text><Text TagNumber="186">medical adviser</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>She wants blood, and blood she must have. You are the lover? Take off your coat.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Take all of it.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Professor. Where did it go?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>That is the first sensible question of the evening.</Text></Paragraph>
+    <Paragraph Number="33" Type="Scene Heading">
+      <SceneProperties Length="1 4/8" Page="50" Title=""><Summary><Paragraph><Text>Van Helsing hangs garlic on every window and lock.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="187">INT. HILLINGHAM - LUCY'S BEDROOM - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="188">garlic flowers</Text><Text> </Text><Text TagNumber="189">Lucy pale stage 2</Text><Text> </Text><Text TagNumber="190">Lucy's nightdress</Text></Paragraph>
+    <Paragraph Type="Character"><Text>LUCY WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Professor, this is only common garlic.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I never jest, Miss Lucy. There is a grim purpose in all I do.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MRS. WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The smell, in a sickroom! I shall open a window.</Text></Paragraph>
+    <Paragraph Number="34" Type="Scene Heading">
+      <SceneProperties Length="5/8" Page="51" Title=""><Summary><Paragraph><Text>The wolf Berserker walks out of his cage towards a tall gentleman.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="191">EXT. ZOOLOGICAL GARDENS - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text>Bars bent outwards. </Text><Text TagNumber="192">grey wolf</Text><Text> </Text><Text TagNumber="193">zoo cage</Text><Text> </Text><Text TagNumber="194">bending bars</Text><Text> </Text><Text TagNumber="195">low fog</Text><Text> </Text><Text TagNumber="196">Dracula double</Text></Paragraph>
+    <Paragraph Number="35" Type="Scene Heading">
+      <SceneProperties Length="2" Page="52" Title=""><Summary><Paragraph><Text>The wolf breaks the window. Mrs. Westenra dies of fright.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="197">INT. HILLINGHAM - LUCY'S BEDROOM - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="198">grey wolf</Text><Text> </Text><Text TagNumber="199">breakaway window</Text><Text> </Text><Text TagNumber="200">Mrs. Westenra double</Text><Text> </Text><Text TagNumber="201">garlic flowers</Text><Text> </Text><Text TagNumber="202">Lucy pale stage 3</Text><Text> </Text><Text TagNumber="203">wind machine</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MRS. WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Lucy, there is something at the glass!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>LUCY WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Mother, don't touch the flowers.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Lucy.</Text></Paragraph>
+    <Paragraph Number="36" Type="Scene Heading">
+      <SceneProperties Length="2 1/8" Page="54" Title=""><Summary><Paragraph><Text>Lucy dies, and for a moment something else looks out of her.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="204">INT. HILLINGHAM - LUCY'S BEDROOM - DAWN</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="205">Lucy pale stage 3</Text><Text> </Text><Text TagNumber="206">fangs</Text><Text> </Text><Text TagNumber="207">Lucy's nightdress</Text><Text> </Text><Text TagNumber="208">silver crucifix</Text></Paragraph>
+    <Paragraph Type="Character"><Text>LUCY WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Arthur, my love. Kiss me.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Not for your life!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Let go of me!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Art. Look at her teeth.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It is over, then.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>No. It is only beginning.</Text></Paragraph>
+    <Paragraph Number="37" Type="Scene Heading">
+      <SceneProperties Length="1 5/8" Page="56" Title=""><Summary><Paragraph><Text>Mina marries Jonathan at his bedside and seals the journal.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="209">INT. BUDAPEST HOSPITAL - WARD - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="210">4 nursing sisters</Text><Text> </Text><Text TagNumber="211">8 patients</Text><Text> </Text><Text TagNumber="212">nursing habits</Text><Text> </Text><Text TagNumber="213">travel journal</Text><Text> </Text><Text TagNumber="214">wedding ring</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It is all in there. Read it if you want to. I never will.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Then neither shall I, until duty asks me.</Text></Paragraph>
+    <Paragraph Number="38" Type="Scene Heading">
+      <SceneProperties Length="1 3/8" Page="57" Title=""><Summary><Paragraph><Text>The funeral of Lucy and her mother.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="215">EXT. HIGHGATE CEMETERY - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="216">30 mourners</Text><Text> </Text><Text TagNumber="217">horse-drawn hearse</Text><Text> </Text><Text TagNumber="218">2 plumed horses</Text><Text> </Text><Text TagNumber="219">funeral wreaths</Text><Text> </Text><Text TagNumber="220">mourning dress</Text><Text> </Text><Text TagNumber="221">umbrellas</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Never saw a dead girl look so well.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>No. Nor should you.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>She is my wife now, in the sight of God. I gave her my blood.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Yes, Art. You did.</Text></Paragraph>
+    <Paragraph Number="39" Type="Scene Heading">
+      <SceneProperties Length="1 3/8" Page="59" Title=""><Summary><Paragraph><Text>Harker sees the Count in a London crowd, grown young.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="222">EXT. PICCADILLY - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="223">45 London pedestrians</Text><Text> part round </Text><Text TagNumber="224">Count Dracula</Text><Text>. </Text><Text TagNumber="225">2 hansom cabs</Text><Text> </Text><Text TagNumber="226">horse omnibus</Text><Text> </Text><Text TagNumber="227">4 cab horses</Text><Text> </Text><Text TagNumber="228">Young Dracula makeup</Text><Text> </Text><Text TagNumber="229">street closure</Text><Text> </Text><Text TagNumber="230">period clean-up</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It is the man himself. He has grown young.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Jonathan, who?</Text></Paragraph>
+    <Paragraph Number="40" Type="Scene Heading">
+      <SceneProperties Length="2 2/8" Page="60" Title=""><Summary><Paragraph><Text>Van Helsing tells Seward who is taking the children.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="231">INT. ASYLUM - SEWARD'S STUDY - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="232">newspapers</Text><Text> </Text><Text TagNumber="233">phonograph</Text><Text> </Text><Text TagNumber="234">medical books</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The children say a beautiful lady asked them to walk with her.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>And the wounds were made by the same creature as Miss Lucy's?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I wish it were so. They were made by Miss Lucy.</Text></Paragraph>
+    <Paragraph Number="41" Type="Scene Heading">
+      <SceneProperties Length="1 7/8" Page="62" Title=""><Summary><Paragraph><Text>Lucy comes home with a child in her arms.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="235">EXT. HIGHGATE CEMETERY - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="236">small child</Text><Text> </Text><Text TagNumber="237">child chaperone</Text><Text> </Text><Text TagNumber="238">low fog</Text><Text> </Text><Text TagNumber="239">lighting balloon</Text><Text> </Text><Text TagNumber="240">Vampire Lucy makeup</Text><Text> </Text><Text TagNumber="241">fangs</Text><Text> </Text><Text TagNumber="242">burial gown</Text><Text> </Text><Text TagNumber="243">silver crucifix</Text></Paragraph>
+    <Paragraph Type="Character"><Text>LUCY WESTENRA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Come to me, Arthur. Leave these others.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Lucy?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Shall I go on with my work, my friend?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Do as you will.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>God help us all.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The child is alive.</Text></Paragraph>
+    <Paragraph Number="42" Type="Scene Heading">
+      <SceneProperties Length="2" Page="64" Title=""><Summary><Paragraph><Text>Arthur does what has to be done.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="244">INT. WESTENRA TOMB - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="245">wooden stake</Text><Text> </Text><Text TagNumber="246">mallet</Text><Text> </Text><Text TagNumber="247">blood pump</Text><Text> </Text><Text TagNumber="248">Vampire Lucy makeup</Text><Text> </Text><Text TagNumber="249">burial gown</Text><Text> </Text><Text TagNumber="250">lead coffin</Text><Text> </Text><Text TagNumber="251">Lucy double</Text><Text> </Text><Text TagNumber="252">closed set</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>One moment's courage, and it is done.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Tell me where.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I'll hold the light.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>That is Lucy's own face.</Text></Paragraph>
+    <Paragraph Number="43" Type="Scene Heading">
+      <SceneProperties Length="1 4/8" Page="66" Title=""><Summary><Paragraph><Text>Mina breaks the seal and types the journal in triplicate.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="253">INT. HARKER HOUSE - STUDY - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="254">travellers' typewriter</Text><Text> </Text><Text TagNumber="255">travel journal</Text><Text> </Text><Text TagNumber="256">carbon typescript</Text><Text> </Text><Text TagNumber="257">mourning dress</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He is real, Professor.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Madam Mina, you have just told me that your husband is not mad.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It was the doubt that was killing me.</Text></Paragraph>
+    <Paragraph Number="44" Type="Scene Heading">
+      <SceneProperties Length="3 1/8" Page="68" Title=""><Summary><Paragraph><Text>The council: what he can do, what he cannot, and how to find fifty boxes.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="258">INT. ASYLUM - SEWARD'S STUDY - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="259">London map</Text><Text> </Text><Text TagNumber="260">carbon typescript</Text><Text> </Text><Text TagNumber="261">Bible</Text><Text> </Text><Text TagNumber="262">council table</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He throws no shadow. He makes no reflection. He may not enter unless he is asked.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Fifty boxes left Whitby. I have the carrier's book.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Give me a rifle and a map.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>You have both.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Twenty-nine are next door. I sold him the house.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Then we begin next door.</Text></Paragraph>
+    <Paragraph Number="45" Type="Scene Heading">
+      <SceneProperties Length="2 2/8" Page="71" Title=""><Summary><Paragraph><Text>The chapel, the boxes, and ten thousand rats.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="263">INT. CARFAX ABBEY - CHAPEL - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="264">earth boxes</Text><Text> </Text><Text TagNumber="265">rats</Text><Text> </Text><Text TagNumber="266">rat swarm</Text><Text> </Text><Text TagNumber="267">3 terriers</Text><Text> </Text><Text TagNumber="268">ship's lantern</Text><Text> </Text><Text TagNumber="269">skeleton keys</Text><Text> </Text><Text TagNumber="270">low fog</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Twenty-nine. There should be fifty.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Something moved. There.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Whole floor moved.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Arthur, your whistle. Call the dogs!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He is feeding us to them.</Text></Paragraph>
+    <Paragraph Number="46" Type="Scene Heading">
+      <SceneProperties Length="1 6/8" Page="73" Title=""><Summary><Paragraph><Text>Renfield refused his master. He tells them what is upstairs.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="271">INT. ASYLUM - RENFIELD'S CELL - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="272">Renfield injuries</Text><Text> </Text><Text TagNumber="273">asylum uniforms</Text><Text> </Text><Text TagNumber="274">Renfield thrown</Text><Text> </Text><Text TagNumber="275">mist through window</Text></Paragraph>
+    <Paragraph Type="Character"><Text>RENFIELD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I invited him. And then I saw her face, and it was like tea with the water added.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He is here. And we know his purpose.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Mina.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ATTENDANT SIMMONS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He's gone, sir.</Text></Paragraph>
+    <Paragraph Number="47" Type="Scene Heading">
+      <SceneProperties Length="1 7/8" Page="75" Title=""><Summary><Paragraph><Text>The Count at Mina's bedside. The wafer burns her forehead.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="276">INT. ASYLUM - HARKERS' BEDROOM - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="277">mist through window</Text><Text> </Text><Text TagNumber="278">Young Dracula makeup</Text><Text> </Text><Text TagNumber="279">Mina forehead scar</Text><Text> </Text><Text TagNumber="280">blood tubing gag</Text><Text> </Text><Text TagNumber="281">silver crucifix</Text><Text> </Text><Text TagNumber="282">Dracula to mist</Text><Text> </Text><Text TagNumber="283">closed set</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>You, their best beloved one, are now to me flesh of my flesh.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Back! In that name, back!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Mina!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Unclean. I am unclean.</Text></Paragraph>
+    <Paragraph Number="48" Type="Scene Heading">
+      <SceneProperties Length="1 2/8" Page="77" Title=""><Summary><Paragraph><Text>They seal the boxes one by one.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="284">INT. CARFAX ABBEY - CHAPEL - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="285">earth boxes</Text><Text> </Text><Text TagNumber="286">screwdrivers</Text><Text> </Text><Text TagNumber="287">Bible</Text><Text> </Text><Text TagNumber="288">ship's lantern</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>This earth, so holy, he has made it his bed. We make it holy again.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Twenty-nine. Then the ones in town.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>One left at the end of the day. I'd lay money.</Text></Paragraph>
+    <Paragraph Number="49" Type="Scene Heading">
+      <SceneProperties Length="2 1/8" Page="78" Title=""><Summary><Paragraph><Text>The Count walks into the trap, and out of the window.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="289">INT. PICCADILLY HOUSE - DINING ROOM - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="290">kukri knife</Text><Text> </Text><Text TagNumber="291">Quincey's bowie knife</Text><Text> </Text><Text TagNumber="292">gold coins</Text><Text> </Text><Text TagNumber="293">breakaway window</Text><Text> </Text><Text TagNumber="294">Dracula double</Text><Text> </Text><Text TagNumber="295">Harker double</Text><Text> </Text><Text TagNumber="296">Young Dracula makeup</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Now!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>You think to baffle me, you with your pale faces all in a row. My revenge is only begun.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He bleeds money. Look at that.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He is afraid of us.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He is afraid of time. One box, my friends. One box only.</Text></Paragraph>
+    <Paragraph Number="50" Type="Scene Heading">
+      <SceneProperties Length="1 3/8" Page="80" Title=""><Summary><Paragraph><Text>Under hypnosis Mina hears water, and an anchor chain.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="297">INT. ASYLUM - SEWARD'S STUDY - DAWN</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="298">pocket watch</Text><Text> </Text><Text TagNumber="299">Mina forehead scar</Text><Text> </Text><Text TagNumber="300">ship's hold playback</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>What do you hear?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Water. It is dark. Chains, and men running overhead.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>A ship. He is running.</Text></Paragraph>
+    <Paragraph Number="51" Type="Scene Heading">
+      <SceneProperties Length="1" Page="82" Title=""><Summary><Paragraph><Text>They miss the Czarina Catherine by a tide.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="301">EXT. LONDON DOCKS - DUSK</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="302">20 dockers</Text><Text> </Text><Text TagNumber="303">steam tug</Text><Text> </Text><Text TagNumber="304">low fog</Text><Text> </Text><Text TagNumber="305">docks extension</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Varna. She is bound for Varna.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Then so are we.</Text></Paragraph>
+    <Paragraph Number="52" Type="Scene Heading">
+      <SceneProperties Length="1 6/8" Page="83" Title=""><Summary><Paragraph><Text>Across Europe. Mina makes them promise to kill her if it comes to that.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="306">INT. ORIENT EXPRESS - SALOON - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="307">10 first class travellers</Text><Text> </Text><Text TagNumber="308">2 stewards</Text><Text> </Text><Text TagNumber="309">window plates</Text><Text> </Text><Text TagNumber="310">Winchester rifles</Text><Text> </Text><Text TagNumber="311">railway timetable</Text><Text> </Text><Text TagNumber="312">Mina forehead scar</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>If I change, you will all do for me what you did for Lucy. Promise.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I promise.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>And I.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>And I.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Must I too?</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>You too, my child. You first.</Text></Paragraph>
+    <Paragraph Number="53" Type="Scene Heading">
+      <SceneProperties Length="1 1/8" Page="84" Title=""><Summary><Paragraph><Text>Arthur and Jonathan chase the raft by steam launch.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="313">EXT. SERETH RIVER - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="314">steam launch</Text><Text> </Text><Text TagNumber="315">timber raft</Text><Text> </Text><Text TagNumber="316">8 raftsmen</Text><Text> </Text><Text TagNumber="317">Winchester rifles</Text><Text> </Text><Text TagNumber="318">camera boat</Text><Text> </Text><Text TagNumber="319">water safety team</Text><Text> </Text><Text TagNumber="320">drone unit</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>She won't take more steam!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>She will take it.</Text></Paragraph>
+    <Paragraph Number="54" Type="Scene Heading">
+      <SceneProperties Length="2 1/8" Page="85" Title=""><Summary><Paragraph><Text>Van Helsing draws a circle round Mina. The brides call to their sister.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="321">EXT. BORGO PASS - CAMP - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="322">snow machines</Text><Text> </Text><Text TagNumber="323">camp fire</Text><Text> </Text><Text TagNumber="324">2 coach horses</Text><Text> </Text><Text TagNumber="325">travelling carriage</Text><Text> </Text><Text TagNumber="326">Bride gowns</Text><Text> </Text><Text TagNumber="327">winter furs</Text><Text> </Text><Text TagNumber="328">Mina forehead scar</Text><Text> </Text><Text TagNumber="329">fangs</Text><Text> </Text><Text TagNumber="330">dust to brides</Text><Text> </Text><Text TagNumber="331">lighting balloon</Text></Paragraph>
+    <Paragraph Type="Character"><Text>FIRST BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Come, sister. Come to us.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>SECOND BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The circle is cold, sister.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>THIRD BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Come.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>They cannot come in. And I cannot go out. That is good, Professor.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>That is what I wished to know. And feared.</Text></Paragraph>
+    <Paragraph Number="55" Type="Scene Heading">
+      <SceneProperties Length="1 5/8" Page="88" Title=""><Summary><Paragraph><Text>Van Helsing does his butcher's work, three times.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="332">INT. CASTLE DRACULA - CRYPT - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="333">wooden stake</Text><Text> </Text><Text TagNumber="334">mallet</Text><Text> </Text><Text TagNumber="335">Van Helsing's medical bag</Text><Text> </Text><Text TagNumber="336">blood pump</Text><Text> </Text><Text TagNumber="337">brides to dust</Text><Text> </Text><Text TagNumber="338">Bride gowns</Text><Text> </Text><Text TagNumber="339">fangs</Text><Text> </Text><Text TagNumber="340">stone tombs</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>I am an old man, and I was nearly too late. She was so fair to look on.</Text></Paragraph>
+    <Paragraph Type="Action"><Text>FIRST BRIDE opens her eyes. SECOND BRIDE and THIRD BRIDE sleep on.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>FIRST BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Stay.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>SECOND BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Stay.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>THIRD BRIDE</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Stay.</Text></Paragraph>
+    <Paragraph Number="56" Type="Scene Heading">
+      <SceneProperties Length="1 4/8" Page="89" Title=""><Summary><Paragraph><Text>Riders, a cart, the sun going down.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="341">EXT. CASTLE ROAD - DUSK</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="342">12 escort riders</Text><Text> </Text><Text TagNumber="343">14 riding horses</Text><Text> </Text><Text TagNumber="344">leiter-wagon</Text><Text> </Text><Text TagNumber="345">6 stunt riders</Text><Text> </Text><Text TagNumber="346">cart turnover</Text><Text> </Text><Text TagNumber="347">snow machines</Text><Text> </Text><Text TagNumber="348">tracking vehicle</Text><Text> </Text><Text TagNumber="349">drone unit</Text><Text> </Text><Text TagNumber="350">Winchester rifles</Text></Paragraph>
+    <Paragraph Number="57" Type="Scene Heading">
+      <SceneProperties Length="3 2/8" Page="91" Title=""><Summary><Paragraph><Text>The last box, the last light. Quincey's knife and Jonathan's.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="351">EXT. CASTLE ROAD - GATE - DUSK</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="352">12 escort riders</Text><Text> </Text><Text TagNumber="353">6 riding horses</Text><Text> </Text><Text TagNumber="354">leiter-wagon</Text><Text> </Text><Text TagNumber="355">snow machines</Text><Text> </Text><Text TagNumber="356">kukri knife</Text><Text> </Text><Text TagNumber="357">Quincey's bowie knife</Text><Text> </Text><Text TagNumber="358">Winchester rifles</Text><Text> </Text><Text TagNumber="359">knife fight</Text><Text> </Text><Text TagNumber="360">Dracula to dust</Text><Text> </Text><Text TagNumber="361">Dracula aged</Text><Text> </Text><Text TagNumber="362">Mina forehead scar</Text><Text> </Text><Text TagNumber="363">Quincey wound</Text><Text> </Text><Text TagNumber="364">winter furs</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The sun! Get the lid off!</Text></Paragraph>
+    <Paragraph Type="Character"><Text>COUNT DRACULA</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Too late.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Not by my watch.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Look at his face. There is peace in it.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>The scar, Madam Mina. It is gone.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Quincey. Lie still.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Let him talk.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>QUINCEY MORRIS</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It was worth it. Look. Just look at her.</Text></Paragraph>
+    <Paragraph Number="58" Type="Scene Heading">
+      <SceneProperties Length="1 3/8" Page="94" Title=""><Summary><Paragraph><Text>Seven years later, a boy named Quincey runs through the ruins.</Text></Paragraph></Summary></SceneProperties>
+      <Text TagNumber="365">EXT. CASTLE DRACULA - COURTYARD - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action"><Text TagNumber="366">young Quincey Harker</Text><Text> </Text><Text TagNumber="367">child chaperone</Text><Text> </Text><Text TagNumber="368">wild flowers</Text><Text> </Text><Text TagNumber="369">summer day dresses</Text><Text> </Text><Text TagNumber="370">travelling carriage</Text><Text> </Text><Text TagNumber="371">drone unit</Text></Paragraph>
+    <Paragraph Type="Character"><Text>MINA MURRAY</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>He has all your names. We only call him by the one.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>VAN HELSING</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>We want no proofs. We ask nobody to believe us.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>JONATHAN HARKER</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It is only a pile of papers, Professor.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>ARTHUR HOLMWOOD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>Come on, young Quincey. I'll race you to the gate.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>DR. SEWARD</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>End of the diary.</Text></Paragraph>
+  </Content>
+  <TagData>
+    <TagCategories>
+      <TagCategory Id="1" Name="Location"/>
+      <TagCategory Id="2" Name="Script Day"/>
+      <TagCategory Id="3" Name="Sequence"/>
+      <TagCategory Id="4" Name="Extras"/>
+      <TagCategory Id="5" Name="Props"/>
+      <TagCategory Id="6" Name="Vehicles"/>
+      <TagCategory Id="7" Name="Wardrobe"/>
+      <TagCategory Id="8" Name="Visual Effects"/>
+      <TagCategory Id="9" Name="Cast Members"/>
+      <TagCategory Id="10" Name="Animals"/>
+      <TagCategory Id="11" Name="Special Effects"/>
+      <TagCategory Id="12" Name="Special Equipment"/>
+      <TagCategory Id="13" Name="Stunts"/>
+      <TagCategory Id="14" Name="Makeup/Hair"/>
+      <TagCategory Id="15" Name="Set Dressing"/>
+      <TagCategory Id="16" Name="Sound"/>
+      <TagCategory Id="17" Name="Security"/>
+      <TagCategory Id="18" Name="Music"/>
+      <TagCategory Id="19" Name="Mechanical Effects"/>
+      <TagCategory Id="20" Name="Miscellaneous"/>
+      <TagCategory Id="21" Name="Greenery"/>
+    </TagCategories>
+    <TagDefinitions>
+      <TagDefinition Id="1" CatId="1" Label="Lincoln's Inn, London"/>
+      <TagDefinition Id="2" CatId="2" Label="D1"/>
+      <TagDefinition Id="3" CatId="3" Label="Transylvania"/>
+      <TagDefinition Id="4" CatId="4" Label="LAW CLERKS"/>
+      <TagDefinition Id="5" CatId="5" Label="SEALED DEED BOX"/>
+      <TagDefinition Id="6" CatId="1" Label="Heritage Railway, Sussex"/>
+      <TagDefinition Id="7" CatId="4" Label="RAIL PASSENGERS"/>
+      <TagDefinition Id="8" CatId="4" Label="PORTERS"/>
+      <TagDefinition Id="9" CatId="5" Label="TRAVEL JOURNAL"/>
+      <TagDefinition Id="10" CatId="6" Label="STEAM LOCOMOTIVE"/>
+      <TagDefinition Id="11" CatId="7" Label="TRAVELLING TWEEDS"/>
+      <TagDefinition Id="12" CatId="2" Label="D3"/>
+      <TagDefinition Id="13" CatId="8" Label="WINDOW PLATES"/>
+      <TagDefinition Id="14" CatId="9" Label="JONATHAN HARKER"/>
+      <TagDefinition Id="15" CatId="1" Label="Borgo Pass, Romania"/>
+      <TagDefinition Id="16" CatId="2" Label="D4"/>
+      <TagDefinition Id="17" CatId="4" Label="VILLAGERS"/>
+      <TagDefinition Id="18" CatId="6" Label="MAIL COACH"/>
+      <TagDefinition Id="19" CatId="10" Label="COACH HORSES"/>
+      <TagDefinition Id="20" CatId="5" Label="SILVER CRUCIFIX"/>
+      <TagDefinition Id="21" CatId="2" Label="N4"/>
+      <TagDefinition Id="22" CatId="11" Label="LOW FOG"/>
+      <TagDefinition Id="23" CatId="6" Label="BLACK CALÈCHE"/>
+      <TagDefinition Id="24" CatId="10" Label="BLACK HORSES"/>
+      <TagDefinition Id="25" CatId="12" Label="LIGHTING BALLOON"/>
+      <TagDefinition Id="26" CatId="13" Label="COACH DRIVER DOUBLE"/>
+      <TagDefinition Id="27" CatId="10" Label="WOLVES"/>
+      <TagDefinition Id="28" CatId="9" Label="COUNT DRACULA"/>
+      <TagDefinition Id="29" CatId="13" Label="HARKER DOUBLE"/>
+      <TagDefinition Id="30" CatId="8" Label="WOLF PACK EXTENSION"/>
+      <TagDefinition Id="31" CatId="1" Label="Hunedoara Castle, Romania"/>
+      <TagDefinition Id="32" CatId="5" Label="ANTIQUE SILVER LAMP"/>
+      <TagDefinition Id="33" CatId="14" Label="OLD DRACULA PROSTHETICS"/>
+      <TagDefinition Id="34" CatId="1" Label="Stage A, Castle"/>
+      <TagDefinition Id="35" CatId="15" Label="BANQUET TABLE"/>
+      <TagDefinition Id="36" CatId="15" Label="TAPESTRIES"/>
+      <TagDefinition Id="37" CatId="11" Label="FIREPLACE GAG"/>
+      <TagDefinition Id="38" CatId="16" Label="WOLF HOWL PLAYBACK"/>
+      <TagDefinition Id="39" CatId="2" Label="N5"/>
+      <TagDefinition Id="40" CatId="15" Label="ENGLISH LIBRARY BOOKS"/>
+      <TagDefinition Id="41" CatId="5" Label="CARFAX DEEDS"/>
+      <TagDefinition Id="42" CatId="2" Label="D6"/>
+      <TagDefinition Id="43" CatId="5" Label="SHAVING MIRROR"/>
+      <TagDefinition Id="44" CatId="5" Label="STRAIGHT RAZOR"/>
+      <TagDefinition Id="45" CatId="8" Label="MIRROR REMOVAL"/>
+      <TagDefinition Id="46" CatId="14" Label="BLOOD, SHAVING CUT"/>
+      <TagDefinition Id="47" CatId="5" Label="BREAKAWAY MIRROR"/>
+      <TagDefinition Id="48" CatId="2" Label="N6"/>
+      <TagDefinition Id="49" CatId="5" Label="DRACULA SEAL RING"/>
+      <TagDefinition Id="50" CatId="5" Label="MINA'S PHOTOGRAPH"/>
+      <TagDefinition Id="51" CatId="2" Label="N8"/>
+      <TagDefinition Id="52" CatId="13" Label="DRACULA DOUBLE"/>
+      <TagDefinition Id="53" CatId="12" Label="DESCENDER RIG"/>
+      <TagDefinition Id="54" CatId="8" Label="WIRE REMOVAL"/>
+      <TagDefinition Id="55" CatId="8" Label="CASTLE SET EXTENSION"/>
+      <TagDefinition Id="56" CatId="2" Label="N12"/>
+      <TagDefinition Id="57" CatId="8" Label="DUST TO BRIDES"/>
+      <TagDefinition Id="58" CatId="7" Label="BRIDE GOWNS"/>
+      <TagDefinition Id="59" CatId="15" Label="COBWEBBED BED"/>
+      <TagDefinition Id="60" CatId="14" Label="FANGS"/>
+      <TagDefinition Id="61" CatId="17" Label="CLOSED SET"/>
+      <TagDefinition Id="62" CatId="11" Label="WIND MACHINE"/>
+      <TagDefinition Id="63" CatId="2" Label="D25"/>
+      <TagDefinition Id="64" CatId="15" Label="EARTH BOXES"/>
+      <TagDefinition Id="65" CatId="5" Label="CANDLE LANTERN"/>
+      <TagDefinition Id="66" CatId="14" Label="YOUNG DRACULA MAKEUP"/>
+      <TagDefinition Id="67" CatId="5" Label="SHOVEL"/>
+      <TagDefinition Id="68" CatId="10" Label="RATS"/>
+      <TagDefinition Id="69" CatId="2" Label="N25"/>
+      <TagDefinition Id="70" CatId="5" Label="BED-SHEET ROPE"/>
+      <TagDefinition Id="71" CatId="2" Label="D26"/>
+      <TagDefinition Id="72" CatId="12" Label="TECHNOCRANE"/>
+      <TagDefinition Id="73" CatId="1" Label="Whitby, Yorkshire"/>
+      <TagDefinition Id="74" CatId="2" Label="D30"/>
+      <TagDefinition Id="75" CatId="3" Label="Whitby"/>
+      <TagDefinition Id="76" CatId="4" Label="SEASIDE VISITORS"/>
+      <TagDefinition Id="77" CatId="5" Label="PARASOLS"/>
+      <TagDefinition Id="78" CatId="7" Label="SUMMER DAY DRESSES"/>
+      <TagDefinition Id="79" CatId="1" Label="Stage B, Asylum"/>
+      <TagDefinition Id="80" CatId="5" Label="PHONOGRAPH"/>
+      <TagDefinition Id="81" CatId="5" Label="WAX CYLINDERS"/>
+      <TagDefinition Id="82" CatId="15" Label="MEDICAL BOOKS"/>
+      <TagDefinition Id="83" CatId="10" Label="LIVE FLIES"/>
+      <TagDefinition Id="84" CatId="10" Label="SPIDERS"/>
+      <TagDefinition Id="85" CatId="10" Label="SPARROWS"/>
+      <TagDefinition Id="86" CatId="7" Label="ASYLUM UNIFORMS"/>
+      <TagDefinition Id="87" CatId="5" Label="RENFIELD'S NOTEBOOK"/>
+      <TagDefinition Id="88" CatId="1" Label="Hillingham House, Hertfordshire"/>
+      <TagDefinition Id="89" CatId="2" Label="D31"/>
+      <TagDefinition Id="90" CatId="4" Label="PARTY GUESTS"/>
+      <TagDefinition Id="91" CatId="4" Label="HOUSEMAIDS"/>
+      <TagDefinition Id="92" CatId="5" Label="CHAMPAGNE SERVICE"/>
+      <TagDefinition Id="93" CatId="15" Label="PARTY FLOWERS"/>
+      <TagDefinition Id="94" CatId="18" Label="STRING TRIO PLAYBACK"/>
+      <TagDefinition Id="95" CatId="1" Label="Stage C, Water Tank"/>
+      <TagDefinition Id="96" CatId="2" Label="N36"/>
+      <TagDefinition Id="97" CatId="11" Label="RAIN TOWERS"/>
+      <TagDefinition Id="98" CatId="19" Label="SHIP GIMBAL"/>
+      <TagDefinition Id="99" CatId="4" Label="SAILORS"/>
+      <TagDefinition Id="100" CatId="13" Label="SAILOR FALLS OVERBOARD"/>
+      <TagDefinition Id="101" CatId="12" Label="WATER SAFETY TEAM"/>
+      <TagDefinition Id="102" CatId="7" Label="OILSKINS"/>
+      <TagDefinition Id="103" CatId="2" Label="N37"/>
+      <TagDefinition Id="104" CatId="5" Label="SHIP'S LANTERN"/>
+      <TagDefinition Id="105" CatId="5" Label="AXE"/>
+      <TagDefinition Id="106" CatId="2" Label="N38"/>
+      <TagDefinition Id="107" CatId="11" Label="LIGHTNING"/>
+      <TagDefinition Id="108" CatId="5" Label="ROSARY"/>
+      <TagDefinition Id="109" CatId="5" Label="SHIP'S LOG IN A BOTTLE"/>
+      <TagDefinition Id="110" CatId="4" Label="TOWNSPEOPLE"/>
+      <TagDefinition Id="111" CatId="4" Label="COASTGUARDS"/>
+      <TagDefinition Id="112" CatId="12" Label="SEARCHLIGHT"/>
+      <TagDefinition Id="113" CatId="8" Label="DEMETER SHIP"/>
+      <TagDefinition Id="114" CatId="10" Label="BLACK DOG"/>
+      <TagDefinition Id="115" CatId="2" Label="D39"/>
+      <TagDefinition Id="116" CatId="4" Label="CARTERS"/>
+      <TagDefinition Id="117" CatId="6" Label="HORSE CARTS"/>
+      <TagDefinition Id="118" CatId="10" Label="CART HORSES"/>
+      <TagDefinition Id="119" CatId="2" Label="N41"/>
+      <TagDefinition Id="120" CatId="7" Label="LUCY'S NIGHTDRESS"/>
+      <TagDefinition Id="121" CatId="9" Label="MINA MURRAY"/>
+      <TagDefinition Id="122" CatId="5" Label="MINA'S SHAWL"/>
+      <TagDefinition Id="123" CatId="8" Label="RED EYES"/>
+      <TagDefinition Id="124" CatId="14" Label="NECK WOUNDS"/>
+      <TagDefinition Id="125" CatId="13" Label="MINA DOUBLE"/>
+      <TagDefinition Id="126" CatId="3" Label="London"/>
+      <TagDefinition Id="127" CatId="1" Label="Old Priory, Surrey"/>
+      <TagDefinition Id="128" CatId="2" Label="N42"/>
+      <TagDefinition Id="129" CatId="13" Label="RENFIELD WALL CLIMB"/>
+      <TagDefinition Id="130" CatId="4" Label="ASYLUM ATTENDANTS"/>
+      <TagDefinition Id="131" CatId="2" Label="D50"/>
+      <TagDefinition Id="132" CatId="14" Label="LUCY PALE STAGE 1"/>
+      <TagDefinition Id="133" CatId="5" Label="VELVET NECK BAND"/>
+      <TagDefinition Id="134" CatId="2" Label="D52"/>
+      <TagDefinition Id="135" CatId="5" Label="VAN HELSING'S MEDICAL BAG"/>
+      <TagDefinition Id="136" CatId="2" Label="N52"/>
+      <TagDefinition Id="137" CatId="5" Label="TRANSFUSION APPARATUS"/>
+      <TagDefinition Id="138" CatId="11" Label="BLOOD TUBING GAG"/>
+      <TagDefinition Id="139" CatId="14" Label="LUCY PALE STAGE 2"/>
+      <TagDefinition Id="140" CatId="20" Label="MEDICAL ADVISER"/>
+      <TagDefinition Id="141" CatId="2" Label="N55"/>
+      <TagDefinition Id="142" CatId="21" Label="GARLIC FLOWERS"/>
+      <TagDefinition Id="143" CatId="2" Label="N57"/>
+      <TagDefinition Id="144" CatId="10" Label="GREY WOLF"/>
+      <TagDefinition Id="145" CatId="15" Label="ZOO CAGE"/>
+      <TagDefinition Id="146" CatId="19" Label="BENDING BARS"/>
+      <TagDefinition Id="147" CatId="11" Label="BREAKAWAY WINDOW"/>
+      <TagDefinition Id="148" CatId="13" Label="MRS. WESTENRA DOUBLE"/>
+      <TagDefinition Id="149" CatId="14" Label="LUCY PALE STAGE 3"/>
+      <TagDefinition Id="150" CatId="2" Label="D58"/>
+      <TagDefinition Id="151" CatId="2" Label="D60"/>
+      <TagDefinition Id="152" CatId="4" Label="NURSING SISTERS"/>
+      <TagDefinition Id="153" CatId="4" Label="PATIENTS"/>
+      <TagDefinition Id="154" CatId="7" Label="NURSING HABITS"/>
+      <TagDefinition Id="155" CatId="5" Label="WEDDING RING"/>
+      <TagDefinition Id="156" CatId="1" Label="Highgate Cemetery, London"/>
+      <TagDefinition Id="157" CatId="2" Label="D62"/>
+      <TagDefinition Id="158" CatId="4" Label="MOURNERS"/>
+      <TagDefinition Id="159" CatId="6" Label="HORSE-DRAWN HEARSE"/>
+      <TagDefinition Id="160" CatId="10" Label="PLUMED HORSES"/>
+      <TagDefinition Id="161" CatId="21" Label="FUNERAL WREATHS"/>
+      <TagDefinition Id="162" CatId="7" Label="MOURNING DRESS"/>
+      <TagDefinition Id="163" CatId="5" Label="UMBRELLAS"/>
+      <TagDefinition Id="164" CatId="2" Label="D66"/>
+      <TagDefinition Id="165" CatId="4" Label="LONDON PEDESTRIANS"/>
+      <TagDefinition Id="166" CatId="6" Label="HANSOM CABS"/>
+      <TagDefinition Id="167" CatId="6" Label="HORSE OMNIBUS"/>
+      <TagDefinition Id="168" CatId="10" Label="CAB HORSES"/>
+      <TagDefinition Id="169" CatId="17" Label="STREET CLOSURE"/>
+      <TagDefinition Id="170" CatId="8" Label="PERIOD CLEAN-UP"/>
+      <TagDefinition Id="171" CatId="2" Label="N68"/>
+      <TagDefinition Id="172" CatId="5" Label="NEWSPAPERS"/>
+      <TagDefinition Id="173" CatId="2" Label="N69"/>
+      <TagDefinition Id="174" CatId="4" Label="SMALL CHILD"/>
+      <TagDefinition Id="175" CatId="20" Label="CHILD CHAPERONE"/>
+      <TagDefinition Id="176" CatId="14" Label="VAMPIRE LUCY MAKEUP"/>
+      <TagDefinition Id="177" CatId="7" Label="BURIAL GOWN"/>
+      <TagDefinition Id="178" CatId="2" Label="D70"/>
+      <TagDefinition Id="179" CatId="5" Label="WOODEN STAKE"/>
+      <TagDefinition Id="180" CatId="5" Label="MALLET"/>
+      <TagDefinition Id="181" CatId="11" Label="BLOOD PUMP"/>
+      <TagDefinition Id="182" CatId="15" Label="LEAD COFFIN"/>
+      <TagDefinition Id="183" CatId="13" Label="LUCY DOUBLE"/>
+      <TagDefinition Id="184" CatId="2" Label="D71"/>
+      <TagDefinition Id="185" CatId="5" Label="TRAVELLERS' TYPEWRITER"/>
+      <TagDefinition Id="186" CatId="5" Label="CARBON TYPESCRIPT"/>
+      <TagDefinition Id="187" CatId="2" Label="D72"/>
+      <TagDefinition Id="188" CatId="3" Label="The Hunt"/>
+      <TagDefinition Id="189" CatId="5" Label="LONDON MAP"/>
+      <TagDefinition Id="190" CatId="5" Label="BIBLE"/>
+      <TagDefinition Id="191" CatId="15" Label="COUNCIL TABLE"/>
+      <TagDefinition Id="192" CatId="2" Label="N72"/>
+      <TagDefinition Id="193" CatId="8" Label="RAT SWARM"/>
+      <TagDefinition Id="194" CatId="10" Label="TERRIERS"/>
+      <TagDefinition Id="195" CatId="5" Label="SKELETON KEYS"/>
+      <TagDefinition Id="196" CatId="2" Label="N73"/>
+      <TagDefinition Id="197" CatId="14" Label="RENFIELD INJURIES"/>
+      <TagDefinition Id="198" CatId="13" Label="RENFIELD THROWN"/>
+      <TagDefinition Id="199" CatId="11" Label="MIST THROUGH WINDOW"/>
+      <TagDefinition Id="200" CatId="14" Label="MINA FOREHEAD SCAR"/>
+      <TagDefinition Id="201" CatId="8" Label="DRACULA TO MIST"/>
+      <TagDefinition Id="202" CatId="2" Label="D74"/>
+      <TagDefinition Id="203" CatId="5" Label="SCREWDRIVERS"/>
+      <TagDefinition Id="204" CatId="5" Label="KUKRI KNIFE"/>
+      <TagDefinition Id="205" CatId="5" Label="QUINCEY'S BOWIE KNIFE"/>
+      <TagDefinition Id="206" CatId="5" Label="GOLD COINS"/>
+      <TagDefinition Id="207" CatId="2" Label="D75"/>
+      <TagDefinition Id="208" CatId="5" Label="POCKET WATCH"/>
+      <TagDefinition Id="209" CatId="16" Label="SHIP'S HOLD PLAYBACK"/>
+      <TagDefinition Id="210" CatId="4" Label="DOCKERS"/>
+      <TagDefinition Id="211" CatId="6" Label="STEAM TUG"/>
+      <TagDefinition Id="212" CatId="8" Label="DOCKS EXTENSION"/>
+      <TagDefinition Id="213" CatId="2" Label="N79"/>
+      <TagDefinition Id="214" CatId="3" Label="The Return"/>
+      <TagDefinition Id="215" CatId="4" Label="FIRST CLASS TRAVELLERS"/>
+      <TagDefinition Id="216" CatId="4" Label="STEWARDS"/>
+      <TagDefinition Id="217" CatId="5" Label="WINCHESTER RIFLES"/>
+      <TagDefinition Id="218" CatId="5" Label="RAILWAY TIMETABLE"/>
+      <TagDefinition Id="219" CatId="1" Label="Bicaz Lake, Romania"/>
+      <TagDefinition Id="220" CatId="2" Label="D92"/>
+      <TagDefinition Id="221" CatId="6" Label="STEAM LAUNCH"/>
+      <TagDefinition Id="222" CatId="6" Label="TIMBER RAFT"/>
+      <TagDefinition Id="223" CatId="4" Label="RAFTSMEN"/>
+      <TagDefinition Id="224" CatId="12" Label="CAMERA BOAT"/>
+      <TagDefinition Id="225" CatId="12" Label="DRONE UNIT"/>
+      <TagDefinition Id="226" CatId="2" Label="N93"/>
+      <TagDefinition Id="227" CatId="11" Label="SNOW MACHINES"/>
+      <TagDefinition Id="228" CatId="11" Label="CAMP FIRE"/>
+      <TagDefinition Id="229" CatId="6" Label="TRAVELLING CARRIAGE"/>
+      <TagDefinition Id="230" CatId="7" Label="WINTER FURS"/>
+      <TagDefinition Id="231" CatId="2" Label="D94"/>
+      <TagDefinition Id="232" CatId="8" Label="BRIDES TO DUST"/>
+      <TagDefinition Id="233" CatId="15" Label="STONE TOMBS"/>
+      <TagDefinition Id="234" CatId="4" Label="ESCORT RIDERS"/>
+      <TagDefinition Id="235" CatId="10" Label="RIDING HORSES"/>
+      <TagDefinition Id="236" CatId="6" Label="LEITER-WAGON"/>
+      <TagDefinition Id="237" CatId="13" Label="STUNT RIDERS"/>
+      <TagDefinition Id="238" CatId="13" Label="CART TURNOVER"/>
+      <TagDefinition Id="239" CatId="12" Label="TRACKING VEHICLE"/>
+      <TagDefinition Id="240" CatId="13" Label="KNIFE FIGHT"/>
+      <TagDefinition Id="241" CatId="8" Label="DRACULA TO DUST"/>
+      <TagDefinition Id="242" CatId="14" Label="DRACULA AGED"/>
+      <TagDefinition Id="243" CatId="14" Label="QUINCEY WOUND"/>
+      <TagDefinition Id="244" CatId="2" Label="D800"/>
+      <TagDefinition Id="245" CatId="4" Label="YOUNG QUINCEY HARKER"/>
+      <TagDefinition Id="246" CatId="21" Label="WILD FLOWERS"/>
+    </TagDefinitions>
+    <Tags>
+      <Tag Number="1"><DefId>1</DefId><DefId>2</DefId><DefId>3</DefId></Tag>
+      <Tag Number="2" Quantity="4"><DefId>4</DefId></Tag>
+      <Tag Number="3"><DefId>5</DefId></Tag>
+      <Tag Number="4"><DefId>6</DefId><DefId>2</DefId><DefId>3</DefId></Tag>
+      <Tag Number="5" Quantity="40"><DefId>7</DefId></Tag>
+      <Tag Number="6" Quantity="6"><DefId>8</DefId></Tag>
+      <Tag Number="7"><DefId>9</DefId></Tag>
+      <Tag Number="8"><DefId>10</DefId></Tag>
+      <Tag Number="9"><DefId>11</DefId></Tag>
+      <Tag Number="10"><DefId>6</DefId><DefId>12</DefId><DefId>3</DefId></Tag>
+      <Tag Number="11"><DefId>13</DefId></Tag>
+      <Tag Number="12"><DefId>14</DefId></Tag>
+      <Tag Number="13"><DefId>9</DefId></Tag>
+      <Tag Number="14"><DefId>15</DefId><DefId>16</DefId><DefId>3</DefId></Tag>
+      <Tag Number="15" Quantity="25"><DefId>17</DefId></Tag>
+      <Tag Number="16"><DefId>18</DefId></Tag>
+      <Tag Number="17" Quantity="4"><DefId>19</DefId></Tag>
+      <Tag Number="18"><DefId>20</DefId></Tag>
+      <Tag Number="19"><DefId>15</DefId><DefId>21</DefId><DefId>3</DefId></Tag>
+      <Tag Number="20"><DefId>22</DefId></Tag>
+      <Tag Number="21"><DefId>18</DefId></Tag>
+      <Tag Number="22"><DefId>14</DefId></Tag>
+      <Tag Number="23"><DefId>23</DefId></Tag>
+      <Tag Number="24" Quantity="4"><DefId>24</DefId></Tag>
+      <Tag Number="25"><DefId>25</DefId></Tag>
+      <Tag Number="26"><DefId>26</DefId></Tag>
+      <Tag Number="27"><DefId>15</DefId><DefId>21</DefId><DefId>3</DefId></Tag>
+      <Tag Number="28" Quantity="6"><DefId>27</DefId></Tag>
+      <Tag Number="29"><DefId>23</DefId></Tag>
+      <Tag Number="30"><DefId>14</DefId></Tag>
+      <Tag Number="31"><DefId>28</DefId></Tag>
+      <Tag Number="32"><DefId>29</DefId></Tag>
+      <Tag Number="33"><DefId>30</DefId></Tag>
+      <Tag Number="34"><DefId>22</DefId></Tag>
+      <Tag Number="35"><DefId>31</DefId><DefId>21</DefId><DefId>3</DefId></Tag>
+      <Tag Number="36"><DefId>23</DefId></Tag>
+      <Tag Number="37"><DefId>14</DefId></Tag>
+      <Tag Number="38"><DefId>32</DefId></Tag>
+      <Tag Number="39"><DefId>33</DefId></Tag>
+      <Tag Number="40"><DefId>34</DefId><DefId>21</DefId><DefId>3</DefId></Tag>
+      <Tag Number="41"><DefId>35</DefId></Tag>
+      <Tag Number="42"><DefId>36</DefId></Tag>
+      <Tag Number="43"><DefId>37</DefId></Tag>
+      <Tag Number="44"><DefId>33</DefId></Tag>
+      <Tag Number="45"><DefId>38</DefId></Tag>
+      <Tag Number="46"><DefId>34</DefId><DefId>39</DefId><DefId>3</DefId></Tag>
+      <Tag Number="47"><DefId>40</DefId></Tag>
+      <Tag Number="48"><DefId>41</DefId></Tag>
+      <Tag Number="49"><DefId>33</DefId></Tag>
+      <Tag Number="50"><DefId>34</DefId><DefId>42</DefId><DefId>3</DefId></Tag>
+      <Tag Number="51"><DefId>14</DefId></Tag>
+      <Tag Number="52"><DefId>43</DefId></Tag>
+      <Tag Number="53"><DefId>44</DefId></Tag>
+      <Tag Number="54"><DefId>45</DefId></Tag>
+      <Tag Number="55"><DefId>46</DefId></Tag>
+      <Tag Number="56"><DefId>33</DefId></Tag>
+      <Tag Number="57"><DefId>47</DefId></Tag>
+      <Tag Number="58"><DefId>34</DefId><DefId>48</DefId><DefId>3</DefId></Tag>
+      <Tag Number="59"><DefId>41</DefId></Tag>
+      <Tag Number="60"><DefId>49</DefId></Tag>
+      <Tag Number="61"><DefId>50</DefId></Tag>
+      <Tag Number="62"><DefId>33</DefId></Tag>
+      <Tag Number="63"><DefId>31</DefId><DefId>51</DefId><DefId>3</DefId></Tag>
+      <Tag Number="64"><DefId>14</DefId></Tag>
+      <Tag Number="65"><DefId>52</DefId></Tag>
+      <Tag Number="66"><DefId>53</DefId></Tag>
+      <Tag Number="67"><DefId>54</DefId></Tag>
+      <Tag Number="68"><DefId>55</DefId></Tag>
+      <Tag Number="69"><DefId>34</DefId><DefId>56</DefId><DefId>3</DefId></Tag>
+      <Tag Number="70"><DefId>14</DefId></Tag>
+      <Tag Number="71"><DefId>57</DefId></Tag>
+      <Tag Number="72"><DefId>58</DefId></Tag>
+      <Tag Number="73"><DefId>59</DefId></Tag>
+      <Tag Number="74"><DefId>60</DefId></Tag>
+      <Tag Number="75"><DefId>61</DefId></Tag>
+      <Tag Number="76"><DefId>62</DefId></Tag>
+      <Tag Number="77"><DefId>34</DefId><DefId>63</DefId><DefId>3</DefId></Tag>
+      <Tag Number="78"><DefId>14</DefId></Tag>
+      <Tag Number="79"><DefId>64</DefId></Tag>
+      <Tag Number="80"><DefId>65</DefId></Tag>
+      <Tag Number="81"><DefId>28</DefId></Tag>
+      <Tag Number="82"><DefId>66</DefId></Tag>
+      <Tag Number="83"><DefId>67</DefId></Tag>
+      <Tag Number="84"><DefId>68</DefId></Tag>
+      <Tag Number="85"><DefId>34</DefId><DefId>69</DefId><DefId>3</DefId></Tag>
+      <Tag Number="86"><DefId>70</DefId></Tag>
+      <Tag Number="87"><DefId>9</DefId></Tag>
+      <Tag Number="88"><DefId>31</DefId><DefId>71</DefId><DefId>3</DefId></Tag>
+      <Tag Number="89"><DefId>14</DefId></Tag>
+      <Tag Number="90"><DefId>29</DefId></Tag>
+      <Tag Number="91"><DefId>53</DefId></Tag>
+      <Tag Number="92"><DefId>72</DefId></Tag>
+      <Tag Number="93"><DefId>54</DefId></Tag>
+      <Tag Number="94"><DefId>55</DefId></Tag>
+      <Tag Number="95"><DefId>73</DefId><DefId>74</DefId><DefId>75</DefId></Tag>
+      <Tag Number="96" Quantity="12"><DefId>76</DefId></Tag>
+      <Tag Number="97"><DefId>77</DefId></Tag>
+      <Tag Number="98"><DefId>78</DefId></Tag>
+      <Tag Number="99"><DefId>79</DefId><DefId>74</DefId><DefId>75</DefId></Tag>
+      <Tag Number="100"><DefId>80</DefId></Tag>
+      <Tag Number="101"><DefId>81</DefId></Tag>
+      <Tag Number="102"><DefId>82</DefId></Tag>
+      <Tag Number="103"><DefId>79</DefId><DefId>74</DefId><DefId>75</DefId></Tag>
+      <Tag Number="104"><DefId>83</DefId></Tag>
+      <Tag Number="105"><DefId>84</DefId></Tag>
+      <Tag Number="106"><DefId>85</DefId></Tag>
+      <Tag Number="107"><DefId>86</DefId></Tag>
+      <Tag Number="108"><DefId>87</DefId></Tag>
+      <Tag Number="109"><DefId>88</DefId><DefId>89</DefId><DefId>75</DefId></Tag>
+      <Tag Number="110" Quantity="8"><DefId>90</DefId></Tag>
+      <Tag Number="111" Quantity="3"><DefId>91</DefId></Tag>
+      <Tag Number="112"><DefId>92</DefId></Tag>
+      <Tag Number="113"><DefId>93</DefId></Tag>
+      <Tag Number="114"><DefId>94</DefId></Tag>
+      <Tag Number="115"><DefId>95</DefId><DefId>96</DefId><DefId>75</DefId></Tag>
+      <Tag Number="116"><DefId>97</DefId></Tag>
+      <Tag Number="117"><DefId>62</DefId></Tag>
+      <Tag Number="118"><DefId>98</DefId></Tag>
+      <Tag Number="119" Quantity="5"><DefId>99</DefId></Tag>
+      <Tag Number="120"><DefId>100</DefId></Tag>
+      <Tag Number="121"><DefId>101</DefId></Tag>
+      <Tag Number="122"><DefId>102</DefId></Tag>
+      <Tag Number="123"><DefId>95</DefId><DefId>103</DefId><DefId>75</DefId></Tag>
+      <Tag Number="124"><DefId>104</DefId></Tag>
+      <Tag Number="125"><DefId>64</DefId></Tag>
+      <Tag Number="126"><DefId>98</DefId></Tag>
+      <Tag Number="127"><DefId>68</DefId></Tag>
+      <Tag Number="128"><DefId>105</DefId></Tag>
+      <Tag Number="129"><DefId>66</DefId></Tag>
+      <Tag Number="130"><DefId>95</DefId><DefId>106</DefId><DefId>75</DefId></Tag>
+      <Tag Number="131"><DefId>97</DefId></Tag>
+      <Tag Number="132"><DefId>107</DefId></Tag>
+      <Tag Number="133"><DefId>98</DefId></Tag>
+      <Tag Number="134"><DefId>108</DefId></Tag>
+      <Tag Number="135"><DefId>109</DefId></Tag>
+      <Tag Number="136"><DefId>102</DefId></Tag>
+      <Tag Number="137"><DefId>73</DefId><DefId>106</DefId><DefId>75</DefId></Tag>
+      <Tag Number="138" Quantity="50"><DefId>110</DefId></Tag>
+      <Tag Number="139" Quantity="6"><DefId>111</DefId></Tag>
+      <Tag Number="140"><DefId>97</DefId></Tag>
+      <Tag Number="141"><DefId>107</DefId></Tag>
+      <Tag Number="142"><DefId>112</DefId></Tag>
+      <Tag Number="143"><DefId>113</DefId></Tag>
+      <Tag Number="144"><DefId>114</DefId></Tag>
+      <Tag Number="145"><DefId>25</DefId></Tag>
+      <Tag Number="146"><DefId>73</DefId><DefId>115</DefId><DefId>75</DefId></Tag>
+      <Tag Number="147" Quantity="6"><DefId>111</DefId></Tag>
+      <Tag Number="148" Quantity="10"><DefId>116</DefId></Tag>
+      <Tag Number="149"><DefId>117</DefId></Tag>
+      <Tag Number="150" Quantity="4"><DefId>118</DefId></Tag>
+      <Tag Number="151"><DefId>64</DefId></Tag>
+      <Tag Number="152"><DefId>109</DefId></Tag>
+      <Tag Number="153"><DefId>79</DefId><DefId>119</DefId><DefId>75</DefId></Tag>
+      <Tag Number="154"><DefId>65</DefId></Tag>
+      <Tag Number="155"><DefId>120</DefId></Tag>
+      <Tag Number="156"><DefId>121</DefId></Tag>
+      <Tag Number="157"><DefId>73</DefId><DefId>119</DefId><DefId>75</DefId></Tag>
+      <Tag Number="158"><DefId>22</DefId></Tag>
+      <Tag Number="159"><DefId>25</DefId></Tag>
+      <Tag Number="160"><DefId>120</DefId></Tag>
+      <Tag Number="161"><DefId>122</DefId></Tag>
+      <Tag Number="162"><DefId>123</DefId></Tag>
+      <Tag Number="163"><DefId>124</DefId></Tag>
+      <Tag Number="164"><DefId>125</DefId></Tag>
+      <Tag Number="165"><DefId>79</DefId><DefId>119</DefId><DefId>126</DefId></Tag>
+      <Tag Number="166"><DefId>86</DefId></Tag>
+      <Tag Number="167"><DefId>127</DefId><DefId>128</DefId><DefId>126</DefId></Tag>
+      <Tag Number="168"><DefId>22</DefId></Tag>
+      <Tag Number="169"><DefId>129</DefId></Tag>
+      <Tag Number="170" Quantity="6"><DefId>130</DefId></Tag>
+      <Tag Number="171"><DefId>104</DefId></Tag>
+      <Tag Number="172"><DefId>25</DefId></Tag>
+      <Tag Number="173"><DefId>88</DefId><DefId>131</DefId><DefId>126</DefId></Tag>
+      <Tag Number="174"><DefId>132</DefId></Tag>
+      <Tag Number="175"><DefId>120</DefId></Tag>
+      <Tag Number="176"><DefId>133</DefId></Tag>
+      <Tag Number="177"><DefId>79</DefId><DefId>134</DefId><DefId>126</DefId></Tag>
+      <Tag Number="178"><DefId>135</DefId></Tag>
+      <Tag Number="179"><DefId>80</DefId></Tag>
+      <Tag Number="180"><DefId>82</DefId></Tag>
+      <Tag Number="181"><DefId>88</DefId><DefId>136</DefId><DefId>126</DefId></Tag>
+      <Tag Number="182"><DefId>137</DefId></Tag>
+      <Tag Number="183"><DefId>138</DefId></Tag>
+      <Tag Number="184"><DefId>139</DefId></Tag>
+      <Tag Number="185"><DefId>124</DefId></Tag>
+      <Tag Number="186"><DefId>140</DefId></Tag>
+      <Tag Number="187"><DefId>88</DefId><DefId>141</DefId><DefId>126</DefId></Tag>
+      <Tag Number="188"><DefId>142</DefId></Tag>
+      <Tag Number="189"><DefId>139</DefId></Tag>
+      <Tag Number="190"><DefId>120</DefId></Tag>
+      <Tag Number="191"><DefId>127</DefId><DefId>143</DefId><DefId>126</DefId></Tag>
+      <Tag Number="192"><DefId>144</DefId></Tag>
+      <Tag Number="193"><DefId>145</DefId></Tag>
+      <Tag Number="194"><DefId>146</DefId></Tag>
+      <Tag Number="195"><DefId>22</DefId></Tag>
+      <Tag Number="196"><DefId>52</DefId></Tag>
+      <Tag Number="197"><DefId>88</DefId><DefId>143</DefId><DefId>126</DefId></Tag>
+      <Tag Number="198"><DefId>144</DefId></Tag>
+      <Tag Number="199"><DefId>147</DefId></Tag>
+      <Tag Number="200"><DefId>148</DefId></Tag>
+      <Tag Number="201"><DefId>142</DefId></Tag>
+      <Tag Number="202"><DefId>149</DefId></Tag>
+      <Tag Number="203"><DefId>62</DefId></Tag>
+      <Tag Number="204"><DefId>88</DefId><DefId>150</DefId><DefId>126</DefId></Tag>
+      <Tag Number="205"><DefId>149</DefId></Tag>
+      <Tag Number="206"><DefId>60</DefId></Tag>
+      <Tag Number="207"><DefId>120</DefId></Tag>
+      <Tag Number="208"><DefId>20</DefId></Tag>
+      <Tag Number="209"><DefId>79</DefId><DefId>151</DefId><DefId>126</DefId></Tag>
+      <Tag Number="210" Quantity="4"><DefId>152</DefId></Tag>
+      <Tag Number="211" Quantity="8"><DefId>153</DefId></Tag>
+      <Tag Number="212"><DefId>154</DefId></Tag>
+      <Tag Number="213"><DefId>9</DefId></Tag>
+      <Tag Number="214"><DefId>155</DefId></Tag>
+      <Tag Number="215"><DefId>156</DefId><DefId>157</DefId><DefId>126</DefId></Tag>
+      <Tag Number="216" Quantity="30"><DefId>158</DefId></Tag>
+      <Tag Number="217"><DefId>159</DefId></Tag>
+      <Tag Number="218" Quantity="2"><DefId>160</DefId></Tag>
+      <Tag Number="219"><DefId>161</DefId></Tag>
+      <Tag Number="220"><DefId>162</DefId></Tag>
+      <Tag Number="221"><DefId>163</DefId></Tag>
+      <Tag Number="222"><DefId>1</DefId><DefId>164</DefId><DefId>126</DefId></Tag>
+      <Tag Number="223" Quantity="45"><DefId>165</DefId></Tag>
+      <Tag Number="224"><DefId>28</DefId></Tag>
+      <Tag Number="225" Quantity="2"><DefId>166</DefId></Tag>
+      <Tag Number="226"><DefId>167</DefId></Tag>
+      <Tag Number="227" Quantity="4"><DefId>168</DefId></Tag>
+      <Tag Number="228"><DefId>66</DefId></Tag>
+      <Tag Number="229"><DefId>169</DefId></Tag>
+      <Tag Number="230"><DefId>170</DefId></Tag>
+      <Tag Number="231"><DefId>79</DefId><DefId>171</DefId><DefId>126</DefId></Tag>
+      <Tag Number="232"><DefId>172</DefId></Tag>
+      <Tag Number="233"><DefId>80</DefId></Tag>
+      <Tag Number="234"><DefId>82</DefId></Tag>
+      <Tag Number="235"><DefId>156</DefId><DefId>173</DefId><DefId>126</DefId></Tag>
+      <Tag Number="236"><DefId>174</DefId></Tag>
+      <Tag Number="237"><DefId>175</DefId></Tag>
+      <Tag Number="238"><DefId>22</DefId></Tag>
+      <Tag Number="239"><DefId>25</DefId></Tag>
+      <Tag Number="240"><DefId>176</DefId></Tag>
+      <Tag Number="241"><DefId>60</DefId></Tag>
+      <Tag Number="242"><DefId>177</DefId></Tag>
+      <Tag Number="243"><DefId>20</DefId></Tag>
+      <Tag Number="244"><DefId>79</DefId><DefId>178</DefId><DefId>126</DefId></Tag>
+      <Tag Number="245"><DefId>179</DefId></Tag>
+      <Tag Number="246"><DefId>180</DefId></Tag>
+      <Tag Number="247"><DefId>181</DefId></Tag>
+      <Tag Number="248"><DefId>176</DefId></Tag>
+      <Tag Number="249"><DefId>177</DefId></Tag>
+      <Tag Number="250"><DefId>182</DefId></Tag>
+      <Tag Number="251"><DefId>183</DefId></Tag>
+      <Tag Number="252"><DefId>61</DefId></Tag>
+      <Tag Number="253"><DefId>88</DefId><DefId>184</DefId><DefId>126</DefId></Tag>
+      <Tag Number="254"><DefId>185</DefId></Tag>
+      <Tag Number="255"><DefId>9</DefId></Tag>
+      <Tag Number="256"><DefId>186</DefId></Tag>
+      <Tag Number="257"><DefId>162</DefId></Tag>
+      <Tag Number="258"><DefId>79</DefId><DefId>187</DefId><DefId>188</DefId></Tag>
+      <Tag Number="259"><DefId>189</DefId></Tag>
+      <Tag Number="260"><DefId>186</DefId></Tag>
+      <Tag Number="261"><DefId>190</DefId></Tag>
+      <Tag Number="262"><DefId>191</DefId></Tag>
+      <Tag Number="263"><DefId>127</DefId><DefId>192</DefId><DefId>188</DefId></Tag>
+      <Tag Number="264"><DefId>64</DefId></Tag>
+      <Tag Number="265"><DefId>68</DefId></Tag>
+      <Tag Number="266"><DefId>193</DefId></Tag>
+      <Tag Number="267" Quantity="3"><DefId>194</DefId></Tag>
+      <Tag Number="268"><DefId>104</DefId></Tag>
+      <Tag Number="269"><DefId>195</DefId></Tag>
+      <Tag Number="270"><DefId>22</DefId></Tag>
+      <Tag Number="271"><DefId>79</DefId><DefId>196</DefId><DefId>188</DefId></Tag>
+      <Tag Number="272"><DefId>197</DefId></Tag>
+      <Tag Number="273"><DefId>86</DefId></Tag>
+      <Tag Number="274"><DefId>198</DefId></Tag>
+      <Tag Number="275"><DefId>199</DefId></Tag>
+      <Tag Number="276"><DefId>79</DefId><DefId>196</DefId><DefId>188</DefId></Tag>
+      <Tag Number="277"><DefId>199</DefId></Tag>
+      <Tag Number="278"><DefId>66</DefId></Tag>
+      <Tag Number="279"><DefId>200</DefId></Tag>
+      <Tag Number="280"><DefId>138</DefId></Tag>
+      <Tag Number="281"><DefId>20</DefId></Tag>
+      <Tag Number="282"><DefId>201</DefId></Tag>
+      <Tag Number="283"><DefId>61</DefId></Tag>
+      <Tag Number="284"><DefId>127</DefId><DefId>202</DefId><DefId>188</DefId></Tag>
+      <Tag Number="285"><DefId>64</DefId></Tag>
+      <Tag Number="286"><DefId>203</DefId></Tag>
+      <Tag Number="287"><DefId>190</DefId></Tag>
+      <Tag Number="288"><DefId>104</DefId></Tag>
+      <Tag Number="289"><DefId>127</DefId><DefId>202</DefId><DefId>188</DefId></Tag>
+      <Tag Number="290"><DefId>204</DefId></Tag>
+      <Tag Number="291"><DefId>205</DefId></Tag>
+      <Tag Number="292"><DefId>206</DefId></Tag>
+      <Tag Number="293"><DefId>147</DefId></Tag>
+      <Tag Number="294"><DefId>52</DefId></Tag>
+      <Tag Number="295"><DefId>29</DefId></Tag>
+      <Tag Number="296"><DefId>66</DefId></Tag>
+      <Tag Number="297"><DefId>79</DefId><DefId>207</DefId><DefId>188</DefId></Tag>
+      <Tag Number="298"><DefId>208</DefId></Tag>
+      <Tag Number="299"><DefId>200</DefId></Tag>
+      <Tag Number="300"><DefId>209</DefId></Tag>
+      <Tag Number="301"><DefId>207</DefId><DefId>188</DefId></Tag>
+      <Tag Number="302" Quantity="20"><DefId>210</DefId></Tag>
+      <Tag Number="303"><DefId>211</DefId></Tag>
+      <Tag Number="304"><DefId>22</DefId></Tag>
+      <Tag Number="305"><DefId>212</DefId></Tag>
+      <Tag Number="306"><DefId>6</DefId><DefId>213</DefId><DefId>214</DefId></Tag>
+      <Tag Number="307" Quantity="10"><DefId>215</DefId></Tag>
+      <Tag Number="308" Quantity="2"><DefId>216</DefId></Tag>
+      <Tag Number="309"><DefId>13</DefId></Tag>
+      <Tag Number="310"><DefId>217</DefId></Tag>
+      <Tag Number="311"><DefId>218</DefId></Tag>
+      <Tag Number="312"><DefId>200</DefId></Tag>
+      <Tag Number="313"><DefId>219</DefId><DefId>220</DefId><DefId>214</DefId></Tag>
+      <Tag Number="314"><DefId>221</DefId></Tag>
+      <Tag Number="315"><DefId>222</DefId></Tag>
+      <Tag Number="316" Quantity="8"><DefId>223</DefId></Tag>
+      <Tag Number="317"><DefId>217</DefId></Tag>
+      <Tag Number="318"><DefId>224</DefId></Tag>
+      <Tag Number="319"><DefId>101</DefId></Tag>
+      <Tag Number="320"><DefId>225</DefId></Tag>
+      <Tag Number="321"><DefId>15</DefId><DefId>226</DefId><DefId>214</DefId></Tag>
+      <Tag Number="322"><DefId>227</DefId></Tag>
+      <Tag Number="323"><DefId>228</DefId></Tag>
+      <Tag Number="324" Quantity="2"><DefId>19</DefId></Tag>
+      <Tag Number="325"><DefId>229</DefId></Tag>
+      <Tag Number="326"><DefId>58</DefId></Tag>
+      <Tag Number="327"><DefId>230</DefId></Tag>
+      <Tag Number="328"><DefId>200</DefId></Tag>
+      <Tag Number="329"><DefId>60</DefId></Tag>
+      <Tag Number="330"><DefId>57</DefId></Tag>
+      <Tag Number="331"><DefId>25</DefId></Tag>
+      <Tag Number="332"><DefId>34</DefId><DefId>231</DefId><DefId>214</DefId></Tag>
+      <Tag Number="333"><DefId>179</DefId></Tag>
+      <Tag Number="334"><DefId>180</DefId></Tag>
+      <Tag Number="335"><DefId>135</DefId></Tag>
+      <Tag Number="336"><DefId>181</DefId></Tag>
+      <Tag Number="337"><DefId>232</DefId></Tag>
+      <Tag Number="338"><DefId>58</DefId></Tag>
+      <Tag Number="339"><DefId>60</DefId></Tag>
+      <Tag Number="340"><DefId>233</DefId></Tag>
+      <Tag Number="341"><DefId>15</DefId><DefId>231</DefId><DefId>214</DefId></Tag>
+      <Tag Number="342" Quantity="12"><DefId>234</DefId></Tag>
+      <Tag Number="343" Quantity="14"><DefId>235</DefId></Tag>
+      <Tag Number="344"><DefId>236</DefId></Tag>
+      <Tag Number="345" Quantity="6"><DefId>237</DefId></Tag>
+      <Tag Number="346"><DefId>238</DefId></Tag>
+      <Tag Number="347"><DefId>227</DefId></Tag>
+      <Tag Number="348"><DefId>239</DefId></Tag>
+      <Tag Number="349"><DefId>225</DefId></Tag>
+      <Tag Number="350"><DefId>217</DefId></Tag>
+      <Tag Number="351"><DefId>31</DefId><DefId>231</DefId><DefId>214</DefId></Tag>
+      <Tag Number="352" Quantity="12"><DefId>234</DefId></Tag>
+      <Tag Number="353" Quantity="6"><DefId>235</DefId></Tag>
+      <Tag Number="354"><DefId>236</DefId></Tag>
+      <Tag Number="355"><DefId>227</DefId></Tag>
+      <Tag Number="356"><DefId>204</DefId></Tag>
+      <Tag Number="357"><DefId>205</DefId></Tag>
+      <Tag Number="358"><DefId>217</DefId></Tag>
+      <Tag Number="359"><DefId>240</DefId></Tag>
+      <Tag Number="360"><DefId>241</DefId></Tag>
+      <Tag Number="361"><DefId>242</DefId></Tag>
+      <Tag Number="362"><DefId>200</DefId></Tag>
+      <Tag Number="363"><DefId>243</DefId></Tag>
+      <Tag Number="364"><DefId>230</DefId></Tag>
+      <Tag Number="365"><DefId>31</DefId><DefId>244</DefId><DefId>214</DefId></Tag>
+      <Tag Number="366"><DefId>245</DefId></Tag>
+      <Tag Number="367"><DefId>175</DefId></Tag>
+      <Tag Number="368"><DefId>246</DefId></Tag>
+      <Tag Number="369"><DefId>78</DefId></Tag>
+      <Tag Number="370"><DefId>229</DefId></Tag>
+      <Tag Number="371"><DefId>225</DefId></Tag>
+    </Tags>
+  </TagData>
+</FinalDraft>
