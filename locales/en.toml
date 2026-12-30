@@ -1004,6 +1004,8 @@ not_added = "Could not add the picture: {message}"
 
 # ---------------------------------------------------------------- script import (M7)
 [script_import]
+repeated = "Every scene is in the file more than once: copies left out, {count}."
+movie_magic = "This is Movie Magic's own file, which is encrypted. Turn it into a .sex file, for example with Filmustage, and import that."
 filter = "Scripts and scheduling exports"
 unrecognized = "This file is not a script KScheduling can read ({extension})."
 tags_not_imported = "The file has tags that could not be read: scenes and cast were."

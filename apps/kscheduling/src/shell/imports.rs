@@ -10,7 +10,7 @@ use ksched_i18n::{t, tr};
 use ksched_io::csv::{self, Column, Table};
 use ksched_io::revise::{self, COLORS, Change, Comparison, Edit, Kind};
 use ksched_io::scene::{CAST, ImportSummary, add_scenes};
-use ksched_io::script::{Script, ScriptError, read_script};
+use ksched_io::script::{Script, ScriptError, ScriptNote, read_script};
 use ksched_io::{sex, ssi, uss};
 use ksched_screen_breakdown::category_name;
 use ksched_ui::{Tokens, fonts, widgets};
@@ -412,11 +412,18 @@ impl Shell {
                     self.doc.importing = Importing::Revision(Box::new(revision));
                 }
             }
-            Err(ScriptError::Unrecognized(what)) => {
-                self.status = t!("script_import.unrecognized", extension = what);
-            }
-            Err(e) => self.status = t!("file_actions.error", message = e),
+            Err(e) => self.script_refused(&e),
         }
+    }
+
+    pub(super) fn script_refused(&mut self, error: &ScriptError) {
+        self.status = match error {
+            ScriptError::Unrecognized(what) => {
+                t!("script_import.unrecognized", extension = what)
+            }
+            ScriptError::MovieMagic => t!("script_import.movie_magic"),
+            e => t!("file_actions.error", message = e),
+        };
     }
 
     /// Shows the columns of a table, to say what each is before its scenes are imported.
@@ -435,11 +442,15 @@ impl Shell {
 
     pub(super) fn script_read(&mut self, done: ksched_io::script::ScriptImport) {
         self.status = done_text(&done.summary);
-        if !done.notes.is_empty() {
+        for note in &done.notes {
+            let note = match note {
+                ScriptNote::TagsNotImported => t!("script_import.tags_not_imported"),
+                ScriptNote::Repeated(count) => t!("script_import.repeated", count = count),
+            };
             self.status = t!(
                 "script_import.imported_with_note",
                 message = self.status.clone(),
-                note = t!("script_import.tags_not_imported")
+                note = note
             );
         }
     }

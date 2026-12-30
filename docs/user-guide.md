@@ -83,7 +83,8 @@ spreadsheet. A breakdown exported this way can be imported again.
 - **File > Import Universal Schedule (.uss)...** opens one as a new, unsaved schedule.
 
 If something has no place in the file, such as omitted scenes or quantities, the line at the bottom says what
-was left out. Movie Magic's own `.mmsx` files are encrypted and cannot be opened.
+was left out. Movie Magic's own `.mmsx` files are encrypted and cannot be opened:
+see [Coming from Movie Magic Scheduling](coming-from-movie-magic.md) for a way round.
 
 ## 2. Break down (Breakdown tab, Cmd+1)
 

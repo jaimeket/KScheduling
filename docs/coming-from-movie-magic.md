@@ -15,8 +15,22 @@ other programs export:
 |---|---|---|
 | The script | **File > Import Script...** with the Final Draft file (`.fdx`) | Scenes, pages, speaking cast, tagged elements |
 | A scheduling export (`.sex`) | **File > Import Script...** | Scenes, pages and elements by category. No Boards or dates |
+| Only the `.mmsx` | Turn it into a `.sex` with Filmustage, as below, then **File > Import Script...** | The same as a `.sex` |
 | A breakdown as a spreadsheet | Save it as CSV, then **File > Import Table (CSV)...** | Whatever columns it has |
 | A Universal Schedule (`.uss`) | **File > Import Universal Schedule (.uss)...** | Boards, days, calendars and elements |
+
+### From `.mmsx` through Filmustage
+
+[Filmustage](https://filmustage.com) is an online service that can import an `.mmsx` file and export it again.
+
+1. Import the `.mmsx` in Filmustage.
+2. Export it for Movie Magic Scheduling as **`.sex`**. Its other export, `.mmsx` for version 10, is encrypted too.
+3. In KScheduling, choose **File > Import Script...** and the `.sex` file.
+
+Your schedule is uploaded to their service, so check first that the production allows it. We tried this with one
+schedule of 146 scenes: scene numbers, script pages, lengths, sets, synopses, locations, cast and elements came over.
+Boards, day breaks, dates and cast numbers are not in the file. That export had every scene twice; KScheduling
+keeps one of each and says so.
 
 Check the number of scenes and the total pages against your old schedule before you go on.
 

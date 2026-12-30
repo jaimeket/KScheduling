@@ -15,6 +15,11 @@ use crate::{sex, ssi};
 pub enum ScriptError {
     #[error("not a script this version can read ({0})")]
     Unrecognized(String),
+    /// Movie Magic Scheduling's own file.
+    #[error(
+        "Movie Magic's own files are encrypted; turn it into a .sex file first, for example with Filmustage"
+    )]
+    MovieMagic,
     #[error(transparent)]
     Fdx(#[from] FdxError),
     #[error(transparent)]
@@ -29,6 +34,8 @@ pub struct Script {
     pub revision: Option<String>,
     /// It has tags, and none of them could be matched to the text.
     pub unread_tags: bool,
+    /// How many scenes were left out because the file has its whole list more than once.
+    pub repeated: usize,
 }
 
 /// Something worth telling the user about an import.
@@ -36,6 +43,8 @@ pub struct Script {
 pub enum ScriptNote {
     /// The file has tags that could not be read.
     TagsNotImported,
+    /// The file has all its scenes more than once. So many were left out.
+    Repeated(usize),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,13 +53,19 @@ pub struct ScriptImport {
     pub notes: Vec<ScriptNote>,
 }
 
-/// File extensions the importer offers.
-pub const EXTENSIONS: [&str; 2] = ["fdx", "sex"];
+/// File extensions the importer offers. `.mmsx` is there so that choosing one says what to do instead.
+pub const EXTENSIONS: [&str; 3] = ["fdx", "sex", "mmsx"];
+
+/// How a file of Movie Magic Scheduling 10 begins. The rest is encrypted.
+const MOVIE_MAGIC: &[u8; 4] = b"MMS2";
 
 /// Reads a script. `extension` is the file's extension without the dot, in any case.
 pub fn read_script(extension: &str, bytes: &[u8]) -> Result<Script, ScriptError> {
     let ext = extension.to_ascii_lowercase();
     let refuse = |why: &str| Err(ScriptError::Unrecognized(format!(".{ext}{why}")));
+    if bytes.starts_with(MOVIE_MAGIC) {
+        return Err(ScriptError::MovieMagic);
+    }
     if ext == "sex" && bytes.starts_with(ssi::MAGIC) {
         return match ssi::read(bytes) {
             Some(script) => Ok(script),
@@ -84,10 +99,11 @@ pub fn import_script(
 ) -> Result<ScriptImport, ScriptError> {
     let script = read_script(extension, bytes)?;
     let summary = add_scenes(&script.scenes, history)?;
-    let notes = script.unread_tags.then_some(ScriptNote::TagsNotImported);
+    let tags = script.unread_tags.then_some(ScriptNote::TagsNotImported);
+    let repeated = (script.repeated > 0).then_some(ScriptNote::Repeated(script.repeated));
     Ok(ScriptImport {
         summary,
-        notes: notes.into_iter().collect(),
+        notes: tags.into_iter().chain(repeated).collect(),
     })
 }
 
@@ -153,6 +169,10 @@ mod tests {
                 "{ext}"
             );
         }
+        assert!(matches!(
+            import_script("mmsx", b"MMS2\x00\xFF", &mut h),
+            Err(ScriptError::MovieMagic)
+        ));
         assert!(matches!(
             import_script("sex", b"<html/>", &mut h),
             Err(ScriptError::Fdx(FdxError::NotFdx))

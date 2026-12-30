@@ -114,7 +114,7 @@ Twelve reports with a live preview, to PDF, Excel or the printer. Save your own 
 | Table (`.csv`) | scenes | breakdown, Day-Out-of-Days |
 | PDF, Excel | | reports |
 
-Movie Magic's own `.mmsx` files are encrypted and cannot be opened. See
+Movie Magic's own `.mmsx` files are encrypted and cannot be opened directly, but Filmustage can turn one into a `.sex`. See
 [Coming from Movie Magic Scheduling](docs/coming-from-movie-magic.md).
 
 **Everywhere:** several schedules open at once, a split screen, undo and redo for every change, recovery copies while you work and dated

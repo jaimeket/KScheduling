@@ -382,6 +382,13 @@ fn a_sex_file_imports_scenes_and_the_status_says_tags_were_not_read() {
         "{}",
         h.state().status()
     );
+    // Movie Magic's own file cannot be read, and the status says what to do.
+    h.state_mut().import_script_bytes("mmsx", b"MMS2\x01\x02");
+    assert!(
+        h.state().status().contains(".sex"),
+        "{}",
+        h.state().status()
+    );
     // A file that is not a script leaves everything alone and says why.
     h.state_mut().import_script_bytes("sex", b"\x00\x01\x02");
     assert!(

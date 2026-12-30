@@ -175,6 +175,7 @@ pub fn read(xml: &str) -> Result<Script, FdxError> {
     }
     let has_tags = doc.descendants().any(|n| n.has_tag_name("Tag"));
     Ok(Script {
+        repeated: 0,
         scenes,
         revision: revision.map(|(_, name)| name).filter(|n| !n.is_empty()),
         unread_tags: has_tags && !used_tags,

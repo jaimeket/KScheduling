@@ -402,7 +402,9 @@ see and what the owner should judge early. M11 must precede M12 to M15. After it
   EP publishes the format or gives permission. The route instead is what MMS itself exports: `.msd`
   (File > MMS6 export) and Excel. Feasibility is decided once we have those exports (§5.3).
   `.uss` may be a second route, through a program that opens `.mmsx` and writes `.uss`: not tested.
-- Opening an `.mmsx` shows a clear message explaining how to export it from MMS (small, once the MMS session shows which export works).
+  **Working route:** Filmustage imports an `.mmsx` and exports a `.sex`, which we read. Tried with EP's demo: 146
+  scenes with their elements, without Boards or dates. Its own `.mmsx` export is encrypted like EP's.
+- Done: opening an `.mmsx` says that it is encrypted and how to convert it.
 - Budget export (`.mbl`). Movie Magic Screenwriter and PDF script import.
 - Local change history: a filterable list of edits, like MMS's Schedule History, without sharing.
 - Turnaround and meal checks. The guides mention them, but MMS's manual does not describe them.

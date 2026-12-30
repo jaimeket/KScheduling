@@ -1,4 +1,4 @@
-//! Scheduling Export (`.sex`) as Screenwriter writes it: records of bytes that begin with `SSI*`.
+//! Scheduling Export (`.sex`) as Screenwriter and Filmustage write it: records of bytes that begin with `SSI*`.
 //!
 //! There is no published description. The layout was worked out by OpenDraft from public sample files,
 //! and checked here against the same files (see `ATTRIBUTION.md`). Numbers are big-endian. After the
@@ -6,11 +6,14 @@
 //!
 //! ```text
 //! u16 0x0023, u32 length of the rest, u16 kind, u16 scene (from 1), data
-//! kind 0   the category names, each ended by a zero byte
+//! kind 0   the category names, each ended by a zero byte. Filmustage leaves out the scene here
 //! kind 1   number TAB page TAB heading, ended by a zero byte
 //! kind 2   u16 category (from 0), then the name of an element
-//! kind 3   u32 length of the scene in eighths of a page
+//! kind 3   u16 whole pages, u16 eighths
 //! ```
+//!
+//! The public samples have no scene of a page or more, so they left open whether kind 3 is one number. An
+//! export of 146 scenes from Filmustage settled it. Eighths above 7 are read too: we wrote them once.
 //!
 //! Text is in Mac Roman. No file of ours has been opened in Movie Magic Scheduling yet.
 
@@ -53,12 +56,14 @@ pub fn read(bytes: &[u8]) -> Option<Script> {
         let (mut record, after) = rest.split_at_checked(length)?;
         rest = after;
         let kind = u16::from_be_bytes(take(&mut record)?);
-        let index = u16::from_be_bytes(take(&mut record)?);
         if kind == CATEGORIES {
+            // The scene, always zero, or already the first name.
+            record = record.strip_prefix(&[0, 0]).unwrap_or(record);
             let names = record.strip_suffix(&[0]).unwrap_or(record);
             categories = names.split(|b| *b == 0).map(text).collect();
             continue;
         }
+        let index = u16::from_be_bytes(take(&mut record)?);
         if kind == HEADING {
             let line = text(record);
             let mut parts = line.splitn(3, '\t').map(str::trim);
@@ -86,7 +91,8 @@ pub fn read(bytes: &[u8]) -> Option<Script> {
             continue;
         };
         if kind == LENGTH {
-            let eighths = u32::from_be_bytes(take(&mut record)?);
+            let pages = u32::from(u16::from_be_bytes(take(&mut record)?));
+            let eighths = pages * 8 + u32::from(u16::from_be_bytes(take(&mut record)?));
             scene.pages = (eighths > 0).then(|| PageCount::from_eighths(eighths));
         } else if kind == ELEMENT {
             let at = usize::from(u16::from_be_bytes(take(&mut record)?));
@@ -95,10 +101,36 @@ pub fn read(bytes: &[u8]) -> Option<Script> {
             }
         }
     }
+    let (scenes, repeated) = once(scenes.into_iter().map(|s| s.1).collect());
     (!scenes.is_empty()).then(|| Script {
-        scenes: scenes.into_iter().map(|s| s.1).collect(),
+        scenes,
+        repeated,
         ..Default::default()
     })
+}
+
+/// Filmustage can write the whole list of scenes twice. If every scene is there the same number of times,
+/// one of each stays, and the others are counted. A single repeated scene is left alone.
+fn once(scenes: Vec<ScriptScene>) -> (Vec<ScriptScene>, usize) {
+    let mut kept: Vec<(ScriptScene, usize)> = Vec::new();
+    for scene in &scenes {
+        match kept.iter_mut().find(|(k, _)| k == scene) {
+            Some((_, times)) => *times += 1,
+            None => kept.push((scene.clone(), 1)),
+        }
+    }
+    let times = kept.first().map_or(1, |k| k.1);
+    if kept.len() < 2 || times < 2 || kept.iter().any(|k| k.1 != times) {
+        return (scenes, 0);
+    }
+    let repeated = scenes.len() - kept.len();
+    (kept.into_iter().map(|k| k.0).collect(), repeated)
+}
+
+/// `0 2 0`: Filmustage sends three numbers for each element as its notes. What they mean is not known.
+fn only_numbers(note: &str) -> bool {
+    let mut parts = note.split_whitespace();
+    parts.clone().count() == 3 && parts.all(|p| p.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Some programs send the synopsis and notes on a category as if they were elements.
@@ -109,10 +141,11 @@ fn add(scene: &mut ScriptScene, categories: &[String], category: &str, name: Str
         let mut all = categories.iter();
         header_named(of).is_some() || all.any(|c| c.to_lowercase() == of)
     };
-    if name.is_empty() {
+    let noted = about.is_some_and(notes_on);
+    if name.is_empty() || (noted && only_numbers(&name)) {
     } else if lower == "synopsis" && scene.synopsis.is_empty() {
         scene.synopsis = name;
-    } else if lower == "location details" || about.is_some_and(notes_on) {
+    } else if lower == "location details" || noted {
         let line = format!("{category}: {name}");
         match scene.comments.is_empty() {
             true => scene.comments = line,
@@ -263,7 +296,9 @@ pub fn write(s: &Schedule) -> Export {
         line.extend(out.text(&heading(sheet)));
         line.push(0);
         out.record(HEADING, index, &line);
-        out.record(LENGTH, index, &sheet.pages.eighths().to_be_bytes());
+        let eighths = sheet.pages.eighths();
+        let length = (eighths / 8) << 16 | (eighths % 8);
+        out.record(LENGTH, index, &length.to_be_bytes());
         for assigned in &sheet.elements {
             let Some(element) = s.element(assigned.element) else {
                 continue;
@@ -314,6 +349,70 @@ mod tests {
         let mut h = History::new(Schedule::with_builtin_categories("T"));
         let done = import_script("SEX", &by_hand(), &mut h).unwrap();
         assert_eq!((done.summary.scenes, done.summary.new_categories), (1, 0));
+    }
+
+    /// As Filmustage writes it: no scene in the first record, whole pages apart, numbers as notes, and
+    /// the list of scenes twice.
+    #[test]
+    fn an_export_from_filmustage_is_read() {
+        fn record(f: &mut Vec<u8>, data: &[u8]) {
+            f.extend(b"\x00\x23");
+            f.extend(u32::try_from(data.len()).unwrap().to_be_bytes());
+            f.extend(data);
+        }
+        let mut f = MAGIC.to_vec();
+        record(&mut f, b"\x00\x00Cast Members\0Props\0Props notes\0");
+        // The second list has the even numbers.
+        for scene in [1u8, 3, 2, 4] {
+            let mut add = |kind: u8, data: &[u8]| {
+                let mut all = vec![0, kind, 0, scene];
+                all.extend(data);
+                record(&mut f, &all);
+            };
+            // Two scenes of the same number are still two scenes.
+            let heading: &[u8] = match scene {
+                1 | 2 => b"6\t5\tINT PIER - DAY\0",
+                _ => b"6\t5\tINT BOAT - DAY\0",
+            };
+            add(1, heading);
+            add(3, &[0, 2, 0, 3]);
+            add(2, b"\x00\x00ANA");
+            add(2, b"\x00\x01GUN");
+            add(2, b"\x00\x020 2 0");
+        }
+        let script = read(&f).unwrap();
+        assert_eq!((script.scenes.len(), script.repeated), (2, 2));
+        let scene = &script.scenes[0];
+        assert_eq!(scene.pages, Some(PageCount::new(2, 3)));
+        assert_eq!(scene.comments, "");
+        let names: Vec<_> = scene.elements.iter().map(|e| &*e.category).collect();
+        assert_eq!(names, ["Cast Members", "Props"]);
+    }
+
+    #[test]
+    fn a_scene_is_only_left_out_if_all_are_repeated() {
+        let scene = |set: &str| ScriptScene {
+            set: set.into(),
+            ..Default::default()
+        };
+        let (a, b) = (scene("A"), scene("B"));
+        let all = vec![a.clone(), a.clone(), b.clone()];
+        assert_eq!(once(all.clone()), (all, 0));
+        let twice = vec![a.clone(), b.clone(), a.clone(), b.clone()];
+        assert_eq!(once(twice), (vec![a, b], 2));
+    }
+
+    #[test]
+    fn whole_pages_are_written_apart_from_the_eighths() {
+        let scene = ScriptScene {
+            pages: Some(PageCount::new(2, 3)),
+            ..Default::default()
+        };
+        let mut h = History::new(Schedule::with_builtin_categories("T"));
+        add_scenes(&[scene], &mut h).unwrap();
+        let bytes = write(h.schedule()).bytes;
+        let length = b"\x00\x03\x00\x01\x00\x02\x00\x03";
+        assert!(bytes.windows(length.len()).any(|w| w == length));
     }
 
     #[test]

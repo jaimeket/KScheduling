@@ -361,10 +361,7 @@ impl Shell {
     pub fn import_script_bytes(&mut self, extension: &str, bytes: &[u8]) {
         match ksched_io::script::import_script(extension, bytes, &mut self.doc.history) {
             Ok(done) => self.script_read(done),
-            Err(ksched_io::script::ScriptError::Unrecognized(what)) => {
-                self.status = t!("script_import.unrecognized", extension = what);
-            }
-            Err(e) => self.status = t!("file_actions.error", message = e),
+            Err(e) => self.script_refused(&e),
         }
     }
 

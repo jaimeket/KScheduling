@@ -105,7 +105,7 @@ default.
 | File | Read by | Notes |
 |---|---|---|
 | `.fdx` | `fdx.rs` | Final Draft XML: scenes, speaking cast, tags, omitted scenes, summaries, revision marks |
-| `.sex` | `ssi.rs` | A scheduling export: records of bytes after `SSI*`. Its layout is described at the top of the file |
+| `.sex` | `ssi.rs` | A scheduling export: records of bytes after `SSI*`. Its layout, and what Filmustage does differently, is described at the top of the file |
 | `.sex` | `sex.rs`, or `fdx.rs` if it is XML | Labelled text in UTF-8 or Mac Roman, as in the samples of some guides |
 | `.csv` | `csv.rs` | Any columns, matched by name and corrected by the user |
 

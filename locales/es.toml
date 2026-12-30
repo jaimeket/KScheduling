@@ -819,6 +819,8 @@ cherry = "Cereza"
 color = "Color de página"
 
 [script_import]
+repeated = "El archivo tiene cada escena más de una vez: copias omitidas, {count}."
+movie_magic = "Este archivo es propio de Movie Magic y está cifrado. Conviértelo en un archivo .sex, por ejemplo con Filmustage, e impórtalo."
 tags_not_imported = "El archivo tiene etiquetas que no se han podido leer: las escenas y el reparto, sí."
 new_categories_one = "{count} categoría nueva."
 new_categories_other = "{count} categorías nuevas."

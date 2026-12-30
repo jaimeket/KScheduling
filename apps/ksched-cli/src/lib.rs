@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use ksched_core::{History, Production, Schedule, new_production};
+use ksched_io::script::ScriptNote;
 use ksched_report::{ReportDef, ReportKind, build_report, build_sheet, csv, paginate, pdf, xlsx};
 
 #[derive(Parser)]
@@ -218,11 +219,15 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<String> {
                 done.summary.new_elements,
                 output.display()
             );
-            if done
-                .notes
-                .contains(&ksched_io::script::ScriptNote::TagsNotImported)
-            {
-                text.push_str("\nnote: the file has tags that could not be read");
+            for note in &done.notes {
+                text.push_str(&match note {
+                    ScriptNote::TagsNotImported => {
+                        "\nnote: the file has tags that could not be read".to_string()
+                    }
+                    ScriptNote::Repeated(count) => {
+                        format!("\nnote: every scene is in the file more than once; {count} copies left out")
+                    }
+                });
             }
             Ok(text)
         }
