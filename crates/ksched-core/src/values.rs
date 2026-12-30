@@ -189,53 +189,6 @@ impl FromStr for ScreenTime {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pages_roll_over_and_display() {
-        assert_eq!(PageCount::new(1, 9).to_string(), "2 1/8");
-        assert_eq!(PageCount::from_eighths(3).to_string(), "3/8");
-        assert_eq!(PageCount::new(4, 0).to_string(), "4");
-        assert_eq!(PageCount::ZERO.to_string(), "0");
-        assert_eq!(
-            PageCount::new(2, 5) + PageCount::new(0, 4),
-            PageCount::new(3, 1)
-        );
-    }
-
-    #[test]
-    fn pages_parse() {
-        assert_eq!("2 3/8".parse(), Ok(PageCount::new(2, 3)));
-        assert_eq!("3/8".parse(), Ok(PageCount::new(0, 3)));
-        assert_eq!("4".parse(), Ok(PageCount::new(4, 0)));
-        for bad in ["", "x", "1/4", "1 2 3", "-1"] {
-            assert!(bad.parse::<PageCount>().is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn clock_time_is_validated() {
-        assert_eq!("07:05".parse::<ClockTime>().unwrap().to_string(), "07:05");
-        assert!("24:00".parse::<ClockTime>().is_err());
-        assert!("12:60".parse::<ClockTime>().is_err());
-        assert!("noon".parse::<ClockTime>().is_err());
-        assert!(ClockTime::new(11, 59).unwrap().is_morning());
-        assert!(!ClockTime::new(12, 0).unwrap().is_morning());
-    }
-
-    #[test]
-    fn screen_time_is_validated() {
-        assert_eq!(
-            "1:30".parse::<ScreenTime>(),
-            Ok(ScreenTime::from_seconds(90))
-        );
-        assert_eq!(ScreenTime::from_seconds(3725).to_string(), "62:05");
-        assert!("1:60".parse::<ScreenTime>().is_err());
-    }
-}
-
 /// The first day of the week (a preference; it changes how calendars and the Day-Out-of-Days
 /// are laid out).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -292,5 +245,52 @@ impl DateFormat {
             DateFormat::DayMonthNameYear => "%d %b %Y",
         };
         date.strftime(pattern).to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_roll_over_and_display() {
+        assert_eq!(PageCount::new(1, 9).to_string(), "2 1/8");
+        assert_eq!(PageCount::from_eighths(3).to_string(), "3/8");
+        assert_eq!(PageCount::new(4, 0).to_string(), "4");
+        assert_eq!(PageCount::ZERO.to_string(), "0");
+        assert_eq!(
+            PageCount::new(2, 5) + PageCount::new(0, 4),
+            PageCount::new(3, 1)
+        );
+    }
+
+    #[test]
+    fn pages_parse() {
+        assert_eq!("2 3/8".parse(), Ok(PageCount::new(2, 3)));
+        assert_eq!("3/8".parse(), Ok(PageCount::new(0, 3)));
+        assert_eq!("4".parse(), Ok(PageCount::new(4, 0)));
+        for bad in ["", "x", "1/4", "1 2 3", "-1"] {
+            assert!(bad.parse::<PageCount>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn clock_time_is_validated() {
+        assert_eq!("07:05".parse::<ClockTime>().unwrap().to_string(), "07:05");
+        assert!("24:00".parse::<ClockTime>().is_err());
+        assert!("12:60".parse::<ClockTime>().is_err());
+        assert!("noon".parse::<ClockTime>().is_err());
+        assert!(ClockTime::new(11, 59).unwrap().is_morning());
+        assert!(!ClockTime::new(12, 0).unwrap().is_morning());
+    }
+
+    #[test]
+    fn screen_time_is_validated() {
+        assert_eq!(
+            "1:30".parse::<ScreenTime>(),
+            Ok(ScreenTime::from_seconds(90))
+        );
+        assert_eq!(ScreenTime::from_seconds(3725).to_string(), "62:05");
+        assert!("1:60".parse::<ScreenTime>().is_err());
     }
 }
