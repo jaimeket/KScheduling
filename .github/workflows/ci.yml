@@ -5,7 +5,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        # macOS is left out for now: GitHub had no Mac runners free and cancelled the job after
+        # 15 minutes. The checks are run on a Mac before each push. Put it back when that changes.
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
